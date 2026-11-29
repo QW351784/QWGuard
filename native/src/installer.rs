@@ -234,6 +234,18 @@ fn purge_registry() {
 /// `{userappdata}\QWGuard`，而新版配置目录正好也是 `%APPDATA%\QWGuard`
 /// （见 ext::cfg_dir），跑一次卸载器就会把白名单 / 隔离区 / 全部设置清空。
 /// 所以这里只做两件事：删安装目录、删旧注册表键，配置目录一个字节都不碰。
+/// 停掉镜像名相同的旧进程，但绝不能杀当前安装器自己。
+/// 安装器解压后也叫 QWGuard.exe（在临时目录里跑 --setup），直接
+/// taskkill /IM QWGuard.exe 会把正在写文件的安装器一起杀掉：窗口瞬间消失、
+/// 进度条不动、快捷方式也来不及创建。
+fn kill_image_except_current(image: &str) {
+    let pid = std::process::id();
+    let filter = format!("PID ne {pid}");
+    let _ = crate::proc::cmd("taskkill")
+        .args(["/F", "/IM", image, "/FI", &filter])
+        .output();
+}
+
 fn cleanup_legacy() -> Option<String> {
     // 旧版可能落在 HKCU（当前用户装）也可能落在 HKLM（管理员装），两个都要查，
     // 只查 HKCU 的话，用管理员身份装过旧版的人这里永远查不到，目录就一直赖着
@@ -297,10 +309,8 @@ fn cleanup_legacy() -> Option<String> {
         ));
     }
 
-    // 旧安装目录里的进程要先停，否则文件被占用删不掉
-    let _ = crate::proc::cmd("taskkill")
-        .args(["/F", "/IM", EXE_NAME])
-        .output();
+    // 旧安装目录里的进程要先停，否则文件被占用删不掉；排除当前安装器 PID。
+    kill_image_except_current(EXE_NAME);
     std::thread::sleep(std::time::Duration::from_millis(400));
 
     let mut removed = 0u64;
@@ -664,9 +674,7 @@ pub extern "C" fn install_run(
         // ③ 覆盖安装：目标目录已经有旧版本时，先停掉正在跑的进程再原地覆盖。
         //    配置目录在 %APPDATA%\QWGuard，不在安装目录里，所以换文件不会丢数据。
         if to.join(EXE_NAME).exists() {
-            let _ = crate::proc::cmd("taskkill")
-                .args(["/F", "/IM", EXE_NAME])
-                .output();
+            kill_image_except_current(EXE_NAME);
             std::thread::sleep(std::time::Duration::from_millis(600));
             warnings.push("检测到已有安装，执行覆盖升级（用户数据保留）".into());
         }
@@ -760,7 +768,7 @@ pub extern "C" fn install_run(
         };
         for (name, value) in [
             ("DisplayName", APP_NAME.to_string()),
-            ("DisplayVersion", "1.1.2".to_string()),
+            ("DisplayVersion", "1.1.3".to_string()),
             ("DisplayIcon", exe.to_string_lossy().to_string()),
             ("InstallLocation", to.to_string_lossy().to_string()),
             ("UninstallString", uninst_cmd),
@@ -880,17 +888,9 @@ fn kill_holders(dir: &Path) {
         return;
     }
     let self_pid = std::process::id();
-    let self_name = std::env::current_exe()
-        .ok()
-        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_string()))
-        .unwrap_or_default();
     for img in ["QWGuard.exe", "QWGuard-Setup.exe"] {
-        if img.eq_ignore_ascii_case(&self_name) {
-            continue;
-        }
-        let _ = crate::proc::cmd("taskkill")
-            .args(["/F", "/IM", img])
-            .output();
+        // 同名也照杀，但通过 PID 过滤排除当前安装器；否则会自杀。
+        kill_image_except_current(img);
     }
 
     // Restart Manager 的替代实现：枚举各进程已加载模块，
