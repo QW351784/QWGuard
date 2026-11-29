@@ -15,6 +15,11 @@ typedef _DartBufFn = int Function(ffi.Pointer<ffi.Uint8>, int);
 typedef _DartStrBufFn = int Function(
     ffi.Pointer<ffi.Char>, ffi.Pointer<ffi.Uint8>, int);
 
+/// 顶层函数，专门给 Isolate.run 用：不捕获任何 State/闭包，
+/// 只传函数入口，避免再出现 isolate 发送 object 失败。
+Map<String, dynamic> _hardwareWorker() =>
+    Native._callBuf('get_hardware_info', cap: 65536) ?? <String, dynamic>{};
+
 /// Rust 底层桥
 class Native {
   static ffi.DynamicLibrary? _lib;
@@ -108,8 +113,8 @@ class Native {
   /// get_hardware_info 内部要起 PowerShell 跑 Get-CimInstance，实测量级是秒。
   /// 直接在 UI isolate 上同步调用，窗口会先白屏再「未响应」——用户看到的就是
   /// 「一打开就没响应 + 硬件检测空白」。放 isolate 里跑，UI 线程全程不受阻。
-  static Future<Map<String, dynamic>> hardwareAsync() => Isolate.run(
-      () => _callBuf('get_hardware_info', cap: 65536) ?? <String, dynamic>{});
+  static Future<Map<String, dynamic>> hardwareAsync() =>
+      Isolate.run(_hardwareWorker);
 
   /// 规则库状态：哈希条数 / 文件名条数 / 内置 YARA 是否就绪
   static Map<String, dynamic> rulesStatus() =>

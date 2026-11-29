@@ -133,6 +133,26 @@ fn score_of(name: &str, kind: &str, vram_mb: u32) -> u32 {
     base.min(200)
 }
 
+/// 注册表兜底：PowerShell 被策略拦住时，显示类键里仍有 DriverDesc。
+/// 这条路径不依赖 CIM，通常几十毫秒就能返回。
+fn gpu_from_registry() -> Vec<Gpu> {
+    let key = r"HKLM\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}";
+    let out = match crate::proc::cmd("reg").args(["query", key, "/s", "/v", "DriverDesc"]).output() {
+        Ok(o) => o,
+        Err(_) => return Vec::new(),
+    };
+    let mut outv = Vec::new();
+    for line in String::from_utf8_lossy(&out.stdout).lines() {
+        let Some((_, val)) = line.split_once("REG_SZ") else { continue };
+        let name = val.trim();
+        if name.is_empty() || name.contains("Root") {
+            continue;
+        }
+        push_gpu(&mut outv, name.to_string(), 0);
+    }
+    outv
+}
+
 pub fn detect_gpus() -> Vec<Gpu> {
     let mut out = Vec::new();
 
@@ -158,6 +178,10 @@ pub fn detect_gpus() -> Vec<Gpu> {
                 push_gpu(&mut out, name, vram);
             }
         }
+    }
+
+    if out.is_empty() && cfg!(windows) {
+        out = gpu_from_registry();
     }
 
     if out.is_empty() {
@@ -332,6 +356,28 @@ pub extern "C" fn set_setting(
 /// CPU 型号/核心数兜底：sysinfo 在部分 Windows 机器上拿不到 CPU 品牌，
 /// 空的 cpu_name + 0 核在页面上就是「硬件检测一片空白」。
 /// 这里直接问 Windows 自己（Get-CimInstance），一条命令同时带回名称和核心数。
+/// CPU 型号注册表兜底，比 PowerShell 快，也不会被策略拦。
+pub(crate) fn cpu_from_registry() -> Option<String> {
+    let out = crate::proc::cmd("reg")
+        .args([
+            "query",
+            r"HKLM\HARDWARE\DESCRIPTION\System\CentralProcessor\0",
+            "/v",
+            "ProcessorNameString",
+        ])
+        .output()
+        .ok()?;
+    for line in String::from_utf8_lossy(&out.stdout).lines() {
+        if let Some((_, val)) = line.split_once("REG_SZ") {
+            let n = val.trim();
+            if !n.is_empty() {
+                return Some(n.to_string());
+            }
+        }
+    }
+    None
+}
+
 pub(crate) fn ps_cpu() -> Option<(String, usize)> {
     if !cfg!(windows) {
         return None;

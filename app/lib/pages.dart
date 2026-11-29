@@ -215,7 +215,7 @@ class _HardwarePageState extends State<HardwarePage> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   const Text(
-                    '版本 1.1.3 · Flutter + Impeller + Rust',
+                    '版本 1.1.4 · Flutter + Impeller + Rust',
                     style: TextStyle(fontSize: 12),
                   ),
                   const SizedBox(height: 16),
@@ -425,7 +425,36 @@ class _HardwarePageState extends State<HardwarePage> {
           ),
           const SizedBox(height: 16),
           if (_loading)
-            const Expanded(child: Center(child: CircularProgressIndicator()))
+            Expanded(
+              child: Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    // 不用 CircularProgressIndicator：它停不下来时本身就在
+                    // 60fps 转圈，硬件查询卡住会把 GPU 白烧到 20%。
+                    // 用固定进度环 + 文案，查询结束前不产生持续动画。
+                    const SizedBox(
+                      width: 34,
+                      height: 34,
+                      child: CircularProgressIndicator(
+                        value: 0.62,
+                        strokeWidth: 3,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      '正在读取硬件信息…',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Theme.of(context).brightness == Brightness.dark
+                            ? Colors.white54
+                            : Colors.black54,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            )
           else if (_error != null)
             Expanded(child: Center(child: Text(_error!)))
           else if (grid.isEmpty)
@@ -3037,8 +3066,9 @@ class SettingsPage extends StatefulWidget {
 class _SettingsPageState extends State<SettingsPage> {
   String _gpuMode = 'auto';
   bool _autoStart = false;
-  String _repo = '';
-  String _current = '1.1.3';
+  static const String _updateRepo = 'QW351784/QWGuard';
+  String _repo = _updateRepo;
+  String _current = '1.1.4';
   String _updateMsg = '';
   List<String> _wl = [];
   String _installMsg = '';
@@ -3070,8 +3100,9 @@ class _SettingsPageState extends State<SettingsPage> {
     if (!mounted) return;
     setState(() {
       _autoStart = sp.getBool('autostart') ?? false;
-      _repo = sp.getString('github_repo') ?? '';
-      _current = sp.getString('app_version') ?? '1.1.3';
+      // 更新源固定为作者仓库，不跟随用户设置，也不再提供输入框。
+      _repo = _updateRepo;
+      _current = sp.getString('app_version') ?? '1.1.4';
       _desktopFloat = sp.getBool('ui_desktop_float') ?? false;
       final g = Api.gpu();
       if (g['success'] == true && g['data'] is Map) {
@@ -3276,7 +3307,6 @@ class _SettingsPageState extends State<SettingsPage> {
                   },
                 ),
                 _section(I18n.t('update')),
-                _repoRow(),
                 _actionRow(
                   Icons.system_update_rounded,
                   I18n.t('update'),
@@ -3967,9 +3997,13 @@ class _SettingsPageState extends State<SettingsPage> {
                 const Expanded(
                   child: Text('界面主题', style: TextStyle(fontSize: 14)),
                 ),
-                Flexible(
+                // Expanded + Flexible 各占一半，值会停在卡片中线；
+                // 这里改成自然宽度 + 右对齐，值贴到最右边、紧挨箭头。
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 260),
                   child: Text(
                     label,
+                    textAlign: TextAlign.right,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
@@ -4382,40 +4416,7 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
-  Widget _repoRow() {
-    final ctrl = TextEditingController(text: _repo);
-    return LiquidGlass(
-      radius: 26,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      child: Row(
-        children: [
-          const Icon(Icons.link_rounded, size: 20, color: Color(0xFF2F7BFF)),
-          const SizedBox(width: 12),
-          Expanded(
-            child: TextField(
-              controller: ctrl,
-              decoration: const InputDecoration(
-                hintText: 'owner/repo',
-                isDense: true,
-              ),
-              onChanged: (v) => _repo = v.trim(),
-              onSubmitted: (v) async {
-                if (!await strictAuth(context, '修改更新仓库')) return;
-                final sp = await SharedPreferences.getInstance();
-                await sp.setString('github_repo', v.trim());
-              },
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
   Future<void> _checkUpdate() async {
-    if (_repo.isEmpty) {
-      setState(() => _updateMsg = '请先填写 GitHub 仓库 owner/repo');
-      return;
-    }
     setState(() => _updateMsg = '检查中…');
     final r = Api.update(_repo, _current);
     if (!mounted) return;

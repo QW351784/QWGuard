@@ -299,6 +299,13 @@ fn hw_static() -> &'static HwStatic {
         let mut cpu_cores = sys.cpus().len();
         // sysinfo 偶尔拿不到型号/核心数，退回 Windows CIM（只查一次，之后缓存）
         if cpu_name.is_empty() || cpu_cores == 0 {
+            // 先读注册表（不依赖 PowerShell，几十毫秒）；
+            // 拿不到再退回 CIM，CIM 现在有 8 秒硬超时，不会卡死。
+            if cpu_name.is_empty() {
+                if let Some(n) = ext::cpu_from_registry() {
+                    cpu_name = n;
+                }
+            }
             if let Some((n, c)) = ext::ps_cpu() {
                 if cpu_name.is_empty() {
                     cpu_name = n;

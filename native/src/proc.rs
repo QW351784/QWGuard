@@ -9,7 +9,8 @@
 //! 33 处调用散在 8 个文件里，以前只有 runtime.rs 一处加了，
 //! 所以这里收成一个 `cmd()` 入口，全项目统一走它。
 
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 #[cfg(windows)]
 pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -35,9 +36,36 @@ pub fn ps(script: &str) -> Command {
 
 /// 跑一段 PowerShell 并解析 JSON；脚本自己输出 __ERR__ 开头表示失败
 pub fn ps_json(script: &str) -> Result<serde_json::Value, String> {
-    let o = ps(script)
-        .output()
+    // 硬件检测最怕 PowerShell 卡住：以前直接 output() 没有超时，
+    // 一次 CIM 查询被策略拦住就会把调用线程和 OnceLock 永久挂住。
+    // 这里 8 秒硬超时，超时直接 kill 子进程，返回明确错误。
+    let mut child = ps(script)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
         .map_err(|e| format!("调用 PowerShell 失败: {e}"))?;
+    let deadline = Instant::now() + Duration::from_secs(8);
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err("PowerShell 查询超时（8 秒）".into());
+                }
+                std::thread::sleep(Duration::from_millis(40));
+            }
+            Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!("等待 PowerShell 失败: {e}"));
+            }
+        }
+    }
+    let o = child
+        .wait_with_output()
+        .map_err(|e| format!("读取 PowerShell 输出失败: {e}"))?;
     let text = String::from_utf8_lossy(&o.stdout).trim().to_string();
     if let Some(msg) = text.strip_prefix("__ERR__") {
         return Err(format!("命令执行失败:{msg}"));

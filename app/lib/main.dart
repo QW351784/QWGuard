@@ -565,7 +565,9 @@ class _ShellState extends State<Shell>
     // 管家不该还在后台每 16ms 重绘呼吸光/光斑。
     final need = Ui.perFrameActive && !_animPaused;
     if (need && _tickerTimer == null) {
-      _tickerTimer = Timer.periodic(const Duration(milliseconds: 16), (_) {
+      // 30fps 全局时钟：这些动效都是 6–60 秒级的慢变化，
+      // 30fps 和 60fps 肉眼几乎分辨不出，但整窗重绘次数直接减半。
+      _tickerTimer = Timer.periodic(const Duration(milliseconds: 33), (_) {
         if (!Ui.tick.hasListeners) return;
         Ui.tick.value = _clock.elapsedMicroseconds / 1000000.0;
       });
@@ -1020,13 +1022,33 @@ class _ShellState extends State<Shell>
                     animation: _pageAnim,
                     child: IndexedStack(
                       index: _index,
-                      children: const [
-                        HardwarePage(),
-                        CleanPage(),
-                        ScanPage(),
-                        ToolsPage(),
-                        QuarantinePage(),
-                        SettingsPage(),
+                      // 隐藏页不跑 Ticker：以前六个页面都留在树里，切走的页
+                      // 仍在跑自己的动画/控制器，重复渲染白烧 GPU。
+                      children: [
+                        TickerMode(
+                          enabled: _index == 0,
+                          child: const HardwarePage(),
+                        ),
+                        TickerMode(
+                          enabled: _index == 1,
+                          child: const CleanPage(),
+                        ),
+                        TickerMode(
+                          enabled: _index == 2,
+                          child: const ScanPage(),
+                        ),
+                        TickerMode(
+                          enabled: _index == 3,
+                          child: const ToolsPage(),
+                        ),
+                        TickerMode(
+                          enabled: _index == 4,
+                          child: const QuarantinePage(),
+                        ),
+                        TickerMode(
+                          enabled: _index == 5,
+                          child: const SettingsPage(),
+                        ),
                       ],
                     ),
                     builder: (_, child) {

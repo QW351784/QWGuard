@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui';
 
@@ -1230,17 +1231,30 @@ class _RayTrace extends StatefulWidget {
   State<_RayTrace> createState() => _RayTraceState();
 }
 
-class _RayTraceState extends State<_RayTrace>
-    with SingleTickerProviderStateMixin {
+class _RayTraceState extends State<_RayTrace> {
   // 9 秒一轮：玻璃上的高光移动必须慢，快了就成了「KTV 灯球」。
-  late final AnimationController _c = AnimationController(
-    vsync: this,
-    duration: const Duration(seconds: 9),
-  )..repeat();
+  // 不再用 AnimationController.repeat()——它每帧都驱动整块玻璃重绘。
+  // 这里用 10fps 的独立计时器；9 秒周期在 10fps 下仍有 90 个采样点，
+  // 肉眼看到的仍是连续慢光，不会出现肉眼可辨的台阶，但重绘少 6 倍。
+  late final ValueNotifier<double> _t = ValueNotifier<double>(0);
+  final Stopwatch _watch = Stopwatch()..start();
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(milliseconds: 100), (_) {
+      if (!mounted) return;
+      // 页面被 TickerMode 关掉时不要推进，隐藏页的玻璃也不重绘。
+      if (!TickerMode.of(context)) return;
+      _t.value = (_watch.elapsedMilliseconds % 9000) / 9000.0;
+    });
+  }
 
   @override
   void dispose() {
-    _c.dispose();
+    _timer?.cancel();
+    _t.dispose();
     super.dispose();
   }
 
@@ -1256,12 +1270,12 @@ class _RayTraceState extends State<_RayTrace>
         return IgnorePointer(
           child: RepaintBoundary(
             child: AnimatedBuilder(
-              animation: _c,
+              animation: _t,
               builder: (_, __) => CustomPaint(
                 painter: _RayTracePainter(
                   radius: widget.radius,
                   dark: isDark,
-                  t: _c.value,
+                  t: _t.value,
                 ),
                 size: Size.infinite,
               ),
