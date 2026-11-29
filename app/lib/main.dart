@@ -299,9 +299,9 @@ Future<void> main(List<String> args) async {
 Future<void> _autoUpdateCheck() async {
   if (!Platform.isWindows) return;
   try {
-    final sp = await SharedPreferences.getInstance();
-    final repo = sp.getString('github_repo') ?? 'QW351784/QWGuard';
-    if (repo.trim().isEmpty) return;
+    // 更新源固定为作者仓库，不再读取历史遗留的 github_repo 偏好：
+    // 旧版本允许手填仓库，升级上来的机器可能还留着别的地址。
+    const repo = 'QW351784/QWGuard';
     final sec = Api.securitySettings();
     final silent = sec['success'] == true && sec['data'] is Map
         ? (sec['data'] as Map)['silent_update'] != false
