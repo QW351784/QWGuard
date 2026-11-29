@@ -117,7 +117,7 @@ fn handle(req: Value) -> Option<Value> {
         "initialize" => Ok(json!({
             "protocolVersion": PROTOCOL,
             "capabilities": {"tools": {}},
-            "serverInfo": {"name": "qwguard-mcp", "version": "1.1.1"},
+            "serverInfo": {"name": "qwguard-mcp", "version": "1.1.2"},
             "instructions": "QWGuard 只读 MCP。可读取安全状态、硬件指标、清理预览、隔离库、白名单，并扫描单个文件；不会删除文件或修改设置。"
         })),
         "ping" => Ok(json!({})),

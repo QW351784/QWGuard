@@ -861,8 +861,10 @@ pub extern "C" fn recommend_install_dir(buf: *mut u8, len: usize) -> i32 {
                     // 机械盘；同档再非系统盘优先，最后剩余空间大的优先。
                     // 以前这里直接写死 %ProgramFiles%\QWGuard，等于把排名结果
                     // 全丢了，只剩“C 盘”。现在装到排名第一的盘根目录下 QWGuard。
-                    let base = b.0.trim_end_matches('\\');
-                    let p = PathBuf::from(base).join("QWGuard");
+                    // 不能把 C:\ 的尾部分隔符 trim 掉：Windows 上 "C:" 是
+                    // drive-relative，不是绝对路径，PathBuf::join 会得到
+                    // "C:QWGuard"，install_run 会直接拒绝。保留 C:\ 再 join。
+                    let p = PathBuf::from(&b.0).join("QWGuard");
                     (
                         p.to_string_lossy().to_string(),
                         format!(

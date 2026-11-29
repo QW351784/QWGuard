@@ -83,6 +83,9 @@ Future<void> _setupWindow({bool silent = false}) async {
     await windowManager.setMaximizable(false);
     try {
       await windowManager.setAsFrameless();
+      // 无边框后仍可能有 DWM 项目阴影，导致外面出现一圈和原生圆角一样的
+      // 矩形轮廓；关掉阴影，再让外层 ClipPath 自己收成 34 的圆角。
+      await windowManager.setHasShadow(false);
     } catch (_) {}
     // 让 DWM 的 Mica 从客户区透出来；Scaffold/背景层再用低透明度柔光上色。
     try {

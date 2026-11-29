@@ -587,7 +587,10 @@ class _SetupAppState extends State<SetupApp> {
         // 透明底给 DWM 的 Mica 留出通道；真正的不透明兜底画在 _body/加载层里。
         backgroundColor: Colors.transparent,
         body: _ready
-            ? _body()
+            ? ClipPath(
+                clipper: const SquircleClipper(34),
+                child: _body(),
+              )
             : ColoredBox(
                 color:
                     _dark ? const Color(0xE614171D) : const Color(0xE6F4F7FB),
@@ -636,8 +639,8 @@ class _SetupAppState extends State<SetupApp> {
           ),
         ),
         Positioned(
-          top: 5,
-          right: 6,
+          top: 10,
+          right: 12,
           child: IconButton(
             tooltip: '关闭',
             iconSize: 16,
@@ -719,7 +722,7 @@ class _SetupAppState extends State<SetupApp> {
                                     _tinyPill(
                                       widget.uninstall
                                           ? 'UNINSTALL'
-                                          : 'SETUP 1.1.1',
+                                          : 'SETUP 1.1.2',
                                       accent,
                                     ),
                                   ],
@@ -835,7 +838,7 @@ class _SetupAppState extends State<SetupApp> {
                     ),
                   ),
                   child: Text(
-                    '1.1.1',
+                    '1.1.2',
                     style: TextStyle(
                       fontSize: 9.5,
                       fontWeight: FontWeight.w700,
@@ -1059,7 +1062,7 @@ class _SetupAppState extends State<SetupApp> {
             border: Border.all(color: accent.withOpacity(0.22), width: 0.8),
           ),
           child: Text(
-            widget.uninstall ? 'QW GUARD · 安全卸载' : 'QW GUARD · 1.1.1',
+            widget.uninstall ? 'QW GUARD · 安全卸载' : 'QW GUARD · 1.1.2',
             style: TextStyle(
               fontSize: 9.5,
               letterSpacing: 1.5,
