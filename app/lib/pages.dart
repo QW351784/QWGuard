@@ -215,7 +215,7 @@ class _HardwarePageState extends State<HardwarePage> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   const Text(
-                    '版本 1.1.6 · Flutter + Impeller + Rust',
+                    '版本 1.1.7 · Flutter + Impeller + Rust',
                     style: TextStyle(fontSize: 12),
                   ),
                   const SizedBox(height: 16),
@@ -1687,6 +1687,13 @@ class _ToolsPageState extends State<ToolsPage> {
     ('显示文件后缀', Icons.text_fields_rounded, '可逆，再点一次隐藏'),
     ('环境自检', Icons.verified_rounded, '检查本机环境是否完整'),
     ('运行库补全', Icons.build_circle_rounded, '查 VC++ / DirectX 缺什么，一键补齐'),
+    ('硬件实时监控', Icons.monitor_heart_rounded, 'CPU/GPU 温度、频率、负载曲线'),
+    ('磁盘健康', Icons.health_and_safety_rounded, 'SMART 健康度、通电时间、寿命'),
+    ('时间同步', Icons.schedule_rounded, '查 NTP 状态，立即校时'),
+    ('端口占用', Icons.lan_rounded, '查看本机监听的 TCP/UDP 端口'),
+    ('Hosts 编辑', Icons.edit_note_rounded, '可视化编辑 Hosts，保存后刷新 DNS'),
+    ('网速测试', Icons.speed_rounded, '下载测速，显示实际 Mbps'),
+    ('电池报告', Icons.battery_charging_full_rounded, '生成并打开 Windows 电池报告'),
   ];
 
   @override
@@ -1791,6 +1798,27 @@ class _ToolsPageState extends State<ToolsPage> {
         break;
       case '运行库补全':
         await _runtime(context);
+        break;
+      case '硬件实时监控':
+        await _liveHardware(context);
+        break;
+      case '磁盘健康':
+        await _diskHealth(context);
+        break;
+      case '时间同步':
+        await _timeSync(context);
+        break;
+      case '端口占用':
+        await _portViewer(context);
+        break;
+      case 'Hosts 编辑':
+        await _hostsEditor(context);
+        break;
+      case '网速测试':
+        await _speedTest(context);
+        break;
+      case '电池报告':
+        await _batteryReport(context);
         break;
       default:
         _toast(context, 'QW 安全电脑管家 · $name 正在接入');
@@ -2138,6 +2166,184 @@ class _ToolsPageState extends State<ToolsPage> {
     }
     body.write('只读查看，不会擅自删除启动项。要关闭 QWGuard 自启，可在设置页操作。');
     await _showToolText(context, title: '启动项管理', body: body.toString());
+  }
+
+  Future<void> _liveHardware(BuildContext context) async {
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      builder: (ctx) => const Dialog(
+        backgroundColor: Colors.transparent,
+        insetPadding: EdgeInsets.all(24),
+        child: _LiveHardwareDialog(),
+      ),
+    );
+  }
+
+  Future<void> _diskHealth(BuildContext context) async {
+    final raw = await _ps(
+      r"$o=foreach($d in Get-PhysicalDisk){$r=$d|Get-StorageReliabilityCounter; [pscustomobject]@{Name=$d.FriendlyName; Media=$d.MediaType; Health=$d.HealthStatus; SizeGB=[math]::Round($d.Size/1GB,1); TempC=$r.Temperature; PowerOnHours=$r.PowerOnHours; Wear=$r.Wear; ReadErrors=$r.ReadErrorsTotal; WriteErrors=$r.WriteErrorsTotal}}; $o|Format-Table -AutoSize|Out-String -Width 220",
+    );
+    if (!context.mounted) return;
+    await _showToolText(context, title: '磁盘健康', body: raw);
+  }
+
+  Future<void> _timeSync(BuildContext context) async {
+    final status = await _ps(
+      r"'--- 当前时间服务 ---'; w32tm /query /status; ''; '--- 时间源 ---'; w32tm /query /peers",
+    );
+    if (!context.mounted) return;
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => QDialog(
+        icon: Icons.schedule_rounded,
+        title: 'QW 安全电脑管家 · 时间同步',
+        body: '$status\n\n要立即向时间服务器校时吗？',
+        okText: '立即校时',
+        cancelText: '关闭',
+      ),
+    );
+    if (go != true || !context.mounted) return;
+    if (!await strictAuth(context, '使用时间同步校时')) return;
+    final r = await _ps(r'w32tm /resync /force; w32tm /query /status');
+    if (!context.mounted) return;
+    await _showToolText(context, title: '时间同步结果', body: r);
+  }
+
+  Future<void> _portViewer(BuildContext context) async {
+    final raw = await _ps(
+      r"Get-NetTCPConnection -State Listen | Select-Object LocalAddress,LocalPort,OwningProcess,@{n='Process';e={(Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue).ProcessName}} | Sort-Object LocalPort | Format-Table -AutoSize | Out-String -Width 220",
+    );
+    if (!context.mounted) return;
+    await _showToolText(context, title: '端口占用', body: raw);
+  }
+
+  Future<void> _hostsEditor(BuildContext context) async {
+    final path = Platform.isWindows
+        ? r'C:\Windows\System32\drivers\etc\hosts'
+        : '/etc/hosts';
+    String text;
+    try {
+      text = await File(path).readAsString();
+    } catch (e) {
+      if (!context.mounted) return;
+      await _showToolText(context, title: 'Hosts 编辑', body: '读取失败：$e');
+      return;
+    }
+    if (!context.mounted) return;
+    final ctrl = TextEditingController(text: text);
+    final save = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => Dialog(
+        backgroundColor: Colors.transparent,
+        insetPadding: const EdgeInsets.all(24),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 780, maxHeight: 620),
+          child: LiquidGlass(
+            radius: 24,
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'QW 安全电脑管家 · Hosts 编辑',
+                  style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  '保存后会自动刷新 DNS。改错可能导致部分网站打不开，建议先备份。',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: Theme.of(ctx).brightness == Brightness.dark
+                        ? Colors.white54
+                        : Colors.black54,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Expanded(
+                  child: TextField(
+                    controller: ctrl,
+                    maxLines: null,
+                    expands: true,
+                    textAlignVertical: TextAlignVertical.top,
+                    style: const TextStyle(fontFamily: 'Consolas', fontSize: 12),
+                    decoration: const InputDecoration(border: OutlineInputBorder()),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(ctx, false),
+                      child: const Text('取消'),
+                    ),
+                    const SizedBox(width: 10),
+                    FilledButton(
+                      onPressed: () => Navigator.pop(ctx, true),
+                      child: const Text('保存'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    if (save != true || !context.mounted) {
+      ctrl.dispose();
+      return;
+    }
+    if (!await strictAuth(context, '修改 Hosts 文件')) {
+      ctrl.dispose();
+      return;
+    }
+    try {
+      final backup = File('$path.qwguard.bak');
+      if (!await backup.exists()) await File(path).copy(backup.path);
+      await File(path).writeAsString(ctrl.text, flush: true);
+      ctrl.dispose();
+      final flush = await _ps(r'ipconfig /flushdns');
+      if (context.mounted) {
+        _toast(context, 'Hosts 已保存，DNS 已刷新。$flush');
+      }
+    } catch (e) {
+      ctrl.dispose();
+      if (context.mounted) _toast(context, '保存失败：$e');
+    }
+  }
+
+  Future<void> _speedTest(BuildContext context) async {
+    final raw = await _ps(
+      r'''$u="https://speed.cloudflare.com/__down?bytes=25000000"; $o = & curl.exe -L --max-time 30 -o NUL -w "%{http_code}|%{size_download}|%{time_total}|%{speed_download}" $u; "HTTP|SIZE|TIME|BPS=" + $o''',
+    );
+    if (!context.mounted) return;
+    String body = raw;
+    final m = RegExp(r'BPS=(\d+)\|(\d+)\|([\d.]+)\|([\d.]+)').firstMatch(raw);
+    if (m != null) {
+      final bytes = int.tryParse(m.group(2)!) ?? 0;
+      final secs = double.tryParse(m.group(3)!) ?? 0;
+      final bps = double.tryParse(m.group(4)!) ?? 0;
+      body = 'Cloudflare 下载测速\n\n'
+          '下载数据：${(bytes / 1048576).toStringAsFixed(1)} MB\n'
+          '耗时：${secs.toStringAsFixed(2)} 秒\n'
+          '速度：${(bps / 1048576).toStringAsFixed(2)} MB/s'
+          '（约 ${(bps * 8 / 1000000).toStringAsFixed(1)} Mbps）\n\n'
+          '原始输出：$raw';
+    }
+    await _showToolText(context, title: '网速测试', body: body);
+  }
+
+  Future<void> _batteryReport(BuildContext context) async {
+    final raw = await _ps(
+      r'''$p=Join-Path $env:TEMP "qw-battery-report.html"; powercfg /batteryreport /output $p; if(Test-Path $p){ Start-Process $p; "已生成并打开电池报告：`n$p" } else { "电池报告生成失败，可能是台式机没有电池。" }''',
+    );
+    if (!context.mounted) return;
+    await _showToolText(context, title: '电池报告', body: raw);
   }
 
   Future<void> _processManager(BuildContext context) async {
@@ -4568,4 +4774,300 @@ class _EntranceState extends State<_Entrance>
       ),
     );
   }
+}
+
+// ======================= Tuba 风格硬件实时监控 =======================
+
+class _LiveHardwareDialog extends StatefulWidget {
+  const _LiveHardwareDialog();
+
+  @override
+  State<_LiveHardwareDialog> createState() => _LiveHardwareDialogState();
+}
+
+class _LiveHardwareDialogState extends State<_LiveHardwareDialog> {
+  Timer? _timer;
+  bool _busy = false;
+  String? _error;
+  Map<String, dynamic> _m = const {};
+  final List<double> _cpuLoad = [];
+  final List<double> _cpuTemp = [];
+  final List<double> _gpuTemp = [];
+  final List<double> _mem = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _tick();
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _tick() async {
+    if (_busy || !mounted) return;
+    _busy = true;
+    try {
+      final r = await Native.hardwareMetricsAsync().timeout(
+        const Duration(seconds: 8),
+      );
+      if (!mounted) return;
+      if (r['success'] != true || r['data'] is! Map) {
+        setState(() => _error = r['message']?.toString() ?? '读取失败');
+        return;
+      }
+      final d = (r['data'] as Map).cast<String, dynamic>();
+      final load = (d['cpu_load'] as num?)?.toDouble() ?? 0;
+      final ct = (d['cpu_temp'] as num?)?.toDouble() ?? 0;
+      final gt = (d['gpu_temp'] as num?)?.toDouble() ?? 0;
+      final mt = (d['mem_total_gb'] as num?)?.toDouble() ?? 0;
+      final mu = (d['mem_used_gb'] as num?)?.toDouble() ?? 0;
+      final mp = mt <= 0 ? 0.0 : (mu / mt * 100);
+      setState(() {
+        _m = d;
+        _error = null;
+        _add(_cpuLoad, load);
+        _add(_cpuTemp, ct);
+        _add(_gpuTemp, gt);
+        _add(_mem, mp);
+      });
+    } catch (e) {
+      if (mounted) setState(() => _error = e.toString());
+    } finally {
+      _busy = false;
+    }
+  }
+
+  void _add(List<double> list, double v) {
+    if (v.isNaN || v.isInfinite) v = 0;
+    list.add(v.clamp(0, 100));
+    if (list.length > 60) list.removeAt(0);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final d = _m;
+    final cpuName = d['cpu_name']?.toString() ?? 'CPU';
+    final gpuName = d['recommended_gpu']?.toString() ??
+        ((d['gpus'] is List && (d['gpus'] as List).isNotEmpty)
+            ? (d['gpus'] as List).first.toString()
+            : 'GPU');
+    final freq = (d['cpu_freq_mhz'] as num?)?.toInt() ?? 0;
+    final load = (d['cpu_load'] as num?)?.toDouble() ?? 0;
+    final ct = (d['cpu_temp'] as num?)?.toDouble() ?? 0;
+    final gt = (d['gpu_temp'] as num?)?.toDouble() ?? 0;
+    final mt = (d['mem_total_gb'] as num?)?.toDouble() ?? 0;
+    final mu = (d['mem_used_gb'] as num?)?.toDouble() ?? 0;
+
+    return ConstrainedBox(
+      constraints: const BoxConstraints(
+        minWidth: 640, minHeight: 500, maxWidth: 820, maxHeight: 620),
+      child: LiquidGlass(
+        radius: 26,
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.monitor_heart_rounded,
+                    color: isDark ? Colors.white70 : Colors.black87, size: 20),
+                const SizedBox(width: 10),
+                const Expanded(
+                  child: Text(
+                    'QW 安全电脑管家 · 硬件实时监控',
+                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
+                  ),
+                ),
+                IconButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  icon: const Icon(Icons.close_rounded, size: 20),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              '$cpuName${freq > 0 ? ' · ${(freq / 1000).toStringAsFixed(2)} GHz' : ''}'
+              '\n$gpuName',
+              style: TextStyle(
+                fontSize: 12,
+                height: 1.5,
+                color: isDark ? Colors.white54 : Colors.black54,
+              ),
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                _Metric(label: 'CPU 负载', value: '${load.toStringAsFixed(1)}%', color: const Color(0xFF69B7FF)),
+                _Metric(label: 'CPU 温度', value: ct > 0 ? '${ct.toStringAsFixed(0)}°C' : '—', color: const Color(0xFFFFB86B)),
+                _Metric(label: 'GPU 温度', value: gt > 0 ? '${gt.toStringAsFixed(0)}°C' : '—', color: const Color(0xFFB48CFF)),
+                _Metric(label: '内存', value: mt > 0 ? '${mu.toStringAsFixed(1)} / ${mt.toStringAsFixed(1)} GB' : '—', color: const Color(0xFF62D8A5)),
+              ],
+            ),
+            const SizedBox(height: 14),
+            Expanded(
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(18),
+                  color: isDark
+                      ? Colors.white.withOpacity(0.04)
+                      : Colors.black.withOpacity(0.03),
+                  border: Border.all(
+                    color: isDark ? Colors.white12 : Colors.black12,
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      spacing: 14,
+                      children: const [
+                        _Legend(color: Color(0xFF69B7FF), text: 'CPU 负载'),
+                        _Legend(color: Color(0xFFFFB86B), text: 'CPU 温度'),
+                        _Legend(color: Color(0xFFB48CFF), text: 'GPU 温度'),
+                        _Legend(color: Color(0xFF62D8A5), text: '内存占用'),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Expanded(
+                      child: CustomPaint(
+                        painter: _LinePainter(
+                          series: [_cpuLoad, _cpuTemp, _gpuTemp, _mem],
+                          colors: const [
+                            Color(0xFF69B7FF),
+                            Color(0xFFFFB86B),
+                            Color(0xFFB48CFF),
+                            Color(0xFF62D8A5),
+                          ],
+                          gridColor: isDark ? Colors.white12 : Colors.black12,
+                        ),
+                        child: const SizedBox.expand(),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Text(
+                  _error != null
+                      ? '读取异常：$_error'
+                      : '每秒刷新 · 最近 60 秒 · 曲线为 0–100% 归一化',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: _error != null
+                        ? const Color(0xFFFF7A7A)
+                        : (isDark ? Colors.white38 : Colors.black38),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Metric extends StatelessWidget {
+  final String label;
+  final String value;
+  final Color color;
+  const _Metric({required this.label, required this.value, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Expanded(
+      child: Container(
+        margin: const EdgeInsets.only(right: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(14),
+          color: isDark ? Colors.white.withOpacity(0.05) : Colors.black.withOpacity(0.04),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(width: 7, height: 7, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+                const SizedBox(width: 6),
+                Text(label, style: TextStyle(fontSize: 11, color: isDark ? Colors.white54 : Colors.black54)),
+              ],
+            ),
+            const SizedBox(height: 5),
+            Text(value, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Legend extends StatelessWidget {
+  final Color color;
+  final String text;
+  const _Legend({required this.color, required this.text});
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(width: 14, height: 3, decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(2))),
+        const SizedBox(width: 6),
+        Text(text, style: const TextStyle(fontSize: 11)),
+      ],
+    );
+  }
+}
+
+class _LinePainter extends CustomPainter {
+  final List<List<double>> series;
+  final List<Color> colors;
+  final Color gridColor;
+  _LinePainter({required this.series, required this.colors, required this.gridColor});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final grid = Paint()
+      ..color = gridColor
+      ..strokeWidth = 1;
+    for (var i = 0; i <= 4; i++) {
+      final y = size.height / 4 * i;
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), grid);
+    }
+    for (var s = 0; s < series.length; s++) {
+      final data = series[s];
+      if (data.length < 2) continue;
+      final paint = Paint()
+        ..color = colors[s]
+        ..strokeWidth = 1.8
+        ..style = PaintingStyle.stroke;
+      final path = Path();
+      for (var i = 0; i < data.length; i++) {
+        final x = size.width / (data.length - 1) * i;
+        final y = size.height - (data[i].clamp(0, 100) / 100) * size.height;
+        if (i == 0) {
+          path.moveTo(x, y);
+        } else {
+          path.lineTo(x, y);
+        }
+      }
+      canvas.drawPath(path, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _LinePainter old) => true;
 }

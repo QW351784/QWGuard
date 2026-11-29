@@ -414,6 +414,7 @@ pub extern "C" fn get_hardware_info(buf: *mut u8, len: usize) -> i32 {
         sys.refresh_cpu_usage();
         sys.refresh_memory();
         let load = round1(sys.global_cpu_info().cpu_usage());
+        let cpu_freq_mhz = sys.cpus().first().map(|c| c.frequency()).unwrap_or(0);
         let used_gb = round1(sys.used_memory() as f32 / 1073741824.0);
         drop(sys);
 
@@ -463,6 +464,7 @@ pub extern "C" fn get_hardware_metrics(buf: *mut u8, len: usize) -> i32 {
                 "cpu_name": stat.cpu_name,
                 "cpu_cores": stat.cpu_cores,
                 "cpu_load": load,
+                "cpu_freq_mhz": cpu_freq_mhz,
                 "mem_total_gb": stat.mem_total_gb,
                 "mem_used_gb": used_gb,
                 "memory_total_gb": stat.mem_total_gb,

@@ -221,3 +221,8 @@ Unable to determine Flutter version for channel: stable version: any architectur
 作者制作维护不容易，爱心捐款，一杯奶茶价钱，就是作者继续维护更新的动力。
 
 <img src="app/assets/donate_qr.png" alt="微信赞赏码" width="240">
+
+
+## 许可证
+
+本项目以 **GNU General Public License v3.0（GPL-3.0）** 发布，完整文本见 [LICENSE](LICENSE)。
