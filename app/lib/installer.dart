@@ -51,6 +51,11 @@ Map<String, dynamic> _installWorker(Map<String, Object?> a) {
   );
 }
 
+/// 更新包下载也走后台 isolate：30MB 的安装包不能堵住安装器 UI 的消息循环。
+Map<String, dynamic> _downloadWorker(Map<String, Object?> a) {
+  return Api.downloadUpdate(a['url']! as String, a['dst']! as String);
+}
+
 class _SetupAppState extends State<SetupApp> {
   bool _dark = false;
   bool _ready = false;
@@ -73,6 +78,12 @@ class _SetupAppState extends State<SetupApp> {
   String _file = '';
   String _hint = '';
   String _result = '';
+
+  /// 安装器启动时只查一次更新，避免重进页面反复弹窗。
+  bool _updateChecked = false;
+
+  /// 正在下载更新安装包时，进度页显示“下载更新”而不是“安装文件”。
+  bool _updateDownloading = false;
 
   /// 上一步到底是成功还是失败。
   /// 以前没有这个字段，完成页不管结果如何都画绿勾 +「安装完成」，
@@ -195,6 +206,15 @@ class _SetupAppState extends State<SetupApp> {
       _recDir = dir;
       _ready = true;
     });
+
+    // 安装器自己启动时检查最新 Release；静默升级和卸载不查，
+    // 否则会被主程序的自动更新再套一层。
+    if (!widget.uninstall && !widget.silent) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _checkInstallerUpdate();
+      });
+    }
+
     if (widget.silent && !widget.uninstall) {
       // 等这一帧把状态落下去再跑安装，避免在 initState 里同步 setState
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -234,6 +254,152 @@ class _SetupAppState extends State<SetupApp> {
     final p = ctrl.text.trim();
     if (p.isEmpty) return;
     if (mounted) setState(() => _dir = p);
+  }
+
+  /// 安装器启动时查一次 GitHub Release。网络失败、限流、没有新版本都静默跳过，
+  /// 不能因为检查更新失败就拦住正常安装。
+  Future<void> _checkInstallerUpdate() async {
+    if (_updateChecked || !mounted || !Platform.isWindows) return;
+    _updateChecked = true;
+    try {
+      final r = Api.update('QW351784/QWGuard', UpdateUtil.currentVersion);
+      if (r['success'] != true || r['data'] is! Map) return;
+      final d = (r['data'] as Map).cast<String, dynamic>();
+      final latest = d['latest']?.toString().trim() ?? '';
+      final url = d['download_url']?.toString() ?? '';
+      if (latest.isEmpty || url.isEmpty) return;
+      if (!UpdateUtil.isNewer(latest, UpdateUtil.currentVersion)) return;
+      // 用户已经点到下一页/开始安装时不再打断。
+      if (!mounted || _busy || _step != 0) return;
+      final yes = await _showUpdatePrompt(
+        latest,
+        d['notes']?.toString() ?? '',
+      );
+      if (yes == true) {
+        await _downloadAndRunUpdate(latest, url, d);
+      }
+    } catch (_) {
+      // 更新检查不是安装前置条件，失败就当没检查到。
+    }
+  }
+
+  Future<bool?> _showUpdatePrompt(String latest, String notes) {
+    final clean = notes.replaceAll('\r', '').trim();
+    final preview = clean.length > 600 ? '${clean.substring(0, 600)}…' : clean;
+    return showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('发现新版本 $latest'),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '当前版本 ${UpdateUtil.currentVersion}，可以现在下载新安装包；'
+                '选择“稍后”会继续用当前版本安装。',
+                style: const TextStyle(fontSize: 12.5, height: 1.55),
+              ),
+              if (preview.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withOpacity(0.045),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    preview,
+                    maxLines: 7,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 11, height: 1.5),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('稍后'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('立即更新'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _downloadAndRunUpdate(
+    String latest,
+    String url,
+    Map<String, dynamic> d,
+  ) async {
+    if (!mounted) return;
+    final safe = latest.replaceAll(RegExp(r'[^0-9A-Za-z._-]'), '_');
+    final dst = '${Directory.systemTemp.path}${Platform.pathSeparator}'
+        'QWGuard-Setup-$safe.exe';
+    final progress = showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => AlertDialog(
+        title: const Text('正在下载更新'),
+        content: const SizedBox(
+          width: 360,
+          child: Row(
+            children: [
+              SizedBox(
+                width: 26,
+                height: 26,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+              SizedBox(width: 14),
+              Expanded(
+                child: Text(
+                  '正在从 GitHub 下载新版本，完成后会自动打开新安装包。',
+                  style: TextStyle(fontSize: 12, height: 1.5),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    // 先让进度弹窗真正画出来，再开始同步 FFI 下载。
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+    Map<String, dynamic> r;
+    try {
+      r = await Isolate.run(
+        () => _downloadWorker({'url': url, 'dst': dst}),
+      );
+    } catch (e) {
+      r = {'success': false, 'message': '下载线程异常：$e'};
+    }
+    if (!mounted) return;
+    Navigator.of(context, rootNavigator: true).pop();
+    await progress;
+    if (r['success'] != true) {
+      final msg = r['message']?.toString() ?? '下载更新包失败';
+      setState(() {
+        _hint = msg;
+        _step = 0;
+        _busy = false;
+      });
+      return;
+    }
+    final args = <String>['--dir=$_dir'];
+    final at = d['published_at']?.toString() ??
+        d['download_updated_at']?.toString() ??
+        '';
+    if (at.isNotEmpty) args.add('--asset-time=$at');
+    await Process.start(dst, args, mode: ProcessStartMode.detached);
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    exit(0);
   }
 
   Future<void> _doInstall() async {

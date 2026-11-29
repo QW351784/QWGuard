@@ -44,6 +44,20 @@ class UpdateUtil {
     return true;
   }
 
+  /// 候选版本是否严格高于当前版本。安装器只用版本号判断，
+  /// 不能把“同版本重发”误弹成更新；重发由主程序的发布时间基线处理。
+  static bool isNewer(String candidate, String current) {
+    final x = _nums(candidate);
+    final y = _nums(current);
+    final n = x.length > y.length ? x.length : y.length;
+    for (var i = 0; i < n; i++) {
+      final xi = i < x.length ? x[i] : 0;
+      final yi = i < y.length ? y[i] : 0;
+      if (xi != yi) return xi > yi;
+    }
+    return false;
+  }
+
   /// 本地基线：安装/上次升级时写入的时间；没有就退回主程序 exe 的修改时间。
   static Future<String> readBaseline() async {
     try {
