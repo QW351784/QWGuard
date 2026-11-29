@@ -608,7 +608,11 @@ class LiquidGlass extends StatelessWidget {
     if (blurOn) {
       // 液态玻璃档改走 ImageFilter.shader：中心清晰、边缘 SDF 折射 + 色散。
       // Aero/云母仍用传统 blur（它们本来就是雾面材质）。
-      final shaderFilter = glass
+      // 折射 shader 自带的边缘 SDF 与下面 _Refraction 的描边是重复渲染：
+      // 设置页每行一个 LiquidGlass，几十个 shader 一起跑就是 GPU 的主要开销。
+      // 只给真正的大卡片（radius 28~60）保留 shader；小卡片和胶囊按钮
+      // 退回普通 BackdropFilter，边缘高光仍由 _Refraction 负责，视觉几乎一致。
+      final shaderFilter = glass && radius >= 28 && radius <= 60
           ? GlassShader.filter(
               radius: radius,
               devicePixelRatio: MediaQuery.of(context).devicePixelRatio,
