@@ -4844,7 +4844,7 @@ class _LiveHardwareDialogState extends State<_LiveHardwareDialog> {
 
   void _add(List<double> list, double v) {
     if (v.isNaN || v.isInfinite) v = 0;
-    list.add(v.clamp(0, 100));
+    list.add(v.clamp(0.0, 100.0).toDouble());
     if (list.length > 60) list.removeAt(0);
   }
 
