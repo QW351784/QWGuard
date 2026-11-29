@@ -279,7 +279,14 @@ class _SetupAppState extends State<SetupApp> {
       final latest = d['latest']?.toString().trim() ?? '';
       final url = d['download_url']?.toString() ?? '';
       if (latest.isEmpty || url.isEmpty) return;
-      if (!UpdateUtil.isNewer(latest, UpdateUtil.currentVersion)) return;
+      // 安装器用自身 payload 的构建时间做基线：同版本但 Release 重新发布、
+      // 发布时间晚于这个安装包的构建时间，也要提示更新。
+      final exeTime = await File(Platform.resolvedExecutable).lastModified();
+      final has = await UpdateUtil.shouldUpdate(
+        d,
+        baselineOverride: exeTime.toUtc().toIso8601String(),
+      );
+      if (!has) return;
       // 用户已经点到下一页/开始安装时不再打断。
       if (!mounted || _busy || _step != 0) return;
       final yes = await _showUpdatePrompt(
@@ -409,8 +416,10 @@ class _SetupAppState extends State<SetupApp> {
       return;
     }
     final args = <String>['--dir=$_dir'];
-    final at = d['published_at']?.toString() ??
-        d['download_updated_at']?.toString() ??
+    // 同版本重发时 published_at 可能还是旧时间，资产 updated_at 才是真正的
+    // 新包时间；基线必须写较晚的那个，否则装完主程序会再升级一次。
+    final at = d['download_updated_at']?.toString() ??
+        d['published_at']?.toString() ??
         '';
     if (at.isNotEmpty) args.add('--asset-time=$at');
     await Process.start(dst, args, mode: ProcessStartMode.detached);
