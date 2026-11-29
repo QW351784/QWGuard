@@ -4,7 +4,6 @@ import 'dart:ui';
 
 import 'package:flutter/material.dart';
 
-import 'glass_shader.dart';
 import 'state.dart';
 
 /// 界面材质档
@@ -435,12 +434,12 @@ class LiquidGlass extends StatelessWidget {
         end: Alignment.bottomRight,
         colors: isDark
             ? [
-                Colors.white.withOpacity(0.10),
-                const Color(0xFF1A2230).withOpacity(0.46),
+                Colors.white.withOpacity(0.12),
+                const Color(0xFF1A2230).withOpacity(0.40),
               ]
             : [
-                Colors.white.withOpacity(0.72),
-                const Color(0xFFE8F1FF).withOpacity(0.42),
+                Colors.white.withOpacity(0.38),
+                const Color(0xFFE8F1FF).withOpacity(0.20),
               ],
         stops: const [0.0, 1.0],
       );
@@ -606,18 +605,11 @@ class LiquidGlass extends StatelessWidget {
     );
 
     if (blurOn) {
-      // 液态玻璃档改走 ImageFilter.shader：中心清晰、边缘 SDF 折射 + 色散。
-      // Aero/云母仍用传统 blur（它们本来就是雾面材质）。
-      // 折射 shader 自带的边缘 SDF 与下面 _Refraction 的描边是重复渲染：
-      // 设置页每行一个 LiquidGlass，几十个 shader 一起跑就是 GPU 的主要开销。
-      // 只给真正的大卡片（radius 28~60）保留 shader；小卡片和胶囊按钮
-      // 退回普通 BackdropFilter，边缘高光仍由 _Refraction 负责，视觉几乎一致。
-      final shaderFilter = glass && radius >= 28 && radius <= 60
-          ? GlassShader.filter(
-              radius: radius,
-              devicePixelRatio: MediaQuery.of(context).devicePixelRatio,
-            )
-          : null;
+      // 逐卡 ImageFilter.shader 先停用：每个卡片一个 fragment shader
+      // 采样整块背景，卡片一多 GPU 就翻倍；而且 shader 的边缘透镜
+      // 和 _Refraction 的描边叠在一起，正是「玻璃发灰、边缘发脏」的来源。
+      // 现在统一走一次高斯背景模糊，玻璃层次交给页面级 BackdropFilter
+      // 与低透明度渐变，边缘只留一道静态高光。
       final double sigma = aeroLike
           ? (isDark ? 22 : 28)
           : micaLike
@@ -626,8 +618,7 @@ class LiquidGlass extends StatelessWidget {
       box = ClipPath(
         clipper: clipper,
         child: BackdropFilter(
-          filter:
-              shaderFilter ?? ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+          filter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
           child: box,
         ),
       );
@@ -1060,44 +1051,17 @@ class _RefractionPainter extends CustomPainter {
       math.max(radius - 1.2, 1.0),
     );
 
-    // 指针位置归一化到 -1..1；没有指针就退回左上角那套静态效果
-    final p = pointer ?? Offset(size.width * 0.16, size.height * 0.10);
-    final nx = size.width == 0 ? 0.0 : (p.dx / size.width - 0.5) * 2.0;
-    final ny = size.height == 0 ? 0.0 : (p.dy / size.height - 0.5) * 2.0;
-
-    // 1. 边缘色散：真玻璃的色散只在边缘极窄的一线，而且要非常淡。
-    //    以前 2.0px 宽 + 0.28 透明度会看起来像「彩色描边」，那是塑料感。
-    final dist = math.sqrt(nx * nx + ny * ny).clamp(0.0, 1.0).toDouble();
-    final amp = 0.35 + 0.55 * dist;
-    var dirX = nx;
-    var dirY = ny;
-    if (dirX == 0 && dirY == 0) {
-      dirX = 1.0;
-      dirY = 0.6;
-    }
-    final norm = math.sqrt(dirX * dirX + dirY * dirY);
-    final ux = dirX / norm;
-    final uy = dirY / norm;
-
-    // 真玻璃的色散是一条很窄、很糊的光边，不是三色描边。
-    // 三道 0.7px + 模糊 2.4 叠加后，肉眼看到的是一条暖白↔冷白渐变的光晕，
-    // 只有贴近看才能分出RGB偏移，这才是折射而不是「彩色边框」。
-    final offsets = [
-      (const Color(0xFFFF6B6B), Offset(ux * amp * 1.6, uy * amp * 1.6)),
-      (const Color(0xFF6BE3FF), Offset(-ux * amp * 1.2, -uy * amp * 1.2)),
-      (const Color(0xFFFFFFFF), Offset(0, -amp * 0.4)),
-    ];
-    for (final (color, off) in offsets) {
-      final paint = Paint()
+    // 1. 边缘光：只留一道极窄的白色高光。之前红/青两路色散叠在描边上，
+    // 小卡片上会变成一圈脏脏的彩边；真玻璃的色散只有在很厚的切面
+    // 才看得见，日常窗口没必要硬做。
+    canvas.drawPath(
+      path,
+      Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 0.9
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.4)
-        ..color = color.withOpacity(dark ? 0.09 : 0.11);
-      canvas.save();
-      canvas.translate(off.dx, off.dy);
-      canvas.drawPath(path, paint);
-      canvas.restore();
-    }
+        ..strokeWidth = 1.0
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.2)
+        ..color = Colors.white.withOpacity(dark ? 0.10 : 0.18),
+    );
 
     // 1.2 镜面描边：苹果液态玻璃只有「白色高光」这一道边，
     //     角度固定从左上打来，上沿最亮、两侧渐弱、下沿最暗。

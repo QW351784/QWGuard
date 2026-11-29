@@ -1049,14 +1049,27 @@ class _ShellState extends State<Shell>
                 // 之前写 26 —— 比外层还大，四个角直接被外层裁成直角，
                 // 这就是「角部看着别扭」的另一半原因。
                 clipper: SquircleClipper(6),
-                child: Container(
+                child: BackdropFilter(
+                  // 所有卡片共用这一层背景模糊：只做一次全页采样，
+                  // 不再让每张 LiquidGlass 自己开 BackdropFilter/shader。
+                  // 这样玻璃面能透出后面的极光和光斑，GPU 也不会随卡片数量翻倍。
+                  filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                  child: Container(
                   decoration: BoxDecoration(
                     color: brightness == Brightness.dark
                         ? const Color(0xFF11151D)
-                            .withOpacity(Ui.glass.value ? 0.34 : 0.92)
+                            .withOpacity(Ui.glass.value ? 0.20 : 0.92)
                         : Colors.white.withOpacity(
-                            Ui.glass.value ? 0.42 : 0.94,
+                            Ui.glass.value ? 0.16 : 0.94,
                           ),
+                    border: Border.all(
+                      color: Colors.white.withOpacity(
+                        Ui.glass.value
+                            ? (brightness == Brightness.dark ? 0.10 : 0.28)
+                            : 0.0,
+                      ),
+                      width: 1,
+                    ),
                   ),
                   // 用 IndexedStack 而不是 AnimatedSwitcher：切页时旧页不再被销毁，
                   // 扫描进度、清理进度、已读到的硬件信息都留在原页面。
@@ -1109,6 +1122,7 @@ class _ShellState extends State<Shell>
                       );
                     },
                   ),
+                ),
                 ),
               ),
             ),
