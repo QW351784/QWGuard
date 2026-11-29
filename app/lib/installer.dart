@@ -390,6 +390,11 @@ class _SetupAppState extends State<SetupApp> {
         _step = 0;
         _busy = false;
       });
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(msg)),
+        );
+      }
       return;
     }
     final args = <String>['--dir=$_dir'];
