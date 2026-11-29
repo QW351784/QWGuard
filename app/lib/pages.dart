@@ -3068,7 +3068,7 @@ class _SettingsPageState extends State<SettingsPage> {
   bool _autoStart = false;
   static const String _updateRepo = 'QW351784/QWGuard';
   String _repo = _updateRepo;
-  String _current = '1.1.5';
+  String _current = UpdateUtil.currentVersion;
   String _updateMsg = '';
   List<String> _wl = [];
   String _installMsg = '';
@@ -3102,7 +3102,7 @@ class _SettingsPageState extends State<SettingsPage> {
       _autoStart = sp.getBool('autostart') ?? false;
       // 更新源固定为作者仓库，不跟随用户设置，也不再提供输入框。
       _repo = _updateRepo;
-      _current = sp.getString('app_version') ?? '1.1.5';
+      _current = UpdateUtil.currentVersion;
       _desktopFloat = sp.getBool('ui_desktop_float') ?? false;
       final g = Api.gpu();
       if (g['success'] == true && g['data'] is Map) {
