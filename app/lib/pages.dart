@@ -5057,7 +5057,8 @@ class _LinePainter extends CustomPainter {
       final path = Path();
       for (var i = 0; i < data.length; i++) {
         final x = size.width / (data.length - 1) * i;
-        final y = size.height - (data[i].clamp(0, 100) / 100) * size.height;
+        final y = size.height -
+            (data[i].clamp(0.0, 100.0).toDouble() / 100) * size.height;
         if (i == 0) {
           path.moveTo(x, y);
         } else {
