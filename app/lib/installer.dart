@@ -1,10 +1,11 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:isolate';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
 import 'package:flutter_acrylic/flutter_acrylic.dart';
+import 'package:window_manager/window_manager.dart';
 
 import 'api.dart';
 import 'state.dart';
@@ -177,8 +178,8 @@ class _SetupAppState extends State<SetupApp> {
       if (rec['success'] == true && rec['data'] is Map) {
         final p = rec['data']['path']?.toString() ?? '';
         if (p.isNotEmpty) {
-          // 新版 Rust 直接返回完整安装目录（%ProgramFiles%\QWGuard）。
-          // 旧 DLL 只返回盘符根，兼容时再拼一次 QWGuard。
+          // 新版 Rust 返回排名第一的磁盘根目录 + QWGuard（NVMe/SSD 优先、
+          // 同档避开系统盘、剩余空间最大）；旧 DLL 只返回盘符根，兼容再拼。
           final lower = p.toLowerCase();
           final alreadyInstallDir = lower.endsWith('qwguard') ||
               lower.endsWith('qwguard\\') ||
@@ -268,11 +269,12 @@ class _SetupAppState extends State<SetupApp> {
     if (_updateChecked || !mounted || !Platform.isWindows) return;
     _updateChecked = true;
     try {
-      final r = await Isolate.run(
-        () => _updateWorker({
+      final r = await compute<Map<String, Object?>, Map<String, dynamic>>(
+        _updateWorker,
+        <String, Object?>{
           'repo': 'QW351784/QWGuard',
           'current': UpdateUtil.currentVersion,
-        }),
+        },
       );
       if (r['success'] != true || r['data'] is! Map) return;
       final d = (r['data'] as Map).cast<String, dynamic>();
@@ -392,8 +394,9 @@ class _SetupAppState extends State<SetupApp> {
     await Future<void>.delayed(const Duration(milliseconds: 250));
     Map<String, dynamic> r;
     try {
-      r = await Isolate.run(
-        () => _downloadWorker({'url': url, 'dst': dst}),
+      r = await compute<Map<String, Object?>, Map<String, dynamic>>(
+        _downloadWorker,
+        <String, Object?>{'url': url, 'dst': dst},
       );
     } catch (e) {
       r = {'success': false, 'message': '下载线程异常：$e'};
@@ -477,12 +480,18 @@ class _SetupAppState extends State<SetupApp> {
     final autostart = _autostart;
     Map<String, dynamic> r;
     try {
-      r = await Isolate.run(() => _installWorker({
-            'src': srcPath,
-            'dst': dstPath,
-            'desktopIcon': desktopIcon,
-            'autostart': autostart,
-          }));
+      // 不能再把闭包送进 isolate：闭包上下文会带上 _SetupAppState 和
+      // 这里的 Timer，Dart 会直接报 “object is unsendable”，安装线程还没跑
+      // 就变成安装失败。compute 只发送顶层函数和原始值 Map。
+      r = await compute<Map<String, Object?>, Map<String, dynamic>>(
+        _installWorker,
+        <String, Object?>{
+          'src': srcPath,
+          'dst': dstPath,
+          'desktopIcon': desktopIcon,
+          'autostart': autostart,
+        },
+      );
     } catch (e) {
       r = {'success': false, 'message': '安装线程异常：$e'};
     } finally {
@@ -613,6 +622,36 @@ class _SetupAppState extends State<SetupApp> {
             forceOn: true,
           ),
         ),
+        // 无边框窗口的自绘拖动条：顶部一条透明区域可拖，右上角给关闭按钮。
+        Positioned(
+          top: 0,
+          left: 0,
+          right: 44,
+          height: 34,
+          child: GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onPanStart: (_) {
+              if (Platform.isWindows) windowManager.startDragging();
+            },
+          ),
+        ),
+        Positioned(
+          top: 5,
+          right: 6,
+          child: IconButton(
+            tooltip: '关闭',
+            iconSize: 16,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+            icon: Icon(
+              Icons.close_rounded,
+              color: _dark ? Colors.white54 : const Color(0xFF7A8498),
+            ),
+            onPressed: () async {
+              await windowManager.close();
+            },
+          ),
+        ),
         Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 860, maxHeight: 560),
@@ -680,7 +719,7 @@ class _SetupAppState extends State<SetupApp> {
                                     _tinyPill(
                                       widget.uninstall
                                           ? 'UNINSTALL'
-                                          : 'SETUP 1.1.0',
+                                          : 'SETUP 1.1.1',
                                       accent,
                                     ),
                                   ],
@@ -796,7 +835,7 @@ class _SetupAppState extends State<SetupApp> {
                     ),
                   ),
                   child: Text(
-                    '1.1.0',
+                    '1.1.1',
                     style: TextStyle(
                       fontSize: 9.5,
                       fontWeight: FontWeight.w700,
@@ -853,7 +892,7 @@ class _SetupAppState extends State<SetupApp> {
                 const SizedBox(width: 7),
                 Expanded(
                   child: Text(
-                    'Mica 云母 + 液态玻璃\n安装版 · Windows 10 / 11 x64',
+                    'Mica 云母 + 液态玻璃\nWindows 10 / 11 x64',
                     style: TextStyle(
                       fontSize: 10,
                       height: 1.45,
@@ -1020,7 +1059,7 @@ class _SetupAppState extends State<SetupApp> {
             border: Border.all(color: accent.withOpacity(0.22), width: 0.8),
           ),
           child: Text(
-            widget.uninstall ? 'QW GUARD · 安全卸载' : 'QW GUARD · 1.1.0',
+            widget.uninstall ? 'QW GUARD · 安全卸载' : 'QW GUARD · 1.1.1',
             style: TextStyle(
               fontSize: 9.5,
               letterSpacing: 1.5,
@@ -1273,7 +1312,7 @@ class _SetupAppState extends State<SetupApp> {
             const SizedBox(width: 5),
             Expanded(
               child: Text(
-                '默认路径在 %ProgramFiles%\\QWGuard，安装器需要管理员权限；点路径可改到 D 盘。',
+                '默认按 NVMe/SSD 优先、避开系统盘、剩余空间最大推荐；安装器需要管理员权限，点路径可改。',
                 style: TextStyle(
                   fontSize: 10,
                   height: 1.45,
@@ -1495,7 +1534,7 @@ class _SetupAppState extends State<SetupApp> {
         ? (widget.uninstall ? '卸载失败' : '安装失败')
         : (widget.uninstall ? '卸载完成' : '安装完成');
     final subtitle = failed
-        ? '这次没有写入成功。下面是真实错误，不是猜的。'
+        ? '这次没有写入成功。错误详情如下：'
         : (widget.uninstall ? '程序、隔离库和启动项已经清理。' : '已经装到这台电脑，桌面快捷方式也创建好了。');
 
     return Column(

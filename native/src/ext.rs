@@ -759,7 +759,7 @@ pub extern "C" fn recommend_install_dir(buf: *mut u8, len: usize) -> i32 {
         let mut cands: Vec<(String, f32, String, String)> = Vec::new();
 
         if cfg!(windows) {
-            let script = r#"Get-Volume | Where-Object {$_.DriveLetter} | ForEach-Object { $v=$_; try { $p=Get-Partition -DriveLetter $v.DriveLetter; $d=Get-PhysicalDisk -DeviceNumber $p.DiskNumber; [pscustomobject]@{Letter=$v.DriveLetter;Free=[double]$v.SizeRemaining;Media=[string]$d.MediaType;Bus=[string]$d.BusType;Model=[string]$d.FriendlyName} } catch {} } | ConvertTo-Json -Compress"#;
+            let script = r#"Get-Volume | Where-Object {$_.DriveLetter -and $_.DriveType -eq 'Fixed'} | ForEach-Object { $v=$_; try { $p=Get-Partition -DriveLetter $v.DriveLetter; $d=Get-PhysicalDisk -DeviceNumber $p.DiskNumber; [pscustomobject]@{Letter=$v.DriveLetter;Free=[double]$v.SizeRemaining;Media=[string]$d.MediaType;Bus=[string]$d.BusType;Model=[string]$d.FriendlyName} } catch {} } | ConvertTo-Json -Compress"#;
             if let Ok(v) = crate::proc::ps_json(script) {
                 let list = match v {
                     Value::Array(a) => a,
@@ -853,16 +853,30 @@ pub extern "C" fn recommend_install_dir(buf: *mut u8, len: usize) -> i32 {
 
         match best {
             Some(b) => {
-                // 用户要求安装、卸载、主程序全程管理员：默认装系统程序目录，
-                // 由安装器的 requireAdministrator 清单提前拿 UAC，不会写一半被 ACL 拒绝。
+                // 安装器已按 requireAdministrator 清单提前拿 UAC，装到推荐盘
+                // 根目录不会出现写一半被 ACL 拒绝；不再强制回到 C:\Program Files。
                 #[cfg(windows)]
                 let (install_path, reason) = {
-                    let pf = std::env::var("ProgramFiles")
-                        .unwrap_or_else(|_| "C:\\Program Files".to_string());
-                    let p = PathBuf::from(pf).join("QWGuard");
+                    // 按 25 项清单第 23 条走真实排名：NVMe 旗舰/主流 > 其他 SSD >
+                    // 机械盘；同档再非系统盘优先，最后剩余空间大的优先。
+                    // 以前这里直接写死 %ProgramFiles%\QWGuard，等于把排名结果
+                    // 全丢了，只剩“C 盘”。现在装到排名第一的盘根目录下 QWGuard。
+                    let base = b.0.trim_end_matches('\\');
+                    let p = PathBuf::from(base).join("QWGuard");
                     (
                         p.to_string_lossy().to_string(),
-                        "系统程序目录，安装/卸载需要管理员权限".to_string(),
+                        format!(
+                            "{}（{} {}，剩余 {:.1} GB{}）",
+                            &b.0,
+                            if b.2.is_empty() { "磁盘" } else { b.2.as_str() },
+                            &b.3,
+                            b.1,
+                            if b.0.to_uppercase().starts_with("C:") {
+                                "，系统盘"
+                            } else {
+                                ""
+                            }
+                        ),
                     )
                 };
                 #[cfg(not(windows))]

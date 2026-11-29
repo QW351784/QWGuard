@@ -66,6 +66,9 @@ Future<void> _setupWindow({bool silent = false}) async {
       minimumSize: Size(900, 640),
       center: true,
       title: 'QW 安全电脑管家',
+      // 不显示系统原生标题栏，避免安装器外面再套一圈 Win11 白框；
+      // 下面 _body 顶部有自绘拖动条和关闭按钮。
+      titleBarStyle: TitleBarStyle.hidden,
     );
     await windowManager.waitUntilReadyToShow(opts, () async {
       if (silent) {
@@ -78,6 +81,9 @@ Future<void> _setupWindow({bool silent = false}) async {
     });
     await windowManager.setResizable(false);
     await windowManager.setMaximizable(false);
+    try {
+      await windowManager.setAsFrameless();
+    } catch (_) {}
     // 让 DWM 的 Mica 从客户区透出来；Scaffold/背景层再用低透明度柔光上色。
     try {
       await windowManager.setBackgroundColor(Colors.transparent);
