@@ -113,17 +113,20 @@ fn remove_tree(path: &Path, removed: &mut u64) {
 /// 之前只认 PUBLIC，拿不到就静默不建 → 用户装完桌面没图标。这里多给几条兜底。
 fn desktop_dirs() -> Vec<std::path::PathBuf> {
     let mut v: Vec<std::path::PathBuf> = Vec::new();
+    // 注意：%PUBLIC% 是 C:\Users\Public，不是桌面。以前直接把 .lnk 写进
+    // Public 根目录，第一个存在的目录就 break，真正的 Desktop 根本没轮到，
+    // 结果就是“安装成功但没有桌面快捷方式”。这里全部指向 Public\Desktop。
     if let Ok(p) = std::env::var("PUBLIC") {
         if !p.trim().is_empty() {
-            v.push(std::path::PathBuf::from(p));
+            v.push(std::path::PathBuf::from(p).join("Desktop"));
         }
     }
     if let Ok(sd) = std::env::var("SystemDrive") {
         if !sd.trim().is_empty() {
-            v.push(std::path::PathBuf::from(format!("{sd}\\Users\\Public")));
+            v.push(std::path::PathBuf::from(format!("{sd}\\Users\\Public\\Desktop")));
         }
     }
-    v.push(std::path::PathBuf::from("C:\\Users\\Public"));
+    v.push(std::path::PathBuf::from("C:\\Users\\Public\\Desktop"));
     if let Ok(up) = std::env::var("USERPROFILE") {
         if !up.trim().is_empty() {
             v.push(std::path::PathBuf::from(format!("{up}\\Desktop")));
