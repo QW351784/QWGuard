@@ -56,6 +56,12 @@ Map<String, dynamic> _downloadWorker(Map<String, Object?> a) {
   return Api.downloadUpdate(a['url']! as String, a['dst']! as String);
 }
 
+/// 启动检查也要放后台：check_update 内部会起 PowerShell，
+/// 在 UI isolate 同步调用会让安装器窗口先卡住一两秒。
+Map<String, dynamic> _updateWorker(Map<String, Object?> a) {
+  return Api.update(a['repo']! as String, a['current']! as String);
+}
+
 class _SetupAppState extends State<SetupApp> {
   bool _dark = false;
   bool _ready = false;
@@ -262,7 +268,12 @@ class _SetupAppState extends State<SetupApp> {
     if (_updateChecked || !mounted || !Platform.isWindows) return;
     _updateChecked = true;
     try {
-      final r = Api.update('QW351784/QWGuard', UpdateUtil.currentVersion);
+      final r = await Isolate.run(
+        () => _updateWorker({
+          'repo': 'QW351784/QWGuard',
+          'current': UpdateUtil.currentVersion,
+        }),
+      );
       if (r['success'] != true || r['data'] is! Map) return;
       final d = (r['data'] as Map).cast<String, dynamic>();
       final latest = d['latest']?.toString().trim() ?? '';
