@@ -86,6 +86,8 @@ Future<void> _setupWindow({bool silent = false}) async {
       // 无边框后仍可能有 DWM 项目阴影，导致外面出现一圈和原生圆角一样的
       // 矩形轮廓；关掉阴影，再让外层 ClipPath 自己收成 34 的圆角。
       await windowManager.setHasShadow(false);
+      // 必须在 setAsFrameless 之后裁：它会重设窗口样式，先裁会被覆盖。
+      Api.roundWindow(34);
     } catch (_) {}
     // 让 DWM 的 Mica 从客户区透出来；Scaffold/背景层再用低透明度柔光上色。
     try {
@@ -286,12 +288,21 @@ Future<void> main(List<String> args) async {
     await windowManager.waitUntilReadyToShow(opts, () async {
       await windowManager.show();
       await windowManager.focus();
+      try {
+        // 主窗口也去掉原生标题栏/边框，再用 HWND region 裁大圆角。
+        await windowManager.setAsFrameless();
+        await windowManager.setHasShadow(false);
+      } catch (_) {}
+      Api.roundWindow(34);
     });
   }
 
   await GlassShader.load();
   runApp(ToolboxApp(initialTheme: theme));
-  WidgetsBinding.instance.addPostFrameCallback((_) => _autoUpdateCheck());
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    Api.roundWindow(34);
+    _autoUpdateCheck();
+  });
 }
 
 /// 启动后在后台检查一次更新：有新版就直接下载安装包并以静默模式拉起安装器。
@@ -541,6 +552,7 @@ class _ShellState extends State<Shell>
     SchedulerBinding.instance.removeTimingsCallback(_onFrameTimings);
     _clock.stop();
     _tickerTimer?.cancel();
+    _roundTimer?.cancel();
     for (final a in Ui.anims) {
       Ui.on(a.key).removeListener(_rebuild);
     }
@@ -614,6 +626,37 @@ class _ShellState extends State<Shell>
 
   // ===== 窗口事件：失焦/最小化停帧，恢复/聚焦时对齐时钟继续 =====
   bool _animPaused = false;
+  Timer? _roundTimer;
+
+  /// 窗口大小变化后重新裁 HWND region；120ms 防抖，拖动边缘时不会每帧建 region。
+  void _roundWindowSoon() {
+    if (!Platform.isWindows) return;
+    _roundTimer?.cancel();
+    _roundTimer = Timer(const Duration(milliseconds: 120), () {
+      if (!mounted) return;
+      Api.roundWindow(34);
+    });
+  }
+
+  @override
+  void onWindowResize() {
+    _roundWindowSoon();
+  }
+
+  @override
+  void onWindowResized() {
+    _roundWindowSoon();
+  }
+
+  @override
+  void onWindowMaximize() {
+    Api.clearWindowRegion();
+  }
+
+  @override
+  void onWindowUnmaximize() {
+    _roundWindowSoon();
+  }
 
   @override
   void onWindowMinimize() {
@@ -632,6 +675,7 @@ class _ShellState extends State<Shell>
     _animPaused = false;
     _resumeAnim();
     _syncTicker();
+    _roundWindowSoon();
   }
 
   @override

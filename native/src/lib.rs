@@ -23,6 +23,7 @@ static CLEAN_CUR: Mutex<String> = Mutex::new(String::new());
 mod engines;
 pub mod ext;
 mod installer;
+mod roundwin;
 
 /// FFI 边界 panic 屏障：任何内部 panic 都转成 -4，绝不让整个进程 abort。
 #[macro_export]

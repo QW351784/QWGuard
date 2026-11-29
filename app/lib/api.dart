@@ -6,6 +6,35 @@ import 'bridge.dart';
 
 /// 扩展能力：显卡 / 设置 / 自启动 / U盘 / 安装目录 / 运行库 / 更新 / 白名单 / 多线程
 class Api {
+  /// 把当前进程的主窗口裁成 34px 大圆角。
+  /// 只裁 HWND region，不启用透明窗口，不会把 Mica 的逐帧合成开销加回来。
+  static bool roundWindow(int radius) {
+    final lib = Native.lib;
+    if (lib == null) return false;
+    try {
+      final f = lib.lookupFunction<ffi.Int32 Function(ffi.Int32), int Function(int)>(
+        'round_window',
+      );
+      return f(radius) != 0;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// 最大化/全屏时恢复矩形窗口区域。
+  static bool clearWindowRegion() {
+    final lib = Native.lib;
+    if (lib == null) return false;
+    try {
+      final f = lib.lookupFunction<ffi.Int32 Function(), int Function()>(
+        'clear_window_region',
+      );
+      return f() != 0;
+    } catch (_) {
+      return false;
+    }
+  }
+
   static Map<String, dynamic> _buf(String fn, {int cap = 16384}) {
     final lib = Native.lib;
     if (lib == null) {
