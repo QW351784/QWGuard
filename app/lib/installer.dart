@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
@@ -606,23 +607,37 @@ class _SetupAppState extends State<SetupApp> {
 
     return Stack(
       children: [
-        // 底层：低透明度极光柔光。Mica 在窗口下面，这里只上色不糊屏；
-        // 动画由 _InstallerBackdrop 单层驱动，不再给每张卡开 BackdropFilter。
+        // 底层：极光 + 两个呼吸光统一放进一层 ImageFiltered。
+        // 安装/卸载向导也改成「页面级玻璃」：整页只糊一次背景，
+        // 上面的卡片不再各自开 BackdropFilter。
         Positioned.fill(
-          child: _InstallerBackdrop(dark: _dark, accent: accent),
-        ),
-        Positioned(
-          top: -150,
-          right: -130,
-          child: BreathingGlow(color: accent, size: 430, forceOn: true),
-        ),
-        Positioned(
-          bottom: -210,
-          left: -150,
-          child: BreathingGlow(
-            color: accent.withOpacity(0.72),
-            size: 500,
-            forceOn: true,
+          child: ImageFiltered(
+            imageFilter: ui.ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: _InstallerBackdrop(dark: _dark, accent: accent),
+                ),
+                Positioned(
+                  top: -150,
+                  right: -130,
+                  child: BreathingGlow(
+                    color: accent,
+                    size: 430,
+                    forceOn: true,
+                  ),
+                ),
+                Positioned(
+                  bottom: -210,
+                  left: -150,
+                  child: BreathingGlow(
+                    color: accent.withOpacity(0.72),
+                    size: 500,
+                    forceOn: true,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
         // 无边框窗口的自绘拖动条：顶部一条透明区域可拖，右上角给关闭按钮。
@@ -722,7 +737,7 @@ class _SetupAppState extends State<SetupApp> {
                                     _tinyPill(
                                       widget.uninstall
                                           ? 'UNINSTALL'
-                                          : 'SETUP 1.1.4',
+                                          : 'SETUP 1.1.8',
                                       accent,
                                     ),
                                   ],
@@ -838,7 +853,7 @@ class _SetupAppState extends State<SetupApp> {
                     ),
                   ),
                   child: Text(
-                    '1.1.4',
+                    '1.1.8',
                     style: TextStyle(
                       fontSize: 9.5,
                       fontWeight: FontWeight.w700,
@@ -1062,7 +1077,7 @@ class _SetupAppState extends State<SetupApp> {
             border: Border.all(color: accent.withOpacity(0.22), width: 0.8),
           ),
           child: Text(
-            widget.uninstall ? 'QW GUARD · 安全卸载' : 'QW GUARD · 1.1.4',
+            widget.uninstall ? 'QW GUARD · 安全卸载' : 'QW GUARD · 1.1.8',
             style: TextStyle(
               fontSize: 9.5,
               letterSpacing: 1.5,
