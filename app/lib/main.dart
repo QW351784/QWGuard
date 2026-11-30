@@ -1053,7 +1053,7 @@ class _ShellState extends State<Shell>
                   // 所有卡片共用这一层背景模糊：只做一次全页采样，
                   // 不再让每张 LiquidGlass 自己开 BackdropFilter/shader。
                   // 这样玻璃面能透出后面的极光和光斑，GPU 也不会随卡片数量翻倍。
-                  filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                  filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
                   child: Container(
                   decoration: BoxDecoration(
                     color: brightness == Brightness.dark

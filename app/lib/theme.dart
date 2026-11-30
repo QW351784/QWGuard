@@ -400,11 +400,12 @@ class LiquidGlass extends StatelessWidget {
     final glass = (glassLike || autoLike) && (forceGlass || Ui.glass.value);
     // auto 的模糊由窗口 Mica/Acrylic 提供，卡片不再各自 BackdropFilter；
     // 但安装/卸载向导是 forceGlass（全局材质可能是 auto），那边必须出玻璃。
+    // 主界面所有卡片共用页面级的那一层模糊，卡片本身不再各自采样。
+    // 只有安装/卸载向导（forceGlass）没有页面级玻璃时才保留单卡模糊。
     final blurOn =
         blur &&
-        !solidLike &&
-        (!autoLike || forceGlass) &&
-        Ui.realtimeBlur.value;
+        forceGlass &&
+        !solidLike;
 
     // iPhone 式 R 角：四角统一走 squirclePath。
     // 不用 ContinuousRectangleBorder —— 它在大半径下角部偏方，
@@ -598,6 +599,14 @@ class LiquidGlass extends StatelessWidget {
           decoration: BoxDecoration(
             color: tint != null ? null : fill,
             gradient: tint ?? grad,
+            border: solidLike
+                ? null
+                : Border.all(
+                    color: Colors.white.withOpacity(
+                      isDark ? 0.10 : 0.24,
+                    ),
+                    width: 1,
+                  ),
           ),
           child: child,
         ),
