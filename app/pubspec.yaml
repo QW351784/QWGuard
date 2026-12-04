@@ -1,0 +1,42 @@
+name: system_toolbox
+description: Windows 系统工具箱 —— Flutter + Impeller + Rust FFI
+publish_to: 'none'
+version: 1.2.0+12
+
+environment:
+  sdk: '>=3.3.0 <4.0.0'
+  # Color.withValues 是 3.27 才有的 API（全项目已从 withOpacity 迁过来），
+  # 低于这个版本的 Flutter 会直接给出清晰报错，而不是“找不到方法”。
+  flutter: '>=3.27.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  ffi: ^2.1.0
+  shared_preferences: ^2.3.2
+  flutter_acrylic: ^1.1.4
+  window_manager: ^0.4.3
+  desktop_multi_window: ^0.2.0
+  desktop_drop: ^0.9.2
+  tray_manager: ^0.9.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true
+  shaders:
+    - shaders/liquid_glass.frag
+  assets:
+    - assets/
+  fonts:
+    - family: NotoSansSC
+      fonts:
+        - asset: assets/fonts/NotoSansSC-Regular.otf
+          weight: 400
+        - asset: assets/fonts/NotoSansSC-Medium.otf
+          weight: 500
+        - asset: assets/fonts/NotoSansSC-Bold.otf
+          weight: 700
