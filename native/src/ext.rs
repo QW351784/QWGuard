@@ -1,7 +1,7 @@
 //! QW 安全电脑管家 —— 扩展能力：显卡判定、设置、自启动、U盘、安装目录、运行库、更新、白名单、多线程扫描
 
 use rayon::prelude::*;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::{json, Value};
 use std::ffi::c_char;
 use std::fs;
@@ -456,61 +456,6 @@ pub(crate) fn ps_cpu() -> Option<(String, usize)> {
 }
 
 // ================= 开机自启动 =================
-
-#[derive(Serialize, Deserialize, Clone)]
-struct AutoItem {
-    name: String,
-    cmd: String,
-    enabled: bool,
-}
-
-#[no_mangle]
-pub extern "C" fn autostart_list(buf: *mut u8, len: usize) -> i32 {
-    crate::ffi_guard!(buf, len, {
-        let mut items = Vec::new();
-        if cfg!(windows) {
-            if let Ok(o) = crate::proc::cmd("reg")
-                .args([
-                    "query",
-                    r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
-                ])
-                .output()
-            {
-                for line in String::from_utf8_lossy(&o.stdout).lines() {
-                    let t = line.trim();
-                    if let Some((k, v)) = t.split_once("    REG_SZ    ") {
-                        items.push(AutoItem {
-                            name: k.trim().to_string(),
-                            cmd: v.trim().to_string(),
-                            enabled: true,
-                        });
-                    }
-                }
-            }
-        } else {
-            let dir = std::env::var("HOME").unwrap_or_default() + "/.config/autostart";
-            if let Ok(rd) = fs::read_dir(&dir) {
-                for e in rd.flatten() {
-                    let p = e.path();
-                    if p.extension().map(|x| x == "desktop").unwrap_or(false) {
-                        let text = fs::read_to_string(&p).unwrap_or_default();
-                        let exec = text
-                            .lines()
-                            .find(|l| l.starts_with("Exec="))
-                            .unwrap_or("Exec=")
-                            .to_string();
-                        items.push(AutoItem {
-                            name: p.file_stem().unwrap_or_default().to_string_lossy().into(),
-                            cmd: exec.trim_start_matches("Exec=").to_string(),
-                            enabled: true,
-                        });
-                    }
-                }
-            }
-        }
-        ok(buf, len, "自启动列表", json!({"items": items}))
-    })
-}
 
 #[no_mangle]
 pub extern "C" fn autostart_set(

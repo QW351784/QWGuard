@@ -54,12 +54,20 @@ fn collect_copy_files(
 }
 
 /// 先把目录树收集成文件清单，再并行复制大文件；目录本身串行建，数量很少。
-fn copy_tree(src: &Path, dst: &Path, copied: &mut u64, bytes: &mut u64) -> Result<(), String> {
+fn copy_tree(
+    src: &Path,
+    dst: &Path,
+    copied: &mut u64,
+    bytes: &mut u64,
+    total: u64,
+) -> Result<(), String> {
     let mut files = Vec::new();
     collect_copy_files(src, dst, &mut files)?;
     let done = AtomicU64::new(0);
     let written = AtomicU64::new(0);
-    let total = progress_cell().lock().map(|g| g.1).unwrap_or(0);
+    // total 必须由 install_run 直接传进来。以前从 progress_cell 再读一次，
+    // 一旦静态单元没跨 isolate 共享，这里就是 0，界面分子分母全空。
+    let total = if total > 0 { total } else { files.len() as u64 };
     files.par_iter().try_for_each(|(p, target, size)| {
         fs::copy(p, target).map_err(|e| format!("复制失败 {}: {e}", p.display()))?;
         written.fetch_add(*size, Ordering::Relaxed);
@@ -584,12 +592,15 @@ pub extern "C" fn install_progress(buf: *mut u8, len: usize) -> i32 {
         ));
 
         // 后台 isolate 和 UI isolate 没有共享静态数据时，静态单元一直是 0。
-        // 读安装线程落盘的进度文件，保证界面能看到真实文件/阶段。
-        if t == 0 {
-            if let Ok(text) = fs::read_to_string(progress_file()) {
-                if let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) {
-                    c = v.get("copied").and_then(|x| x.as_u64()).unwrap_or(c);
-                    t = v.get("total").and_then(|x| x.as_u64()).unwrap_or(t);
+        // 进度文件优先：只要它能读，就以文件为准，避免“静态单元有旧 total
+        // 就永远不读文件”导致界面卡在 0%。文件不存在时才退回静态单元。
+        if let Ok(text) = fs::read_to_string(progress_file()) {
+            if let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) {
+                let fc = v.get("copied").and_then(|x| x.as_u64());
+                let ft = v.get("total").and_then(|x| x.as_u64());
+                if ft.unwrap_or(0) > 0 {
+                    c = fc.unwrap_or(c);
+                    t = ft.unwrap_or(t);
                     ph = v
                         .get("phase")
                         .and_then(|x| x.as_str())
@@ -604,8 +615,10 @@ pub extern "C" fn install_progress(buf: *mut u8, len: usize) -> i32 {
             }
         }
 
-        let v =
-            json!({ "success": true, "data": { "copied": c, "total": t, "phase": ph, "file": f } });
+        // 注意：这里不能再套一层 success/data。Dart 端读的是 p['data']，
+        // 旧实现返回 {"success":true,"data":{"success":true,"data":{...}}}，
+        // p['data']['total'] 永远是 null —— 这就是安装进度条一直 0% 的根因。
+        let v = json!({ "copied": c, "total": t, "phase": ph, "file": f });
         ok(buf, len, "", v)
     })
 }
@@ -739,7 +752,7 @@ pub extern "C" fn install_run(
         let mut copied = 0u64;
         let mut bytes = 0u64;
         set_progress(0, total_files, "正在写入文件", "");
-        if let Err(e) = copy_tree(&from, &to, &mut copied, &mut bytes) {
+        if let Err(e) = copy_tree(&from, &to, &mut copied, &mut bytes, total_files) {
             return fail(buf, len, -3, &e);
         }
 

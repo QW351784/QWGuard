@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import '../lib/oobe.dart';
 
 void main() {
-  testWidgets('OOBE 收束后交棒，进度停在 1', (tester) async {
+  testWidgets('入场不自动跳过，点开始后才交棒', (tester) async {
     final progress = ValueNotifier<double>(0);
     var done = false;
 
@@ -19,16 +19,19 @@ void main() {
       ),
     );
 
-    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 2200));
     expect(done, isFalse);
-    expect(progress.value, lessThan(0.56));
+    // 入场阶段不推动主界面，避免 OOBE 还没走完桌面就提前落定。
+    expect(progress.value, 0);
 
-    await tester.pump(const Duration(milliseconds: 1800));
+    await tester.tap(find.text('开始使用'));
+    await tester.pump(const Duration(milliseconds: 120));
+    await tester.pump(const Duration(milliseconds: 900));
     expect(done, isTrue);
     expect(progress.value, 1.0);
   });
 
-  testWidgets('点「开始使用」可以提前收束，不重复交棒', (tester) async {
+  testWidgets('开始使用只交棒一次', (tester) async {
     var done = 0;
 
     await tester.pumpWidget(
@@ -39,7 +42,7 @@ void main() {
       ),
     );
 
-    await tester.pump(const Duration(milliseconds: 850));
+    await tester.pump(const Duration(milliseconds: 900));
     await tester.tap(find.text('开始使用'));
     await tester.pump(const Duration(milliseconds: 150));
     await tester.pump(const Duration(milliseconds: 900));

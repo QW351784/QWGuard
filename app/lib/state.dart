@@ -91,7 +91,7 @@ class Ui {
   static const List<AnimDef> anims = [
     AnimDef('glass', '液态玻璃材质', 'Liquid glass'),
     AnimDef('blur', '实时模糊', 'Live blur', defaultOn: false),
-    AnimDef('refraction', '光影折射', 'Refraction', defaultOn: false),
+    AnimDef('refraction', '光影折射', 'Refraction', defaultOn: true),
     AnimDef('raytrace', '光追反射', 'Ray tracing', defaultOn: false),
     AnimDef('water', '水纹动画', 'Water ripple', defaultOn: false),
     AnimDef('sweep', '折射扫光带', 'Light sweep', defaultOn: false),
@@ -182,7 +182,7 @@ class Ui {
   /// 有按帧动画才启动全局时钟；都关掉时一帧都不出。
   static const List<String> _perFrameKeys = [
     'blur',
-    'refraction',
+    // refraction 是静态镜面边 + 鼠标跟随，不订阅 Ui.tick，不算逐帧动画。
     'raytrace',
     'water',
     'sweep',

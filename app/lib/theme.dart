@@ -261,8 +261,25 @@ class AppTheme {
     // 之前这里还按「底下有 Mica」的假设只叠 0.30 透明度，结果窗口底色一透到底，
     // 整窗看起来就是透明的。auto 必须自己画不透明底。
     if (s == MatStyle.auto) {
+      // auto 以前是一块纯色 #14171D：卡片再透明，后面也没有任何层次，
+      // 玻璃看起来就只能是“灰塑料”。这里改成低饱和的深蓝->靛紫渐变，
+      // 让页面级模糊有颜色可采；仍是不透明底，不依赖 DWM 是否支持 Mica。
       return BoxDecoration(
-        color: isDark ? const Color(0xFF14171D) : const Color(0xFFF4F7FB),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: isDark
+              ? const [
+                  Color(0xFF0B1020),
+                  Color(0xFF111A2E),
+                  Color(0xFF1B2340),
+                ]
+              : const [
+                  Color(0xFFE9F1FF),
+                  Color(0xFFFBFDFF),
+                  Color(0xFFE6ECFF),
+                ],
+        ),
       );
     }
 
@@ -327,12 +344,12 @@ class AppTheme {
   }
 
   static Color blobTop(Brightness b) => b == Brightness.dark
-      ? Color.lerp(seed, Colors.black, 0.35)!.withValues(alpha: 0.22)
-      : Color.lerp(seed, Colors.white, 0.55)!.withValues(alpha: 0.42);
+      ? Color.lerp(seed, Colors.black, 0.32)!.withValues(alpha: 0.30)
+      : Color.lerp(seed, Colors.white, 0.50)!.withValues(alpha: 0.50);
 
   static Color blobBottom(Brightness b) => b == Brightness.dark
-      ? Color.lerp(seed, Colors.black, 0.55)!.withValues(alpha: 0.18)
-      : Color.lerp(seed, Colors.white, 0.75)!.withValues(alpha: 0.48);
+      ? Color.lerp(seed, Colors.black, 0.52)!.withValues(alpha: 0.24)
+      : Color.lerp(seed, Colors.white, 0.70)!.withValues(alpha: 0.56);
 }
 
 /// 开关淡出层：value 关掉后仍按 level 保留子层，透明度走完 0 才卸载。
@@ -391,6 +408,22 @@ class LiquidGlass extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // GridView / Positioned.fill 给的是紧约束，但 Stack 往下会把它变松，
+    // Container 于是只按文字固有宽度收缩 —— 卡片背景只有左边 55%，
+    // 右边只剩一条全宽阴影，这是“玻璃像半张破卡”的根因。
+    // 只有父级本来就是紧约束时才强制撑满；按钮那种松约束仍然按内容收缩。
+    return LayoutBuilder(
+      builder: (context, c) {
+        final fillW =
+            c.hasBoundedWidth && (c.maxWidth - c.minWidth).abs() < 0.5;
+        final fillH =
+            c.hasBoundedHeight && (c.maxHeight - c.minHeight).abs() < 0.5;
+        return _buildCard(context, fillW, fillH);
+      },
+    );
+  }
+
+  Widget _buildCard(BuildContext context, bool fillW, bool fillH) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final s = currentMatStyle();
     // auto（智能搭配）= 半透明玻璃面 + 系统 Mica 底。
@@ -446,14 +479,16 @@ class LiquidGlass extends StatelessWidget {
         end: Alignment.bottomRight,
         colors: isDark
             ? [
-                Colors.white.withValues(alpha: 0.12),
-                const Color(0xFF1A2230).withValues(alpha: 0.40),
+                Colors.white.withValues(alpha: 0.20),
+                Colors.white.withValues(alpha: 0.07),
+                const Color(0xFF35507D).withValues(alpha: 0.30),
               ]
             : [
-                Colors.white.withValues(alpha: 0.38),
-                const Color(0xFFE8F1FF).withValues(alpha: 0.20),
+                Colors.white.withValues(alpha: 0.55),
+                Colors.white.withValues(alpha: 0.20),
+                const Color(0xFFD6E5FF).withValues(alpha: 0.34),
               ],
-        stops: const [0.0, 1.0],
+        stops: const [0.0, 0.52, 1.0],
       );
       shadows = [
         BoxShadow(
@@ -596,19 +631,23 @@ class LiquidGlass extends StatelessWidget {
       painter: _SquircleShadow(shadows, radius),
       child: ClipPath(
         clipper: clipper,
-        child: Container(
-          padding: padding,
-          decoration: BoxDecoration(
-            color: tint != null ? null : fill,
-            gradient: tint ?? grad,
-            border: solidLike
-                ? null
-                : Border.all(
-                    color: Colors.white.withValues(alpha: isDark ? 0.09 : 0.22),
-                    width: 1,
-                  ),
+        child: SizedBox(
+          width: width ?? (fillW ? double.infinity : null),
+          height: height ?? (fillH ? double.infinity : null),
+          child: Container(
+            padding: padding,
+            decoration: BoxDecoration(
+              color: tint != null ? null : fill,
+              gradient: tint ?? grad,
+              border: solidLike
+                  ? null
+                  : Border.all(
+                      color: Colors.white.withValues(alpha: isDark ? 0.09 : 0.22),
+                      width: 1,
+                    ),
+            ),
+            child: child,
           ),
-          child: child,
         ),
       ),
     );
@@ -618,8 +657,8 @@ class LiquidGlass extends StatelessWidget {
       final double sigma = aeroLike
           ? (isDark ? 22 : 28)
           : micaLike
-          ? (isDark ? 10 : 14)
-          : (isDark ? 4 : 5);
+          ? (isDark ? 12 : 16)
+          : (isDark ? 16 : 20);
       box = ClipPath(
         clipper: clipper,
         child: BackdropFilter(
@@ -632,6 +671,25 @@ class LiquidGlass extends StatelessWidget {
     // 折射和光追都只挂在液态玻璃档；云母 / Aero / 纯色不做
     final wantRefraction = glass && Ui.visible('refraction');
     final wantRay = glass && Ui.visible('raytrace');
+    if (glass && !wantRefraction) {
+      // 老用户可能把“光影折射”存成了关闭；没有这层，玻璃只剩 1px 边框，
+      // 看起来就是一张半透明贴纸。这里补一条不依赖开关、不逐帧重绘的静态镜面边。
+      box = Stack(
+        children: [
+          box,
+          Positioned.fill(
+            child: IgnorePointer(
+              child: ClipPath(
+                clipper: clipper,
+                child: CustomPaint(
+                  painter: _GlassRimPainter(radius: radius, dark: isDark),
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
     if (wantRefraction || wantRay) {
       box = Stack(
         children: [
@@ -676,6 +734,86 @@ class LiquidGlass extends StatelessWidget {
     }
     return box;
   }
+}
+
+/// 静态镜面边：不订阅动画，不逐帧重绘。
+/// 折射开关关闭时也能让玻璃有“上亮下暗”的厚度，而不是一圈死板白线。
+class _GlassRimPainter extends CustomPainter {
+  final double radius;
+  final bool dark;
+  const _GlassRimPainter({required this.radius, required this.dark});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    final path = squirclePath(Offset.zero & size, radius);
+
+    // 外侧一圈很淡的柔光，模拟玻璃边缘把环境光散开
+    canvas.drawPath(
+      path,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 5
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5)
+        ..color = Colors.white.withValues(alpha: dark ? 0.07 : 0.12),
+    );
+
+    // 主镜面：左上最亮，右下留一点回光，方向固定，不转彩虹
+    final rim = LinearGradient(
+      begin: Alignment.topLeft,
+      end: Alignment.bottomRight,
+      colors: [
+        Colors.white.withValues(alpha: dark ? 0.46 : 0.60),
+        Colors.white.withValues(alpha: dark ? 0.16 : 0.24),
+        Colors.white.withValues(alpha: dark ? 0.04 : 0.08),
+        Colors.white.withValues(alpha: dark ? 0.18 : 0.30),
+      ],
+      stops: const [0.0, 0.34, 0.68, 1.0],
+    ).createShader(Offset.zero & size);
+    canvas.drawPath(
+      path,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.15
+        ..shader = rim,
+    );
+
+    // 内唇：顶部透白、底部压暗，玻璃才有厚度
+    canvas.save();
+    canvas.clipPath(path);
+    final top = Rect.fromLTWH(0, 0, size.width, size.height * 0.52);
+    canvas.drawRect(
+      top,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Colors.white.withValues(alpha: dark ? 0.10 : 0.16),
+            Colors.white.withValues(alpha: 0),
+          ],
+        ).createShader(top),
+    );
+    final bottom =
+        Rect.fromLTWH(0, size.height * 0.52, size.width, size.height * 0.48);
+    canvas.drawRect(
+      bottom,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.bottomCenter,
+          end: Alignment.topCenter,
+          colors: [
+            Colors.black.withValues(alpha: dark ? 0.14 : 0.07),
+            Colors.black.withValues(alpha: 0),
+          ],
+        ).createShader(bottom),
+    );
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _GlassRimPainter old) =>
+      old.radius != radius || old.dark != dark;
 }
 
 /// 流体按钮：澎湃 OS 4 回弹曲线

@@ -15,10 +15,6 @@ class _ToolsPageState extends State<ToolsPage> {
 
   /// 工具清单：界面上一律带「QW 安全电脑管家」前缀
   static const List<(String, IconData, String)> _tools = [
-    ('启动项管理', Icons.toggle_on_rounded, '查看和管理开机启动的程序'),
-    ('进程管理', Icons.bar_chart_rounded, '看谁在吃 CPU 和内存'),
-    ('网络诊断', Icons.wifi_rounded, '测连通性、看端口占用'),
-    ('磁盘分析', Icons.pie_chart_rounded, '哪些目录最占地方'),
     ('文件粉碎机', Icons.delete_forever_rounded, '先解除占用，再三遍覆写'),
     ('注册表清理', Icons.settings_rounded, '清无效项，动手前先备份'),
     ('去除快捷方式小箭头', Icons.shortcut_rounded, '可逆，再点一次恢复'),
@@ -27,11 +23,8 @@ class _ToolsPageState extends State<ToolsPage> {
     ('运行库补全', Icons.build_circle_rounded, '检测并补齐 VC++ / DirectX 组件'),
     ('硬件实时监控', Icons.monitor_heart_rounded, 'CPU/GPU 温度、频率、负载曲线'),
     ('磁盘健康', Icons.health_and_safety_rounded, 'SMART 健康度、通电时间、寿命'),
-    ('时间同步', Icons.schedule_rounded, '查 NTP 状态，立即校时'),
-    ('端口占用', Icons.lan_rounded, '查看本机监听的 TCP/UDP 端口'),
     ('Hosts 编辑', Icons.edit_note_rounded, '可视化编辑 Hosts，保存后刷新 DNS'),
     ('网速测试', Icons.speed_rounded, '下载测速，显示实际 Mbps'),
-    ('电池报告', Icons.battery_charging_full_rounded, '生成并打开 Windows 电池报告'),
   ];
 
   @override
@@ -108,18 +101,6 @@ class _ToolsPageState extends State<ToolsPage> {
       case '文件粉碎机':
         await _shredder(context);
         break;
-      case '启动项管理':
-        await _startupManager(context);
-        break;
-      case '进程管理':
-        await _processManager(context);
-        break;
-      case '网络诊断':
-        await _networkDiag(context);
-        break;
-      case '磁盘分析':
-        await _diskAnalyzer(context);
-        break;
       case '注册表清理':
         await _registryCleaner(context);
         break;
@@ -143,20 +124,11 @@ class _ToolsPageState extends State<ToolsPage> {
       case '磁盘健康':
         await _diskHealth(context);
         break;
-      case '时间同步':
-        await _timeSync(context);
-        break;
-      case '端口占用':
-        await _portViewer(context);
-        break;
       case 'Hosts 编辑':
         await _hostsEditor(context);
         break;
       case '网速测试':
         await _speedTest(context);
-        break;
-      case '电池报告':
-        await _batteryReport(context);
         break;
       default:
         _toast(context, 'QW 安全电脑管家 · $name 正在接入');
@@ -480,31 +452,6 @@ class _ToolsPageState extends State<ToolsPage> {
     );
   }
 
-  Future<void> _startupManager(BuildContext context) async {
-    final r = await Isolate.run(() => Api.autostartList());
-    if (!context.mounted) return;
-    if (r['success'] != true) {
-      await _showToolText(
-        context,
-        title: '启动项管理',
-        body: r['message']?.toString() ?? '读取启动项失败',
-      );
-      return;
-    }
-    final items = ((r['data'] as Map?)?['items'] as List?) ?? const [];
-    if (items.isEmpty) {
-      await _showToolText(context, title: '启动项管理', body: '当前用户没有开机启动项。');
-      return;
-    }
-    final body = StringBuffer('当前用户开机启动项：\n\n');
-    for (final it in items) {
-      final m = (it as Map).cast<String, dynamic>();
-      body.writeln('• ${m['name'] ?? ''}');
-      body.writeln('  ${m['cmd'] ?? ''}\n');
-    }
-    body.write('只读查看，不会擅自删除启动项。要关闭 QWGuard 自启，可在设置页操作。');
-    await _showToolText(context, title: '启动项管理', body: body.toString());
-  }
 
   Future<void> _liveHardware(BuildContext context) async {
     await showDialog<void>(
@@ -526,35 +473,7 @@ class _ToolsPageState extends State<ToolsPage> {
     await _showToolText(context, title: '磁盘健康', body: raw);
   }
 
-  Future<void> _timeSync(BuildContext context) async {
-    final status = await _ps(
-      r"'--- 当前时间服务 ---'; w32tm /query /status; ''; '--- 时间源 ---'; w32tm /query /peers",
-    );
-    if (!context.mounted) return;
-    final go = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => QDialog(
-        icon: Icons.schedule_rounded,
-        title: 'QW 安全电脑管家 · 时间同步',
-        body: '$status\n\n要立即向时间服务器校时吗？',
-        okText: '立即校时',
-        cancelText: '关闭',
-      ),
-    );
-    if (go != true || !context.mounted) return;
-    if (!await strictAuth(context, '使用时间同步校时')) return;
-    final r = await _ps(r'w32tm /resync /force; w32tm /query /status');
-    if (!context.mounted) return;
-    await _showToolText(context, title: '时间同步结果', body: r);
-  }
 
-  Future<void> _portViewer(BuildContext context) async {
-    final raw = await _ps(
-      r"Get-NetTCPConnection -State Listen | Select-Object LocalAddress,LocalPort,OwningProcess,@{n='Process';e={(Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue).ProcessName}} | Sort-Object LocalPort | Format-Table -AutoSize | Out-String -Width 220",
-    );
-    if (!context.mounted) return;
-    await _showToolText(context, title: '端口占用', body: raw);
-  }
 
   Future<void> _hostsEditor(BuildContext context) async {
     final path = Platform.isWindows
@@ -676,68 +595,9 @@ class _ToolsPageState extends State<ToolsPage> {
     await _showToolText(context, title: '网速测试', body: body);
   }
 
-  Future<void> _batteryReport(BuildContext context) async {
-    final raw = await _ps(
-      r'''$p=Join-Path $env:TEMP "qw-battery-report.html"; powercfg /batteryreport /output $p; if(Test-Path $p){ Start-Process $p; "已生成并打开电池报告：`n$p" } else { "电池报告生成失败，可能是台式机没有电池。" }''',
-    );
-    if (!context.mounted) return;
-    await _showToolText(context, title: '电池报告', body: raw);
-  }
 
-  Future<void> _processManager(BuildContext context) async {
-    final raw = await _ps(
-      r"Get-Process | Sort-Object WorkingSet64 -Descending | Select-Object -First 20 Name,Id,CPU,WorkingSet64 | ConvertTo-Json -Compress",
-    );
-    if (!context.mounted) return;
-    String body;
-    try {
-      final decoded = jsonDecode(raw);
-      final list = decoded is List ? decoded : [decoded];
-      final b = StringBuffer('占用内存最高的进程：\n\n');
-      for (final item in list) {
-        final m = (item as Map).cast<String, dynamic>();
-        final mb = ((m['WorkingSet64'] as num?)?.toDouble() ?? 0) / 1024 / 1024;
-        b.writeln(
-          '• ${m['Name'] ?? '?'}  PID ${m['Id'] ?? '?'}  CPU ${m['CPU'] ?? '-'}  内存 ${mb.toStringAsFixed(1)} MB',
-        );
-      }
-      body = b.toString();
-    } catch (_) {
-      body = raw;
-    }
-    await _showToolText(context, title: '进程管理', body: body);
-  }
 
-  Future<void> _networkDiag(BuildContext context) async {
-    final raw = await _ps(
-      r"$p = ping -n 3 223.5.5.5; $n = netstat -ano | Select-String 'LISTENING' | Select-Object -First 12; '--- ping 223.5.5.5 ---'; $p; ''; '--- 本机监听端口（前 12 条）---'; $n",
-    );
-    if (!context.mounted) return;
-    await _showToolText(context, title: '网络诊断', body: raw);
-  }
 
-  Future<void> _diskAnalyzer(BuildContext context) async {
-    final raw = await _ps(
-      r"Get-PSDrive -PSProvider FileSystem | Select-Object Name,@{n='UsedGB';e={[math]::Round($_.Used/1GB,1)}},@{n='FreeGB';e={[math]::Round($_.Free/1GB,1)}} | ConvertTo-Json -Compress",
-    );
-    if (!context.mounted) return;
-    String body;
-    try {
-      final decoded = jsonDecode(raw);
-      final list = decoded is List ? decoded : [decoded];
-      final b = StringBuffer('磁盘占用：\n\n');
-      for (final item in list) {
-        final m = (item as Map).cast<String, dynamic>();
-        b.writeln(
-          '• ${m['Name'] ?? '?'}: 已用 ${m['UsedGB'] ?? '?'} GB，剩余 ${m['FreeGB'] ?? '?'} GB',
-        );
-      }
-      body = b.toString();
-    } catch (_) {
-      body = raw;
-    }
-    await _showToolText(context, title: '磁盘分析', body: body);
-  }
 
   Future<void> _registryCleaner(BuildContext context) async {
     final raw = await _ps(

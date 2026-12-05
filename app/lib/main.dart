@@ -85,6 +85,8 @@ Future<void> _setupWindow({bool silent = false}) async {
     // 让 DWM 的 Mica 从客户区透出来；Scaffold/背景层再用低透明度柔光上色。
     try {
       await windowManager.setBackgroundColor(Colors.transparent);
+      // setBackgroundColor 也会动窗口样式，最后再锁一次圆角。
+      Api.roundWindow(34);
     } catch (_) {}
   } catch (_) {}
 }
@@ -949,7 +951,11 @@ class _ShellState extends State<Shell>
       // 结果原生标题栏（标题文字 + 三键）和我们自绘的那条同时出现 ——
       // 这就是截图里「标题栏和界面重叠」的另一半原因。这里补一刀。
       try {
+        // Mica/Acrylic 会重建窗口合成表面，把之前 SetWindowRgn 的圆角区域清掉。
+        // 只补 setAsFrameless 不够，必须在材质之后再裁一次，否则就是用户看到的
+        // “R 角这一版倒退了、根本没有”。
         await windowManager.setAsFrameless();
+        Api.roundWindow(34);
       } catch (_) {}
     } catch (_) {}
   }
@@ -999,10 +1005,10 @@ class _ShellState extends State<Shell>
             child: Padding(
               padding: const EdgeInsets.fromLTRB(18, 54, 18, 96),
               child: ClipPath(
-                // 同心圆角：外框 24，内边距 18，内层就该是 24-18=6。
-                // 之前写 26 —— 比外层还大，四个角直接被外层裁成直角，
-                // 这就是「角部看着别扭」的另一半原因。
-                clipper: SquircleClipper(6),
+                // 同心圆角：窗口外框 34，内边距 18，内层应为 34-18=16。
+                // 之前写 6（按外框 24 算的），比外框小太多，四角看起来发尖、
+                // 像是被硬切过；这一版按真实窗口半径重新对同心。
+                clipper: const SquircleClipper(16),
                 child: BackdropFilter(
                   // 所有卡片共用这一层背景模糊：只做一次全页采样，
                   // 不再让每张 LiquidGlass 自己开 BackdropFilter/shader。
@@ -1012,9 +1018,9 @@ class _ShellState extends State<Shell>
                   decoration: BoxDecoration(
                     color: brightness == Brightness.dark
                         ? const Color(0xFF11151D)
-                            .withValues(alpha: Ui.glass.value ? 0.20 : 0.92)
+                            .withValues(alpha: Ui.glass.value ? 0.10 : 0.92)
                         : Colors.white.withValues(alpha: 
-                            Ui.glass.value ? 0.16 : 0.94,
+                            Ui.glass.value ? 0.08 : 0.94,
                           ),
                     border: Border.all(
                       color: Colors.white.withValues(alpha: 

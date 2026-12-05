@@ -138,6 +138,11 @@ class _SetupAppState extends State<SetupApp> {
         await Window.setEffect(effect: WindowEffect.acrylic, dark: dark);
       } catch (_) {}
     }
+    // 同主窗口：材质切换会重设窗口样式，圆角区域必须再补一次。
+    try {
+      await windowManager.setAsFrameless();
+      Api.roundWindow(34);
+    } catch (_) {}
   }
 
   Future<void> _init() async {
@@ -415,7 +420,17 @@ class _SetupAppState extends State<SetupApp> {
       _busy = true;
       _step = 2;
       _hint = '正在复制文件…';
+      _prog = 0;
+      _verifyProg = 0;
+      _copyProg = 0;
     });
+    // 上一次安装的进度文件可能还在 %TEMP%；轮询先于后台 isolate 启动时
+    // 会读到旧的 100%，界面先跳满再回零。开始前先清掉。
+    try {
+      File(
+        '${Directory.systemTemp.path}${Platform.pathSeparator}qwguard-install-progress.json',
+      ).deleteSync();
+    } catch (_) {}
     // 源目录 = 自己所在的目录（安装包就是个完整 Release 目录）
     final exe = Platform.resolvedExecutable;
     final src = File(exe).parent.path;
@@ -439,18 +454,32 @@ class _SetupAppState extends State<SetupApp> {
       final p = Api.installProgress();
       if (!mounted) return;
       if (p['success'] == true && p['data'] is Map) {
-        final d = p['data'] as Map;
+        // 兼容两种返回：正常是 {copied,total,phase,file}；
+        // 旧版/异常时可能还套了一层 {data:{...}}，这里一并拆开。
+        var d = p['data'] as Map;
+        if (d['data'] is Map) d = d['data'] as Map;
         final total = (d['total'] as num?)?.toDouble() ?? 0;
         final copied = (d['copied'] as num?)?.toDouble() ?? 0;
         final value = total <= 0 ? 0.0 : (copied / total).clamp(0.0, 1.0);
         final phase = d['phase']?.toString() ?? _phase;
+        // 主进度按阶段加权，不再让“校验 100% -> 写入 0%”看起来像倒退：
+        // 校验 0~42%，写入 42~92%，收尾 92~100%。
+        final overall = phase.contains('校验')
+            ? value * 0.42
+            : phase.contains('写入')
+            ? 0.42 + value * 0.50
+            : phase.contains('快捷方式') || phase.contains('完成')
+            ? 0.94 + value * 0.06
+            : value * 0.42;
         setState(() {
-          _prog = value;
+          _prog = math.max(_prog, overall).clamp(0.0, 1.0);
           _phase = phase;
           _file = d['file']?.toString() ?? '';
           if (phase.contains('校验')) _verifyProg = value;
           if (phase.contains('写入')) _copyProg = value;
-          if (phase.contains('快捷方式')) _copyProg = 1.0;
+          if (phase.contains('快捷方式') || phase.contains('完成')) {
+            _copyProg = 1.0;
+          }
         });
       }
     });

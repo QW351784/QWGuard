@@ -148,7 +148,6 @@ class Api {
   static Map<String, dynamic> setSetting(String key, Object value) =>
       _str('set_setting', [key, value is String ? value : jsonEncode(value)]);
 
-  static Map<String, dynamic> autostartList() => _buf('autostart_list');
   static Map<String, dynamic> autostartSet(String name, String exe, bool on) {
     final lib = Native.lib;
     if (lib == null) return {'success': false};

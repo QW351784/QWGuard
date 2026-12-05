@@ -13,6 +13,37 @@ class _HardwarePageState extends State<HardwarePage> {
   bool _loading = false;
   String? _error;
 
+  /// 后端历史字段名不统一：硬件页以前读 memory_*，Rust 返回的却是 mem_*，
+  /// null 直接 `as num` 会把整块 GridView 构建打断，页面就只剩一片灰。
+  /// 所有数值都从这里取，缺字段/类型不对时给 0，不再让 UI 崩掉。
+  static double _num(Map<String, dynamic> d, List<String> keys) {
+    for (final k in keys) {
+      final v = d[k];
+      if (v is num) return v.toDouble();
+      if (v is String) {
+        final n = double.tryParse(v);
+        if (n != null) return n;
+      }
+    }
+    return 0;
+  }
+
+  static String _str(Map<String, dynamic> d, List<String> keys, String fallback) {
+    for (final k in keys) {
+      final v = d[k]?.toString().trim() ?? '';
+      if (v.isNotEmpty && v != 'null') return v;
+    }
+    return fallback;
+  }
+
+  static List<Map<String, dynamic>> _maps(dynamic v) {
+    if (v is! List) return const [];
+    return [
+      for (final e in v)
+        if (e is Map) e.cast<String, dynamic>(),
+    ];
+  }
+
   @override
   void initState() {
     super.initState();
@@ -242,16 +273,24 @@ class _HardwarePageState extends State<HardwarePage> {
     final d = _data;
     final grid = <Widget>[];
     if (d != null) {
+      final cpuCores = _num(d, ['cpu_cores', 'cpu_count']).round();
+      final cpuLoad = _num(d, ['cpu_load']);
+      final memTotal = _num(d, ['mem_total_gb', 'memory_total_gb']);
+      final memUsed = _num(d, ['mem_used_gb', 'memory_used_gb']);
+      final memPct = memTotal > 0 ? (memUsed / memTotal * 100).clamp(0, 100) : 0;
+      final gpus = _maps(d['gpus']);
+      final disks = _maps(d['disks']);
+
       grid.add(
         _MetricCard(
           icon: Icons.memory_rounded,
           title: I18n.t('cpu'),
-          name: d['cpu_name']?.toString() ?? '-',
+          name: _str(d, ['cpu_name'], '正在识别处理器…'),
           metrics: [
-            if ((d['cpu_load'] as num?) != null)
-              (I18n.t('load'), '${d['cpu_load']}%'),
-            if (d['cpu_temp'] != null) (I18n.t('temp'), '${d['cpu_temp']} ℃'),
-            ('Cores', '${d['cpu_cores']}'),
+            (I18n.t('load'), '${cpuLoad.toStringAsFixed(0)}%'),
+            if (_num(d, ['cpu_temp']) > 0)
+              (I18n.t('temp'), '${_num(d, ['cpu_temp']).toStringAsFixed(0)} ℃'),
+            ('Cores', cpuCores > 0 ? '$cpuCores' : '—'),
           ],
         ),
       );
@@ -259,46 +298,63 @@ class _HardwarePageState extends State<HardwarePage> {
         _MetricCard(
           icon: Icons.developer_board_rounded,
           title: I18n.t('mem'),
-          name: '${d['memory_used_gb']} / ${d['memory_total_gb']} GB',
+          name: '${memUsed.toStringAsFixed(1)} / ${memTotal.toStringAsFixed(1)} GB',
           metrics: [
-            (
-              I18n.t('load'),
-              '${((d['memory_used_gb'] as num) / (d['memory_total_gb'] as num) * 100).toStringAsFixed(0)}%',
-            ),
-            if (d['gpu_temp'] != null)
-              ('GPU ${I18n.t('temp')}', '${d['gpu_temp']} ℃'),
+            (I18n.t('load'), '${memPct.toStringAsFixed(0)}%'),
+            if (_num(d, ['gpu_temp']) > 0)
+              ('GPU ${I18n.t('temp')}', '${_num(d, ['gpu_temp']).toStringAsFixed(0)} ℃'),
           ],
         ),
       );
-      for (final gpu in (d['gpus'] as List?) ?? const []) {
-        final g = (gpu as Map).cast<String, dynamic>();
+      for (final g in gpus) {
         grid.add(
           _MetricCard(
             icon: Icons.videogame_asset_rounded,
             title: I18n.t('gpu'),
-            name: g['name']?.toString() ?? '-',
+            name: _str(g, ['name'], '显卡'),
             metrics: [
-              ('Score', '${g['score']}'),
-              if (g['vram_mb'] != null && (g['vram_mb'] as num) > 0)
-                ('VRAM', '${g['vram_mb']} MB'),
-              if (d['gpu_temp'] != null) (I18n.t('temp'), '${d['gpu_temp']} ℃'),
+              ('Score', '${_num(g, ['score']).toStringAsFixed(0)}'),
+              if (_num(g, ['vram_mb']) > 0)
+                ('VRAM', '${_num(g, ['vram_mb']).toStringAsFixed(0)} MB'),
+              if (_num(d, ['gpu_temp']) > 0)
+                (I18n.t('temp'), '${_num(d, ['gpu_temp']).toStringAsFixed(0)} ℃'),
             ],
           ),
         );
       }
-      for (final disk in (d['disks'] as List?) ?? const []) {
-        final m = (disk as Map).cast<String, dynamic>();
+      for (final m in disks) {
         grid.add(
           _MetricCard(
             icon: Icons.storage_rounded,
             title: I18n.t('disk'),
-            name: m['name']?.toString() ?? '-',
+            name: _str(m, ['name'], '磁盘'),
             metrics: [
-              ('Free', '${m['free_gb']} GB'),
-              ('Total', '${m['total_gb']} GB'),
-              if (d['disk_temp'] != null)
-                (I18n.t('temp'), '${d['disk_temp']} ℃'),
+              ('Free', '${_num(m, ['free_gb']).toStringAsFixed(1)} GB'),
+              ('Total', '${_num(m, ['total_gb']).toStringAsFixed(1)} GB'),
+              if (_num(d, ['disk_temp']) > 0)
+                (I18n.t('temp'), '${_num(d, ['disk_temp']).toStringAsFixed(0)} ℃'),
             ],
+          ),
+        );
+      }
+      // 后端返回了空数组时给一张诊断卡，别让用户对着空白猜。
+      if (gpus.isEmpty) {
+        grid.add(
+          const _MetricCard(
+            icon: Icons.videogame_asset_off_rounded,
+            title: 'GPU',
+            name: '暂未识别到独立显卡',
+            metrics: [('状态', '使用核显 / 稍后刷新')],
+          ),
+        );
+      }
+      if (disks.isEmpty) {
+        grid.add(
+          const _MetricCard(
+            icon: Icons.storage_rounded,
+            title: 'Disk',
+            name: '暂未读到磁盘信息',
+            metrics: [('状态', '稍后刷新')],
           ),
         );
       }
