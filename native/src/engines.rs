@@ -263,6 +263,46 @@ pub(crate) fn heuristic_scan(path: &str) -> (bool, Vec<String>) {
     (!threats.is_empty(), threats)
 }
 
+/// 把启发式结果拆成“可直接判定为威胁”和“只算可疑”两档。
+/// 加壳、节区熵、覆盖层、LOLBIN 字符串这些单条特征在正常软件里太常见，
+/// 不能再像以前那样命中一条就报毒；只有高置信组合才计入 infected。
+pub(crate) fn confident_findings(th: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for r in th {
+        if r.starts_with("HEUR.DoubleExt.")
+            || r.starts_with("HEUR.Inject.")
+            || r.starts_with("HEUR.Dropper.EmbeddedPE")
+            || r == "HEUR.Keylogger"
+            || r.starts_with("HEUR.Ransom.")
+        {
+            out.push(r.clone());
+        }
+    }
+
+    // 脚本：至少两条“下载/解码/执行”链上的特征才算，
+    // 单独出现 WScript.Shell、Hidden、-NoProfile 都不报毒。
+    let script_chain = th
+        .iter()
+        .filter(|r| {
+            matches!(
+                r.as_str(),
+                "HEUR.Script.EncodedArg"
+                    | "HEUR.Script.Base64Decode"
+                    | "HEUR.Script.DownloadExec"
+                    | "HEUR.Script.InvokeExpr"
+                    | "HEUR.Script.CertUtil"
+            )
+        })
+        .count();
+    if script_chain >= 2 {
+        out.extend(th.iter().filter(|r| r.starts_with("HEUR.Script.")).cloned());
+    }
+
+    out.sort();
+    out.dedup();
+    out
+}
+
 fn script_checks(text: &str, out: &mut Vec<String>) {
     let low = text.to_lowercase();
     let mut found: Vec<String> = Vec::new();
@@ -519,7 +559,7 @@ fn pe_checks(data: &[u8], out: &mut Vec<String>) {
 // ================= 规则库：内置默认 YARA + 本地哈希导入（全部离线） =================
 
 /// 内置的原创基础规则（自己写的，不是抄社区规则集，许可证干净）
-const DEFAULT_YARA: &str = r#"// QW 内置规则 v2
+const DEFAULT_YARA: &str = r#"// QW 内置规则 v3
 // QW 引擎内置基础规则 · 原创 · 随 QW 安全电脑管家分发
 // 这些规则只匹配公开的行为特征，不针对任何具体家族
 
@@ -538,22 +578,6 @@ rule QW_PS_Encoded_Download
         $iex  = "Invoke-Expression" ascii nocase
     condition:
         ((($enc or $enc2) and ($dl or $dl2)) or ($b64 and $iex))
-}
-
-rule QW_PS_Hidden_Window
-{
-    meta:
-        author = "QWGuard"
-        desc = "隐藏窗口执行 PowerShell"
-        severity = 5
-    strings:
-        $a = "-WindowStyle Hidden" ascii nocase
-        $b = "-w hidden" ascii nocase
-        $c = "-nop" ascii nocase
-        $d = "-NoProfile" ascii nocase
-        $e = "powershell" ascii nocase
-    condition:
-        $e and (($a or $b) and ($c or $d))
 }
 
 rule QW_CertUtil_Download
@@ -656,48 +680,6 @@ rule QW_Keylogger_API
         $a and ($b or $c)
 }
 
-rule QW_AntiSandbox_Strings
-{
-    meta:
-        author = "QWGuard"
-        desc = "反沙箱环境探测字符串"
-        severity = 5
-    strings:
-        $a = "SbieDll.dll" ascii nocase
-        $b = "VBoxService" ascii nocase
-        $c = "vmtoolsd" ascii nocase
-        $d = "sandboxie" ascii nocase
-        $e = "wine_get_unix_file_name" ascii nocase
-    condition:
-        2 of them
-}
-
-rule QW_AMSI_Bypass
-{
-    meta:
-        author = "QWGuard"
-        desc = "绕过 AMSI 扫描"
-        severity = 7
-    strings:
-        $a = "amsi.dll" ascii nocase
-        $b = "AmsiScanBuffer" ascii nocase
-    condition:
-        all of them
-}
-
-rule QW_ETW_Patch
-{
-    meta:
-        author = "QWGuard"
-        desc = "篡改 ETW 事件写入"
-        severity = 6
-    strings:
-        $a = "EtwEventWrite" ascii
-        $b = "ntdll" ascii nocase
-    condition:
-        all of them
-}
-
 rule QW_Webshell_Eval_Post
 {
     meta:
@@ -711,20 +693,6 @@ rule QW_Webshell_Eval_Post
         $d = "eval($_GET" ascii nocase
     condition:
         any of them
-}
-
-rule QW_SelfDelete_Cmd
-{
-    meta:
-        author = "QWGuard"
-        desc = "自删除脚本"
-        severity = 4
-    strings:
-        $a = "cmd /c del" ascii nocase
-        $b = "ping -n" ascii nocase
-        $c = "/f /q" ascii nocase
-    condition:
-        $a and ($b or $c)
 }
 
 rule QW_Defender_Disable
@@ -758,39 +726,11 @@ rule QW_Taskkill_AV
     condition:
         $a and $b and 2 of ($c, $d, $e, $f)
 }
-
-rule QW_Persistence_RunKey
-{
-    meta:
-        author = "QWGuard"
-        desc = "写注册表启动项做持久化"
-        severity = 5
-    strings:
-        $a = "CurrentVersion\\Run" ascii nocase
-        $b = "schtasks /create" ascii nocase
-        $c = "reg add" ascii nocase
-    condition:
-        ($a or $b) and $c
-}
-
-rule QW_UPX_Section
-{
-    meta:
-        author = "QWGuard"
-        desc = "UPX 壳节名"
-        severity = 3
-    strings:
-        $a = "UPX0" ascii
-        $b = "UPX1" ascii
-        $c = "UPX!" ascii
-    condition:
-        2 of them
-}
 "#;
 
 /// 内置规则版本。老版本把 `filesize < NMB` 写死在规则里，
 /// 不换掉这份落盘文件，升级后大文件照样一条都命中不了。
-const RULES_VERSION: &str = "// QW 内置规则 v2";
+const RULES_VERSION: &str = "// QW 内置规则 v3";
 
 fn ensure_default_rules_inner() {
     let dir = rules_dir();
@@ -996,6 +936,41 @@ pub(crate) fn rules_status() -> serde_json::Value {
         "yara": dir.join("qw_basic.yar").exists(),
         "yara_path": dir.join("qw_basic.yar").to_string_lossy(),
     })
+}
+
+#[cfg(test)]
+mod confidence_tests {
+    use super::*;
+
+    #[test]
+    fn generic_pack_or_entropy_is_only_suspicious() {
+        let only_pack = vec![
+            "HEUR.Packed.UPX0".to_string(),
+            "HEUR.PackedEntropy.7.61".to_string(),
+            "HEUR.Overlay.120KB".to_string(),
+        ];
+        assert!(confident_findings(&only_pack).is_empty());
+    }
+
+    #[test]
+    fn injection_or_double_extension_is_confident() {
+        let strong = vec![
+            "HEUR.Inject.WPM+CRT".to_string(),
+            "HEUR.DoubleExt.pdf.exe".to_string(),
+        ];
+        assert_eq!(confident_findings(&strong).len(), 2);
+    }
+
+    #[test]
+    fn one_script_keyword_is_not_enough() {
+        let one = vec!["HEUR.Script.DownloadExec".to_string()];
+        assert!(confident_findings(&one).is_empty());
+        let chain = vec![
+            "HEUR.Script.DownloadExec".to_string(),
+            "HEUR.Script.EncodedArg".to_string(),
+        ];
+        assert_eq!(confident_findings(&chain).len(), 2);
+    }
 }
 
 #[cfg(test)]

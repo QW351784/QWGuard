@@ -551,12 +551,6 @@ pub(crate) fn rules() -> Vec<(&'static str, &'static str, &'static str, &'static
                 "BleachBit",
                 "Edge 缓存",
             ),
-            (
-                "firefox",
-                "%LOCALAPPDATA%\\Mozilla\\Firefox\\Profiles",
-                "BleachBit",
-                "Firefox 缓存",
-            ),
         ]
     } else {
         vec![
@@ -566,36 +560,48 @@ pub(crate) fn rules() -> Vec<(&'static str, &'static str, &'static str, &'static
     }
 }
 
-/// 逐文件统计体积，顺便把当前文件写进进度（前端拿它滚动显示）
+/// 逐文件统计体积，顺便把当前文件写进进度（前端拿它滚动显示）。
+/// 目录内部用 rayon 并行；每个文件同时累加全局 CLEAN_FILES/CLEAN_BYTES，
+/// 这样多个垃圾目录并行时进度不会互相覆盖，也不会一直显示 0B。
 pub(crate) fn walk_stat(dir: &Path, files: &mut u64, bytes: &mut u64, depth: usize) {
-    if depth > 14 {
-        return;
-    }
-    let Ok(rd) = fs::read_dir(dir) else { return };
-    for e in rd.flatten() {
-        // 必须用 symlink_metadata：Windows 上 e.metadata() 会跟随 junction，
-        // Temp 目录里只要有一个指向 C:\ 的联接点，这次统计就变成全盘遍历，
-        // 界面上 15 分钟也只显示「已扫 0 个文件」。
-        let Ok(md) = fs::symlink_metadata(e.path()) else {
-            continue;
-        };
-        if crate::util::is_link(&md) {
-            continue;
+    fn rec(dir: &Path, depth: usize, files: &AtomicU64, bytes: &AtomicU64) {
+        if depth > 14 {
+            return;
         }
-        if md.is_dir() {
-            walk_stat(&e.path(), files, bytes, depth + 1);
-        } else {
-            *files += 1;
-            *bytes += md.len();
-            if *files % 40 == 0 {
-                if let Ok(mut g) = CLEAN_CUR.lock() {
-                    *g = e.path().to_string_lossy().to_string();
-                }
-                CLEAN_FILES.store(*files, Ordering::Relaxed);
-                CLEAN_BYTES.store(*bytes, Ordering::Relaxed);
+        let Ok(rd) = fs::read_dir(dir) else { return };
+        let entries: Vec<_> = rd.flatten().collect();
+        entries.par_iter().for_each(|e| {
+            // 必须用 symlink_metadata：Windows 上 e.metadata() 会跟随 junction，
+            // Temp 目录里只要有一个指向 C:\ 的联接点，这次统计就变成全盘遍历，
+            // 界面上 15 分钟也只显示「已扫 0 个文件」。
+            let Ok(md) = fs::symlink_metadata(e.path()) else {
+                return;
+            };
+            if crate::util::is_link(&md) {
+                return;
             }
-        }
+            if md.is_dir() {
+                rec(&e.path(), depth + 1, files, bytes);
+            } else {
+                let len = md.len();
+                files.fetch_add(1, Ordering::Relaxed);
+                bytes.fetch_add(len, Ordering::Relaxed);
+                let seen = CLEAN_FILES.fetch_add(1, Ordering::Relaxed) + 1;
+                CLEAN_BYTES.fetch_add(len, Ordering::Relaxed);
+                if seen % 8 == 0 {
+                    if let Ok(mut g) = CLEAN_CUR.lock() {
+                        *g = e.path().to_string_lossy().to_string();
+                    }
+                }
+            }
+        });
     }
+
+    let f = AtomicU64::new(0);
+    let b = AtomicU64::new(0);
+    rec(dir, depth, &f, &b);
+    *files += f.load(Ordering::Relaxed);
+    *bytes += b.load(Ordering::Relaxed);
 }
 
 /// 清理范围扫描：quick 内置垃圾目录 / full 全部固定盘的系统级垃圾 / custom 指定目录
@@ -622,16 +628,33 @@ pub extern "C" fn cleanup_scan_mode(
         let mut items = Vec::new();
         let mut total = 0u64;
 
-        // 1) 内置垃圾目录：多个目录并行统计（rayon 保证结果顺序不变）。
-        // 以前 8 个目录一个接一个走，Temp 里几十万个小文件就卡在那儿；
-        // 现在每个目录一个任务，按核心数同时跑。
-        let scanned: Vec<(String, String, String, u64, String)> = rules()
-            .into_par_iter()
-            .filter_map(|(id, raw, source, category)| {
-                let p = expand(raw)?;
-                if !p.exists() {
-                    return None;
+        // 1) 内置垃圾目录。
+        // - custom 模式只扫用户指定目录，不再先偷偷跑一遍 Temp/浏览器缓存；
+        // - 同一路径只扫一次（%TEMP% 和 %LOCALAPPDATA%\Temp 经常是同一个目录）；
+        // - 每个目录内部交给 walk_stat 的 rayon 并行遍历，避免 Temp 里
+        //   几十万个小文件把一个线程卡死。
+        let mut builtin: Vec<(
+            &'static str,
+            &'static str,
+            &'static str,
+            &'static str,
+            PathBuf,
+        )> = Vec::new();
+        if mode != "custom" {
+            let mut seen = std::collections::HashSet::new();
+            for (id, raw, source, category) in rules() {
+                let Some(p) = expand(raw) else { continue };
+                let key = fs::canonicalize(&p).unwrap_or_else(|_| p.clone());
+                if !seen.insert(key) {
+                    continue;
                 }
+                builtin.push((id, raw, source, category, p));
+            }
+        }
+
+        let scanned: Vec<(String, String, String, u64, String)> = builtin
+            .into_par_iter()
+            .filter_map(|(id, _raw, source, category, p)| {
                 if let Ok(mut g) = CLEAN_CUR.lock() {
                     *g = format!("定位 {}", category);
                 }

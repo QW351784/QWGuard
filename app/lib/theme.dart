@@ -10,12 +10,12 @@ import 'state.dart';
 enum MatStyle { auto, mica, aero, glass, solid }
 
 MatStyle currentMatStyle() => switch (Ui.material.value) {
-  'mica' => MatStyle.mica,
-  'aero' => MatStyle.aero,
-  'glass' => MatStyle.glass,
-  'solid' => MatStyle.solid,
-  _ => MatStyle.auto,
-};
+      'mica' => MatStyle.mica,
+      'aero' => MatStyle.aero,
+      'glass' => MatStyle.glass,
+      'solid' => MatStyle.solid,
+      _ => MatStyle.auto,
+    };
 
 /// 连续曲率圆角（squircle）：按 phamfoo/figma-squircle 的 p=(1+ξ)R 构造，
 /// 曲率从 0 连续升到 1/R，四角严格一致。
@@ -189,9 +189,8 @@ class AppTheme {
       colorSchemeSeed: seed,
       // 不能是 transparent：Scaffold、Dialog 的默认底色都从这里取，
       // 写成透明以后，凡是没自己画底色的页面（OOBE、安装向导）一律透出桌面。
-      scaffoldBackgroundColor: isDark
-          ? const Color(0xFF14171D)
-          : const Color(0xFFF4F7FB),
+      scaffoldBackgroundColor:
+          isDark ? const Color(0xFF14171D) : const Color(0xFFF4F7FB),
       fontFamily: 'NotoSansSC',
       // 只挂一个 NotoSansSC 太单薄：这个子集字体不含 emoji、部分数学符号和生僻标点，
       // 遇到就走 .notdef（豆腐块）或者引擎的缺字形回退 —— 用户看到的就是文字下面
@@ -222,18 +221,18 @@ class AppTheme {
   /// 这里逐个 copyWith，把三件套一起压成 none / transparent / solid。
   static TextTheme _cleanTextTheme(TextTheme t, bool isDark) {
     TextStyle? f(TextStyle? s) => s?.copyWith(
-      decoration: TextDecoration.none,
-      decorationColor: Colors.transparent,
-      decorationStyle: TextDecorationStyle.solid,
-      // 柔边：极轻的同色阴影把字形外缘化开一点，不是投影。
-      shadows: [
-        Shadow(
-          color: Colors.black.withValues(alpha: isDark ? 0.45 : 0.10),
-          blurRadius: 3.0,
-          offset: const Offset(0, 1),
-        ),
-      ],
-    );
+          decoration: TextDecoration.none,
+          decorationColor: Colors.transparent,
+          decorationStyle: TextDecorationStyle.solid,
+          // 柔边：极轻的同色阴影把字形外缘化开一点，不是投影。
+          shadows: [
+            Shadow(
+              color: Colors.black.withValues(alpha: isDark ? 0.45 : 0.10),
+              blurRadius: 3.0,
+              offset: const Offset(0, 1),
+            ),
+          ],
+        );
     return TextTheme(
       displayLarge: f(t.displayLarge),
       displayMedium: f(t.displayMedium),
@@ -446,10 +445,7 @@ class LiquidGlass extends StatelessWidget {
     // 但安装/卸载向导是 forceGlass（全局材质可能是 auto），那边必须出玻璃。
     // 主界面所有卡片共用页面级的那一层模糊，卡片本身不再各自采样。
     // 只有安装/卸载向导（forceGlass）没有页面级玻璃时才保留单卡模糊。
-    final blurOn =
-        blur &&
-        forceGlass &&
-        !solidLike;
+    final blurOn = blur && forceGlass && !solidLike;
 
     // iPhone 式 R 角：四角统一走 squirclePath。
     // 不用 ContinuousRectangleBorder —— 它在大半径下角部偏方，
@@ -552,7 +548,9 @@ class LiquidGlass extends StatelessWidget {
     } else {
       fill = glass
           ? null
-          : (isDark ? const Color(0xFF1B2029) : Colors.white.withValues(alpha: 0.92));
+          : (isDark
+              ? const Color(0xFF1B2029)
+              : Colors.white.withValues(alpha: 0.92));
       // 玻璃档的填充必须够透，否则 BackdropFilter 模糊了背景也透不出来 —
       // 之前是 0.92 / 0.55 / 0.60 三层白，叠完等于一张白纸，所以才「质感差」。
       // 现在压到 0.56 / 0.30 / 0.36，背景的彩色光斑能透上来，
@@ -581,40 +579,40 @@ class LiquidGlass extends StatelessWidget {
 // 玻璃阴影三层：接触阴影、中距投影、环境遮蔽，全部中性灰。
       shadows = glass
           ? (isDark
-                ? [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.20),
-                      blurRadius: 3,
-                      offset: const Offset(0, 1),
-                    ),
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.15),
-                      blurRadius: 14,
-                      offset: const Offset(0, 6),
-                    ),
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.12),
-                      blurRadius: 38,
-                      offset: const Offset(0, 16),
-                    ),
-                  ]
-                : [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.05),
-                      blurRadius: 3,
-                      offset: const Offset(0, 1),
-                    ),
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.05),
-                      blurRadius: 20,
-                      offset: const Offset(0, 7),
-                    ),
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.05),
-                      blurRadius: 38,
-                      offset: const Offset(0, 16),
-                    ),
-                  ])
+              ? [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.20),
+                    blurRadius: 3,
+                    offset: const Offset(0, 1),
+                  ),
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.15),
+                    blurRadius: 14,
+                    offset: const Offset(0, 6),
+                  ),
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.12),
+                    blurRadius: 38,
+                    offset: const Offset(0, 16),
+                  ),
+                ]
+              : [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.05),
+                    blurRadius: 3,
+                    offset: const Offset(0, 1),
+                  ),
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.05),
+                    blurRadius: 20,
+                    offset: const Offset(0, 7),
+                  ),
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.05),
+                    blurRadius: 38,
+                    offset: const Offset(0, 16),
+                  ),
+                ])
           : [
               BoxShadow(
                 color: Colors.black.withValues(alpha: isDark ? 0.30 : 0.08),
@@ -642,7 +640,8 @@ class LiquidGlass extends StatelessWidget {
               border: solidLike
                   ? null
                   : Border.all(
-                      color: Colors.white.withValues(alpha: isDark ? 0.09 : 0.22),
+                      color:
+                          Colors.white.withValues(alpha: isDark ? 0.09 : 0.22),
                       width: 1,
                     ),
             ),
@@ -657,8 +656,8 @@ class LiquidGlass extends StatelessWidget {
       final double sigma = aeroLike
           ? (isDark ? 22 : 28)
           : micaLike
-          ? (isDark ? 12 : 16)
-          : (isDark ? 16 : 20);
+              ? (isDark ? 12 : 16)
+              : (isDark ? 16 : 20);
       box = ClipPath(
         clipper: clipper,
         child: BackdropFilter(
@@ -821,6 +820,7 @@ class LiquidButton extends StatefulWidget {
   final String text;
   final IconData? icon;
   final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
   final bool primary;
 
   const LiquidButton({
@@ -828,6 +828,7 @@ class LiquidButton extends StatefulWidget {
     required this.text,
     this.icon,
     this.onTap,
+    this.onLongPress,
     this.primary = true,
   });
 
@@ -841,14 +842,20 @@ class _LiquidButtonState extends State<LiquidButton> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final enabled = widget.onTap != null;
+    final enabled = widget.onTap != null || widget.onLongPress != null;
     final primary = Theme.of(context).colorScheme.primary;
 
     return GestureDetector(
+      onLongPress: enabled
+          ? () {
+              setState(() => _scale = 1.0);
+              widget.onLongPress?.call();
+            }
+          : null,
       onTapDown: (enabled && Ui.isOn('buttonPress'))
           ? (_) => setState(() => _scale = 0.94)
           : null,
-      onTapUp: enabled
+      onTapUp: widget.onTap != null
           ? (_) {
               setState(() => _scale = 1.0);
               widget.onTap!();
@@ -911,10 +918,11 @@ class _LiquidButtonState extends State<LiquidButton> {
                       color: widget.primary
                           ? Colors.white.withValues(alpha: enabled ? 1 : 0.6)
                           : (isDark
-                                ? Colors.white.withValues(alpha: enabled ? 1 : 0.5)
-                                : Colors.black87.withValues(alpha: 
-                                    enabled ? 1 : 0.4,
-                                  )),
+                              ? Colors.white
+                                  .withValues(alpha: enabled ? 1 : 0.5)
+                              : Colors.black87.withValues(
+                                  alpha: enabled ? 1 : 0.4,
+                                )),
                     ),
                   ),
                 ],
@@ -930,13 +938,13 @@ class _LiquidButtonState extends State<LiquidButton> {
 /// 按钮背后的呼吸辉光：只重绘，不重建按钮。
 class _ButtonGlowPainter extends CustomPainter {
   _ButtonGlowPainter({required this.color})
-    : super(
-        repaint: Listenable.merge([
-          Ui.tick,
-          Ui.on('glow'),
-          Ui.level('glow'),
-        ]),
-      );
+      : super(
+          repaint: Listenable.merge([
+            Ui.tick,
+            Ui.on('glow'),
+            Ui.level('glow'),
+          ]),
+        );
   final Color color;
 
   @override
@@ -978,7 +986,8 @@ class LiquidBlob extends StatelessWidget {
         height: size,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          gradient: RadialGradient(colors: [color, color.withValues(alpha: 0.0)]),
+          gradient:
+              RadialGradient(colors: [color, color.withValues(alpha: 0.0)]),
         ),
       ),
     );
@@ -1288,7 +1297,10 @@ class GlassChip extends StatelessWidget {
 
 /// 页面统一骨架：20 内边距 + 纵向排布，标题由各页自己放。
 class PageBody extends StatelessWidget {
-  const PageBody({super.key, required this.children, this.padding = const EdgeInsets.all(20)});
+  const PageBody(
+      {super.key,
+      required this.children,
+      this.padding = const EdgeInsets.all(20)});
 
   final List<Widget> children;
   final EdgeInsets padding;
@@ -1733,19 +1745,18 @@ class _RayTracePainter extends CustomPainter {
       ..close();
     final beamPaint = Paint()
       ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 22)
-      ..shader =
-          LinearGradient(
-            begin: Alignment.centerLeft,
-            end: Alignment.centerRight,
-            colors: [
-              Colors.white.withValues(alpha: 0.0),
-              Colors.white.withValues(alpha: dark ? 0.04 : 0.085),
-              Colors.white.withValues(alpha: 0.0),
-            ],
-            stops: const [0.0, 0.5, 1.0],
-          ).createShader(
-            Rect.fromLTWH(beamX, 0, size.width * 0.13 + skew, size.height),
-          );
+      ..shader = LinearGradient(
+        begin: Alignment.centerLeft,
+        end: Alignment.centerRight,
+        colors: [
+          Colors.white.withValues(alpha: 0.0),
+          Colors.white.withValues(alpha: dark ? 0.04 : 0.085),
+          Colors.white.withValues(alpha: 0.0),
+        ],
+        stops: const [0.0, 0.5, 1.0],
+      ).createShader(
+        Rect.fromLTWH(beamX, 0, size.width * 0.13 + skew, size.height),
+      );
     canvas.drawPath(beam, beamPaint);
 
     // 焦散：底部一道很淡的弧形聚光，位置固定在右下（模拟主光来自左上）
@@ -1808,32 +1819,32 @@ class _WaterRippleState extends State<WaterRipple> {
     return FadeGate(
       animKey: 'water',
       child: Listener(
-      // translucent：收得到指针事件，但不抢下层控件的点击
-      behavior: HitTestBehavior.translucent,
-      onPointerDown: (e) {
-        _last = e.position;
-        _spawn(e.position, 1.0);
-      },
-      onPointerMove: (e) {
-        final l = _last;
-        if (l == null) {
+        // translucent：收得到指针事件，但不抢下层控件的点击
+        behavior: HitTestBehavior.translucent,
+        onPointerDown: (e) {
           _last = e.position;
-          return;
-        }
-        if ((e.position - l).distance < 34) return;
-        _last = e.position;
-        _spawn(e.position, 0.42);
-      },
-      child: IgnorePointer(
-        child: RepaintBoundary(
-          child: SizedBox.expand(
-            child: CustomPaint(
-              painter: _RipplePainter(rs: _rs, dark: isDark),
-              size: Size.infinite,
+          _spawn(e.position, 1.0);
+        },
+        onPointerMove: (e) {
+          final l = _last;
+          if (l == null) {
+            _last = e.position;
+            return;
+          }
+          if ((e.position - l).distance < 34) return;
+          _last = e.position;
+          _spawn(e.position, 0.42);
+        },
+        child: IgnorePointer(
+          child: RepaintBoundary(
+            child: SizedBox.expand(
+              child: CustomPaint(
+                painter: _RipplePainter(rs: _rs, dark: isDark),
+                size: Size.infinite,
+              ),
             ),
           ),
         ),
-      ),
       ),
     );
   }
@@ -1844,7 +1855,7 @@ class _RipplePainter extends CustomPainter {
   final bool dark;
 
   _RipplePainter({required this.rs, required this.dark})
-    : super(repaint: Ui.tick);
+      : super(repaint: Ui.tick);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -2023,8 +2034,7 @@ class _AuroraPainter extends CustomPainter {
     ];
     for (var i = 0; i < 3; i++) {
       final phase = t * (0.10 + i * 0.035) + i * 2.3;
-      final y =
-          size.height * (0.12 + i * 0.26) +
+      final y = size.height * (0.12 + i * 0.26) +
           math.sin(phase) * size.height * 0.12;
       final rect = Rect.fromLTWH(
         -size.width * 0.25,
@@ -2086,15 +2096,15 @@ class QDialog extends StatelessWidget {
   });
 
   Widget _okButton(BuildContext context) => LiquidButton(
-    text: okText,
-    onTap: () {
-      if (onOk != null) {
-        onOk!();
-      } else {
-        Navigator.of(context).pop(true);
-      }
-    },
-  );
+        text: okText,
+        onTap: () {
+          if (onOk != null) {
+            onOk!();
+          } else {
+            Navigator.of(context).pop(true);
+          }
+        },
+      );
 
   @override
   Widget build(BuildContext context) {

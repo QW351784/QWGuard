@@ -1726,18 +1726,16 @@ fn scan_one_file(
     }
     let (heu, hth) = crate::engines::heuristic_scan(&s);
     if heu {
-        *heu_hits += 1;
-        SCAN_HITS.fetch_add(1, Ordering::Relaxed);
-        push_found(&s, "heuristic", &hth);
-        threats.push(json!({"file": s, "engine": "heuristic", "threats": hth}));
-        if suspects.len() < 300 {
-            suspects.push(f.to_path_buf());
+        // 单条“加壳 / 高熵 / 覆盖层 / LOLBIN 字符串”不再直接报毒；
+        // 只把高置信组合计入威胁，其余仍丢给 YARA 做二次复核。
+        let strong = crate::engines::confident_findings(&hth);
+        if !strong.is_empty() {
+            *heu_hits += 1;
+            SCAN_HITS.fetch_add(1, Ordering::Relaxed);
+            push_found(&s, "heuristic", &strong);
+            threats.push(json!({"file": s, "engine": "heuristic", "threats": strong}));
         }
-    } else {
-        let low = s.to_lowercase();
-        if (low.ends_with(".exe") || low.ends_with(".dll") || low.ends_with(".sys"))
-            && suspects.len() < 300
-        {
+        if suspects.len() < 300 {
             suspects.push(f.to_path_buf());
         }
     }
@@ -2496,7 +2494,9 @@ mod cfg_cache_tests {
         let p = d.join("config.json");
         fs::write(&p, r#"{"scan_full_speed": true}"#).unwrap();
         assert_eq!(
-            load_config_at(&p).get("scan_full_speed").and_then(|v| v.as_bool()),
+            load_config_at(&p)
+                .get("scan_full_speed")
+                .and_then(|v| v.as_bool()),
             Some(true)
         );
 
@@ -2504,7 +2504,9 @@ mod cfg_cache_tests {
         std::thread::sleep(std::time::Duration::from_millis(20));
         fs::write(&p, r#"{"scan_full_speed": false}"#).unwrap();
         assert_eq!(
-            load_config_at(&p).get("scan_full_speed").and_then(|v| v.as_bool()),
+            load_config_at(&p)
+                .get("scan_full_speed")
+                .and_then(|v| v.as_bool()),
             Some(false),
             "改了配置必须立刻生效"
         );

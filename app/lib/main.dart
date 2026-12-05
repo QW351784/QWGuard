@@ -46,6 +46,17 @@ Future<void> _preferHighPerformanceGpu() async {
   } catch (_) {}
 }
 
+/// DWM / flutter_acrylic 切换材质时会重建窗口表面，SetWindowRgn 的 region
+/// 可能在 show、Mica 生效或首帧布局之后才被清掉。这里错峰补几次，
+/// 不阻塞启动；主窗口不可缩放，没有 resize 事件可依赖。
+void _nudgeRoundWindow() {
+  for (final ms in const [80, 240, 700, 1500]) {
+    Future<void>.delayed(Duration(milliseconds: ms), () {
+      Api.roundWindow(34);
+    });
+  }
+}
+
 Future<void> _setupWindow({bool silent = false}) async {
   if (!Platform.isWindows) return;
   try {
@@ -81,16 +92,17 @@ Future<void> _setupWindow({bool silent = false}) async {
       await windowManager.setHasShadow(false);
       // 必须在 setAsFrameless 之后裁：它会重设窗口样式，先裁会被覆盖。
       Api.roundWindow(34);
+      _nudgeRoundWindow();
     } catch (_) {}
     // 让 DWM 的 Mica 从客户区透出来；Scaffold/背景层再用低透明度柔光上色。
     try {
       await windowManager.setBackgroundColor(Colors.transparent);
       // setBackgroundColor 也会动窗口样式，最后再锁一次圆角。
       Api.roundWindow(34);
+      _nudgeRoundWindow();
     } catch (_) {}
   } catch (_) {}
 }
-
 
 /// 从 Windows DWM 读系统强调色，作为 Material 3 的种子色实现动态取色。
 /// 读不到 / 非 Windows / 颜色太灰太暗时回退品牌蓝，不影响启动。
@@ -688,6 +700,8 @@ class _ShellState extends State<Shell>
     _animPaused = false;
     _resumeAnim();
     _syncTicker();
+    // 首次显示/从托盘回来时 DWM 可能已经重画过窗口，再补一次 region。
+    _roundWindowSoon();
   }
 
   void _resumeAnim() {
@@ -956,6 +970,7 @@ class _ShellState extends State<Shell>
         // “R 角这一版倒退了、根本没有”。
         await windowManager.setAsFrameless();
         Api.roundWindow(34);
+        _nudgeRoundWindow();
       } catch (_) {}
     } catch (_) {}
   }
@@ -1015,83 +1030,84 @@ class _ShellState extends State<Shell>
                   // 这样玻璃面能透出后面的极光和光斑，GPU 也不会随卡片数量翻倍。
                   filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
                   child: Container(
-                  decoration: BoxDecoration(
-                    color: brightness == Brightness.dark
-                        ? const Color(0xFF11151D)
-                            .withValues(alpha: Ui.glass.value ? 0.10 : 0.92)
-                        : Colors.white.withValues(alpha: 
-                            Ui.glass.value ? 0.08 : 0.94,
-                          ),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 
-                        Ui.glass.value
-                            ? (brightness == Brightness.dark ? 0.10 : 0.28)
-                            : 0.0,
-                      ),
-                      width: 1,
-                    ),
-                  ),
-                  // 用 IndexedStack 而不是 AnimatedSwitcher：切页时旧页不再被销毁，
-                  // 扫描进度、清理进度、已读到的硬件信息都留在原页面。
-                  // 之前切到「工具合集」扫描就停、切回来进度归零，就是 AnimatedSwitcher
-                  // 把页面 dispose 掉了。
-                  child: AnimatedBuilder(
-                    animation: _pageAnim,
-                    // 切页时外面套着 Opacity + Transform：加一层 RepaintBoundary，
-                    // 页面内容只在真正的数据变化时重绘，动画本身只做图层合成，
-                    // 320ms 的切页不会再每帧把整页重画一遍。
-                    child: RepaintBoundary(
-                      child: IndexedStack(
-                        index: _index,
-                        // 隐藏页不跑 Ticker：以前六个页面都留在树里，切走的页
-                        // 仍在跑自己的动画/控制器，重复渲染白烧 GPU。
-                        children: [
-                          TickerMode(
-                            enabled: _index == 0,
-                            child: HomePage(onNavigate: _switchPage),
-                          ),
-                          TickerMode(
-                            enabled: _index == 1,
-                            child: const HardwarePage(),
-                          ),
-                          TickerMode(
-                            enabled: _index == 2,
-                            child: const CleanPage(),
-                          ),
-                          TickerMode(
-                            enabled: _index == 3,
-                            child: const ScanPage(),
-                          ),
-                          TickerMode(
-                            enabled: _index == 4,
-                            child: const ToolsPage(),
-                          ),
-                          TickerMode(
-                            enabled: _index == 5,
-                            child: const QuarantinePage(),
-                          ),
-                          TickerMode(
-                            enabled: _index == 6,
-                            child: const SettingsPage(),
-                          ),
-                        ],
-                      ),
-                    ),
-                    builder: (_, child) {
-                      final v = Curves.easeOutCubic.transform(_pageAnim.value);
-                      return Opacity(
-                        opacity: 0.72 + 0.28 * v,
-                        child: Transform.translate(
-                          offset: Offset(0, 16 * (1 - v)),
-                          child: Transform.scale(
-                            scale: 0.985 + 0.015 * v,
-                            child: child,
-                          ),
+                    decoration: BoxDecoration(
+                      color: brightness == Brightness.dark
+                          ? const Color(0xFF11151D)
+                              .withValues(alpha: Ui.glass.value ? 0.10 : 0.92)
+                          : Colors.white.withValues(
+                              alpha: Ui.glass.value ? 0.08 : 0.94,
+                            ),
+                      border: Border.all(
+                        color: Colors.white.withValues(
+                          alpha: Ui.glass.value
+                              ? (brightness == Brightness.dark ? 0.10 : 0.28)
+                              : 0.0,
                         ),
-                      );
-                    },
+                        width: 1,
+                      ),
+                    ),
+                    // 用 IndexedStack 而不是 AnimatedSwitcher：切页时旧页不再被销毁，
+                    // 扫描进度、清理进度、已读到的硬件信息都留在原页面。
+                    // 之前切到「工具合集」扫描就停、切回来进度归零，就是 AnimatedSwitcher
+                    // 把页面 dispose 掉了。
+                    child: AnimatedBuilder(
+                      animation: _pageAnim,
+                      // 切页时外面套着 Opacity + Transform：加一层 RepaintBoundary，
+                      // 页面内容只在真正的数据变化时重绘，动画本身只做图层合成，
+                      // 320ms 的切页不会再每帧把整页重画一遍。
+                      child: RepaintBoundary(
+                        child: IndexedStack(
+                          index: _index,
+                          // 隐藏页不跑 Ticker：以前六个页面都留在树里，切走的页
+                          // 仍在跑自己的动画/控制器，重复渲染白烧 GPU。
+                          children: [
+                            TickerMode(
+                              enabled: _index == 0,
+                              child: HomePage(onNavigate: _switchPage),
+                            ),
+                            TickerMode(
+                              enabled: _index == 1,
+                              child: const HardwarePage(),
+                            ),
+                            TickerMode(
+                              enabled: _index == 2,
+                              child: const CleanPage(),
+                            ),
+                            TickerMode(
+                              enabled: _index == 3,
+                              child: const ScanPage(),
+                            ),
+                            TickerMode(
+                              enabled: _index == 4,
+                              child: const ToolsPage(),
+                            ),
+                            TickerMode(
+                              enabled: _index == 5,
+                              child: const QuarantinePage(),
+                            ),
+                            TickerMode(
+                              enabled: _index == 6,
+                              child: const SettingsPage(),
+                            ),
+                          ],
+                        ),
+                      ),
+                      builder: (_, child) {
+                        final v =
+                            Curves.easeOutCubic.transform(_pageAnim.value);
+                        return Opacity(
+                          opacity: 0.72 + 0.28 * v,
+                          child: Transform.translate(
+                            offset: Offset(0, 16 * (1 - v)),
+                            child: Transform.scale(
+                              scale: 0.985 + 0.015 * v,
+                              child: child,
+                            ),
+                          ),
+                        );
+                      },
+                    ),
                   ),
-                ),
                 ),
               ),
             ),
@@ -1151,8 +1167,8 @@ class _ShellState extends State<Shell>
       ],
     );
 
-                // 圆角交给 Windows（DWMWCP_ROUND），这层不再 ClipPath，否则四角会露底色。
-                // 动画结束必须回到原 child，别让 ImageFiltered 常驻整棵树。
+    // 圆角交给 Windows（DWMWCP_ROUND），这层不再 ClipPath，否则四角会露底色。
+    // 动画结束必须回到原 child，别让 ImageFiltered 常驻整棵树。
     final shown = AnimatedBuilder(
       animation: _reveal,
       builder: (_, child) {
@@ -1382,15 +1398,15 @@ class _DockState extends State<_Dock> with SingleTickerProviderStateMixin {
             : (isDark ? const Color(0xFF1B2029) : Colors.white),
         borderRadius: BorderRadius.circular(999),
         border: Border.all(
-          color: Colors.white.withValues(alpha: 
-            glass ? (isDark ? 0.16 : 0.80) * fade : 0.10,
+          color: Colors.white.withValues(
+            alpha: glass ? (isDark ? 0.16 : 0.80) * fade : 0.10,
           ),
           width: 1.1,
         ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 
-              glass ? (isDark ? 0.42 : 0.14) * fade : 0.10,
+            color: Colors.black.withValues(
+              alpha: glass ? (isDark ? 0.42 : 0.14) * fade : 0.10,
             ),
             blurRadius: glass ? 30 : 14,
             offset: const Offset(0, 10),
@@ -1516,7 +1532,8 @@ class _DockItemState extends State<_DockItem> {
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(999),
             color: widget.selected
-                ? const Color(0xFF2F7BFF).withValues(alpha: isDark ? 0.24 : 0.13)
+                ? const Color(0xFF2F7BFF)
+                    .withValues(alpha: isDark ? 0.24 : 0.13)
                 : (_hover
                     ? (isDark
                         ? Colors.white.withValues(alpha: 0.06)

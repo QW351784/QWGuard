@@ -14,6 +14,7 @@ class ScanFxData {
   final double? progress;
   final int hits;
   final int scanned;
+  final int bytes;
 
   const ScanFxData({
     required this.stage,
@@ -22,6 +23,7 @@ class ScanFxData {
     this.progress,
     this.hits = 0,
     this.scanned = 0,
+    this.bytes = 0,
   });
 }
 
@@ -143,9 +145,11 @@ class ScanFx extends StatelessWidget {
               children: [
                 for (var i = 0; i < recent.length; i++)
                   Opacity(
-                    opacity: (0.16 + 0.84 * ((i + 1) / recent.length)).clamp(0.0, 1.0),
+                    opacity: (0.16 + 0.84 * ((i + 1) / recent.length))
+                        .clamp(0.0, 1.0),
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 1.6, horizontal: 22),
+                      padding: const EdgeInsets.symmetric(
+                          vertical: 1.6, horizontal: 22),
                       child: SizedBox(
                         width: double.infinity,
                         child: Text(
@@ -178,6 +182,22 @@ class ScanFx extends StatelessWidget {
             ),
           ),
         ],
+        const SizedBox(height: 10),
+        SizedBox(
+          width: math.min(280.0, size * 1.55),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(99),
+            child: LinearProgressIndicator(
+              // 有总数时走真实百分比；流式扫描没有总数时走不确定进度条，
+              // 至少让用户看到“还在动”，而不是只有一圈转环。
+              value: progress,
+              minHeight: 7,
+              backgroundColor: (isDark ? Colors.white : Colors.black)
+                  .withValues(alpha: 0.08),
+              valueColor: const AlwaysStoppedAnimation<Color>(blue),
+            ),
+          ),
+        ),
         const SizedBox(height: 7),
         Text(
           progress == null
@@ -212,7 +232,8 @@ Path _shieldPath(Offset c, double s) => Path()
   ..lineTo(c.dx + s * 0.86, c.dy - s * 0.62)
   ..lineTo(c.dx + s * 0.86, c.dy + s * 0.22)
   ..quadraticBezierTo(c.dx + s * 0.86, c.dy + s * 0.92, c.dx, c.dy + s * 1.18)
-  ..quadraticBezierTo(c.dx - s * 0.86, c.dy + s * 0.92, c.dx - s * 0.86, c.dy + s * 0.22)
+  ..quadraticBezierTo(
+      c.dx - s * 0.86, c.dy + s * 0.92, c.dx - s * 0.86, c.dy + s * 0.22)
   ..lineTo(c.dx - s * 0.86, c.dy - s * 0.62)
   ..close();
 
@@ -276,7 +297,10 @@ class _FxRes {
       ..shader = LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
-        colors: [Colors.white.withValues(alpha: 0.52), Colors.white.withValues(alpha: 0.0)],
+        colors: [
+          Colors.white.withValues(alpha: 0.52),
+          Colors.white.withValues(alpha: 0.0)
+        ],
       ).createShader(shieldRect);
     check = Paint()
       ..color = Colors.white
@@ -324,7 +348,8 @@ class _FxRes {
       final dir = Offset(d.dx * cosT - d.dy * sinT, d.dx * sinT + d.dy * cosT);
       final p = 0.35 + 0.65 * (0.5 + 0.5 * math.sin(t * 2.4 + i * 0.55));
       tick.color = _fxBlue.withValues(alpha: 0.20 * p);
-      canvas.drawLine(center + dir * (r - 9), center + dir * (r - 4 - 2 * p), tick);
+      canvas.drawLine(
+          center + dir * (r - 9), center + dir * (r - 4 - 2 * p), tick);
     }
 
     arc
@@ -346,7 +371,8 @@ class _FxRes {
 
     final p = progressValue;
     if (p != null) {
-      canvas.drawArc(rectProgress, -math.pi / 2, 2 * math.pi * p.clamp(0.0, 1.0), false, progress);
+      canvas.drawArc(rectProgress, -math.pi / 2,
+          2 * math.pi * p.clamp(0.0, 1.0), false, progress);
     }
 
     canvas.drawPath(shield, shieldFill);

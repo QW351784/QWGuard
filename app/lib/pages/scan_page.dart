@@ -71,7 +71,8 @@ class _ScanPageState extends State<ScanPage> {
     String stage,
   ) async {
     if (_busy) return;
-    if (!await strictAuth(context, '开始查杀')) return;
+    // 查杀是只读操作，不再要求密码；否则开了严格模式点“快速扫描”
+    // 只会弹密码框或没反应。隔离/删除仍然会验密。
     setState(() {
       _busy = true;
       _results.clear();
@@ -127,6 +128,9 @@ class _ScanPageState extends State<ScanPage> {
     Map<String, dynamic> r;
     try {
       r = await future;
+    } catch (e) {
+      // Isolate / FFI 异常时不要让按钮永远卡在“扫描中”。
+      r = {'success': false, 'message': '扫描失败：$e'};
     } finally {
       ticker.cancel();
     }
@@ -523,222 +527,221 @@ class _ScanPageState extends State<ScanPage> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return PageBody(
       children: [
-          PageTitle(
-            title: I18n.t('scan'),
-            subtitle: I18n.lang == 'en'
-                ? 'Built-in engines scan, external tools launch in one click'
-                : '内置引擎扫描，也可调用外部工具',
-          ),
-          const SizedBox(height: 16),
-          LiquidGlass(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'QW 安全电脑管家 · 查杀引擎',
-                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+        PageTitle(
+          title: I18n.t('scan'),
+          subtitle: I18n.lang == 'en'
+              ? 'Built-in engines scan, external tools launch in one click'
+              : '内置引擎扫描，也可调用外部工具',
+        ),
+        const SizedBox(height: 16),
+        LiquidGlass(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'QW 安全电脑管家 · 查杀引擎',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                '四个引擎：特征库、启发式、Defender、YARA。均为内置，不依赖外部安装。',
+                style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+              ),
+              const SizedBox(height: 10),
+              _rulesCard(),
+              const SizedBox(height: 14),
+              Text(
+                I18n.t('path'),
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
                 ),
-                const SizedBox(height: 6),
-                Text(
-                  '四个引擎：特征库、启发式、Defender、YARA。均为内置，不依赖外部安装。',
-                  style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
-                ),
-                const SizedBox(height: 10),
-                _rulesCard(),
-                const SizedBox(height: 14),
-                Text(
-                  I18n.t('path'),
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: _pathCtrl,
+                decoration: InputDecoration(
+                  hintText: I18n.lang == 'en'
+                      ? 'e.g. C:\\Users\\me\\Downloads'
+                      : '例如 C:\\Users\\me\\Downloads',
+                  isDense: true,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
                   ),
                 ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: _pathCtrl,
-                  decoration: InputDecoration(
-                    hintText: I18n.lang == 'en'
-                        ? 'e.g. C:\\Users\\me\\Downloads'
-                        : '例如 C:\\Users\\me\\Downloads',
-                    isDense: true,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Text(
+                    '${I18n.t('whitelist')} ($_wlCount)',
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
-                ),
-                const SizedBox(height: 14),
-                Row(
-                  children: [
-                    Text(
-                      '${I18n.t('whitelist')} ($_wlCount)',
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                      ),
+                  const SizedBox(width: 10),
+                  LiquidButton(
+                    text: I18n.t('add'),
+                    icon: Icons.playlist_add_rounded,
+                    primary: false,
+                    onTap: () {
+                      _wl(true);
+                    },
+                  ),
+                  const SizedBox(width: 8),
+                  LiquidButton(
+                    text: I18n.t('remove'),
+                    icon: Icons.playlist_remove_rounded,
+                    primary: false,
+                    onTap: () {
+                      _wl(false);
+                    },
+                  ),
+                  const Spacer(),
+                  Text(
+                    I18n.t('external'),
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
                     ),
-                    const SizedBox(width: 10),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  LiquidButton(
+                    text: '快速扫描',
+                    icon: Icons.bolt_rounded,
+                    onTap: _busy ? null : _scanQuick,
+                  ),
+                  const SizedBox(width: 8),
+                  LiquidButton(
+                    text: '全盘扫描',
+                    icon: Icons.storage_rounded,
+                    primary: false,
+                    onTap: _busy ? null : _scanFull,
+                  ),
+                  const SizedBox(width: 8),
+                  LiquidButton(
+                    text: 'U 盘扫描',
+                    icon: Icons.usb_rounded,
+                    primary: false,
+                    onTap: _busy ? null : _scanUsb,
+                  ),
+                  const SizedBox(width: 8),
+                  LiquidButton(
+                    text: '指定位置扫描',
+                    icon: Icons.folder_open_rounded,
+                    primary: false,
+                    onTap: _busy ? null : _scanCustom,
+                  ),
+                  const Spacer(),
+                  if (_busy)
                     LiquidButton(
-                      text: I18n.t('add'),
-                      icon: Icons.playlist_add_rounded,
+                      text: '停止',
+                      icon: Icons.stop_circle_rounded,
                       primary: false,
                       onTap: () {
-                        _wl(true);
+                        _cancelScan();
                       },
                     ),
-                    const SizedBox(width: 8),
-                    LiquidButton(
-                      text: I18n.t('remove'),
-                      icon: Icons.playlist_remove_rounded,
-                      primary: false,
-                      onTap: () {
-                        _wl(false);
-                      },
-                    ),
-                    const Spacer(),
-                    Text(
-                      I18n.t('external'),
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    LiquidButton(
-                      text: '快速扫描',
-                      icon: Icons.bolt_rounded,
-                      onTap: _busy ? null : _scanQuick,
-                    ),
-                    const SizedBox(width: 8),
-                    LiquidButton(
-                      text: '全盘扫描',
-                      icon: Icons.storage_rounded,
-                      primary: false,
-                      onTap: _busy ? null : _scanFull,
-                    ),
-                    const SizedBox(width: 8),
-                    LiquidButton(
-                      text: 'U 盘扫描',
-                      icon: Icons.usb_rounded,
-                      primary: false,
-                      onTap: _busy ? null : _scanUsb,
-                    ),
-                    const SizedBox(width: 8),
-                    LiquidButton(
-                      text: '指定位置扫描',
-                      icon: Icons.folder_open_rounded,
-                      primary: false,
-                      onTap: _busy ? null : _scanCustom,
-                    ),
-                    const Spacer(),
-                    if (_busy)
-                      LiquidButton(
-                        text: '停止',
-                        icon: Icons.stop_circle_rounded,
-                        primary: false,
-                        onTap: () {
-                          _cancelScan();
-                        },
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 10),
+                ],
+              ),
+              const SizedBox(height: 10),
 
-                // 只留内置引擎：火绒离不开它的服务和驱动，PYAS 已并进来，外挂按钮只会点出「没检测到」。
-              ],
-            ),
+              // 只留内置引擎：火绒离不开它的服务和驱动，PYAS 已并进来，外挂按钮只会点出「没检测到」。
+            ],
           ),
-          const SizedBox(height: 14),
-          Expanded(
-            child: _busy
-                ? Center(
-                    // 页面上下都排满时给的高度不够，雷达会被直接裁掉一半。
-                    // scaleDown 让它按可用高度等比缩小，永远完整显示。
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: ScanFxLive(data: _fx),
-                    ),
-                  )
-                : _results.isEmpty
-                    ? Center(
-                        child: Text(
-                          I18n.t('empty'),
-                          style: TextStyle(
-                            color: isDark ? Colors.white54 : Colors.black45,
-                          ),
+        ),
+        const SizedBox(height: 14),
+        Expanded(
+          child: _busy
+              ? Center(
+                  // 页面上下都排满时给的高度不够，雷达会被直接裁掉一半。
+                  // scaleDown 让它按可用高度等比缩小，永远完整显示。
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: ScanFxLive(data: _fx),
+                  ),
+                )
+              : _results.isEmpty
+                  ? Center(
+                      child: Text(
+                        I18n.t('empty'),
+                        style: TextStyle(
+                          color: isDark ? Colors.white54 : Colors.black45,
                         ),
-                      )
-                    : ListView.separated(
-                        itemCount: _results.length,
-                        separatorBuilder: (_, __) => const SizedBox(height: 10),
-                        itemBuilder: (context, i) {
-                          final r = _results[i];
-                          final ok = r['ok'] == true;
-                          final infected = r['infected'] == true;
-                          final color = !ok
-                              ? Colors.orange
-                              : (infected
-                                  ? const Color(0xFFFF453A)
-                                  : const Color(0xFF34C759));
-                          return LiquidGlass(
-                            padding: const EdgeInsets.all(14),
-                            radius: 26,
-                            child: Row(
-                              children: [
-                                Icon(
-                                  infected
-                                      ? Icons.warning_rounded
-                                      : (ok
-                                          ? Icons.verified_rounded
-                                          : Icons.info_rounded),
-                                  color: color,
-                                  size: 22,
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        r['engine'].toString(),
-                                        style: const TextStyle(
-                                          fontSize: 14,
-                                          fontWeight: FontWeight.w600,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 3),
-                                      Text(
-                                        ok
-                                            ? (infected
-                                                ? (I18n.lang == 'en'
-                                                    ? 'Threat found'
-                                                    : '发现威胁')
-                                                : (I18n.lang == 'en'
-                                                    ? 'No threat'
-                                                    : '未发现威胁'))
-                                            : r['message'].toString(),
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          color: isDark
-                                              ? Colors.white54
-                                              : Colors.black54,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-                          );
-                        },
                       ),
-          ),
-        ],
+                    )
+                  : ListView.separated(
+                      itemCount: _results.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 10),
+                      itemBuilder: (context, i) {
+                        final r = _results[i];
+                        final ok = r['ok'] == true;
+                        final infected = r['infected'] == true;
+                        final color = !ok
+                            ? Colors.orange
+                            : (infected
+                                ? const Color(0xFFFF453A)
+                                : const Color(0xFF34C759));
+                        return LiquidGlass(
+                          padding: const EdgeInsets.all(14),
+                          radius: 26,
+                          child: Row(
+                            children: [
+                              Icon(
+                                infected
+                                    ? Icons.warning_rounded
+                                    : (ok
+                                        ? Icons.verified_rounded
+                                        : Icons.info_rounded),
+                                color: color,
+                                size: 22,
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      r['engine'].toString(),
+                                      style: const TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 3),
+                                    Text(
+                                      ok
+                                          ? (infected
+                                              ? (I18n.lang == 'en'
+                                                  ? 'Threat found'
+                                                  : '发现威胁')
+                                              : (I18n.lang == 'en'
+                                                  ? 'No threat'
+                                                  : '未发现威胁'))
+                                          : r['message'].toString(),
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: isDark
+                                            ? Colors.white54
+                                            : Colors.black54,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+        ),
+      ],
     );
   }
 }

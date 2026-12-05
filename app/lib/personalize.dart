@@ -81,6 +81,27 @@ if (\$d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
     return null;
   }
 
+  /// 选择要清理的目录。系统清理页长按“指定位置清理”会走这里。
+  static Future<String?> pickFolder({String title = '选择要清理的目录'}) async {
+    if (!Platform.isWindows) return null;
+    final script = '''
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+Add-Type -AssemblyName System.Windows.Forms
+\$d = New-Object System.Windows.Forms.FolderBrowserDialog
+\$d.Description = ${_psQuote(title)}
+\$d.ShowNewFolderButton = \$false
+if (\$d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
+  Write-Output \$d.SelectedPath
+}
+''';
+    final out = await _runPowerShell(script);
+    for (final line in out.split(RegExp(r'\r?\n')).reversed) {
+      final p = line.trim();
+      if (p.isNotEmpty && Directory(p).existsSync()) return p;
+    }
+    return null;
+  }
+
   /// 应用自定义图标：转 ICO、落盘、换窗口/托盘图标、改快捷方式。
   static Future<String> applyIcon(String source) async {
     final raw = await File(source).readAsBytes();

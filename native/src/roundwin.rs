@@ -13,7 +13,7 @@ mod win {
     };
     use windows::Win32::UI::HiDpi::GetDpiForWindow;
     use windows::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible, IsZoomed,
+        EnumWindows, GetWindowRect, GetWindowThreadProcessId, IsZoomed,
     };
 
     struct Ctx {
@@ -27,9 +27,12 @@ mod win {
         unsafe {
             GetWindowThreadProcessId(hwnd, Some(&mut pid));
         }
-        if pid != ctx.pid || !unsafe { IsWindowVisible(hwnd) }.as_bool() {
+        if pid != ctx.pid {
             return BOOL(1);
         }
+        // 启动阶段 show() 返回时 HWND 可能还没被标记为 visible；
+        // 这里不能再按 IsWindowVisible 过滤，否则第一次 round_window 直接找不到窗口，
+        // 而主窗口又不可缩放，之后没有 resize 事件，R 角就永远补不上。
         let mut rc = RECT::default();
         if unsafe { GetWindowRect(hwnd, &mut rc) }.is_err() {
             return BOOL(1);
