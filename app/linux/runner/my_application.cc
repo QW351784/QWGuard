@@ -36,6 +36,8 @@ static void my_application_activate(GApplication* application) {
   gtk_window_set_title(window, "system_toolbox");
 
   g_autoptr(FlDartProject) project = fl_dart_project_new();
+  // QWGuard: Impeller only on Linux; no Skia fallback.
+  fl_dart_project_set_enable_impeller(project, TRUE);
   fl_dart_project_set_dart_entrypoint_arguments(
       project, self->dart_entrypoint_arguments);
 
