@@ -1,0 +1,40 @@
+name: Import QWGuard source baseline
+
+on:
+  push:
+    branches:
+      - feat/source-import
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download and extract baseline
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 --retry-delay 3 -o /tmp/qwguard-source.zip "https://aka.doubaocdn.com/s/FxxvKHBzVF"
+          unzip -q /tmp/qwguard-source.zip -d /tmp/qwguard-src
+          test -d /tmp/qwguard-src/QWGuard-1.2.0
+          rsync -a --exclude '.git' /tmp/qwguard-src/QWGuard-1.2.0/ ./
+
+      - name: Commit and push
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No changes to commit"
+          else
+            git commit -m "chore: import QWGuard 1.2.0 source baseline"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
