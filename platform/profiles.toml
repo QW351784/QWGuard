@@ -1,0 +1,126 @@
+schema = 1
+version = "1.2.0"
+
+[windows_installer]
+default_renderer = "d3d12"
+fallback_renderer = "d3d11"
+
+[[profiles]]
+id = "windows-x64-flutter"
+platform = "windows"
+arch = "x64"
+languages = ["rust", "dart"]
+app_framework = "flutter"
+ui_framework = "flutter"
+render_engine = "impeller-d3d12"
+render_fallback = "none"
+status = "ready"
+default = true
+
+[[profiles]]
+id = "windows-x64-winui3"
+platform = "windows"
+arch = "x64"
+languages = ["rust", "csharp"]
+app_framework = "dotnet-10"
+ui_framework = "winui3"
+render_engine = "d3d12"
+render_fallback = "d3d11"
+status = "planned"
+default = false
+
+[[profiles]]
+id = "windows-arm64-winui3"
+platform = "windows"
+arch = "arm64"
+languages = ["rust", "csharp"]
+app_framework = "dotnet-10"
+ui_framework = "winui3"
+render_engine = "d3d12"
+render_fallback = "d3d11"
+status = "planned"
+default = true
+
+[[profiles]]
+id = "linux-x64-flutter"
+platform = "linux"
+arch = "x64"
+languages = ["rust", "dart"]
+app_framework = "flutter"
+ui_framework = "flutter"
+render_engine = "impeller-vulkan"
+render_fallback = "opengl"
+status = "ready"
+default = true
+
+[[profiles]]
+id = "linux-x64-gtk4"
+platform = "linux"
+arch = "x64"
+languages = ["rust"]
+app_framework = "gtk-rs"
+ui_framework = "gtk4-libadwaita"
+render_engine = "vulkan"
+render_fallback = "opengl"
+status = "planned"
+default = false
+
+[[profiles]]
+id = "linux-arm64-gtk4"
+platform = "linux"
+arch = "arm64"
+languages = ["rust"]
+app_framework = "gtk-rs"
+ui_framework = "gtk4-libadwaita"
+render_engine = "vulkan"
+render_fallback = "opengl"
+status = "planned"
+default = true
+
+[[profiles]]
+id = "macos-x64-flutter"
+platform = "macos"
+arch = "x64"
+languages = ["rust", "dart"]
+app_framework = "flutter"
+ui_framework = "flutter"
+render_engine = "impeller-metal"
+render_fallback = "none"
+status = "ready"
+default = true
+
+[[profiles]]
+id = "macos-x64-swiftui"
+platform = "macos"
+arch = "x64"
+languages = ["rust", "swift"]
+app_framework = "appkit"
+ui_framework = "swiftui"
+render_engine = "metal"
+render_fallback = "none"
+status = "planned"
+default = false
+
+[[profiles]]
+id = "macos-arm64-flutter"
+platform = "macos"
+arch = "arm64"
+languages = ["rust", "dart"]
+app_framework = "flutter"
+ui_framework = "flutter"
+render_engine = "impeller-metal"
+render_fallback = "none"
+status = "ready"
+default = true
+
+[[profiles]]
+id = "macos-arm64-swiftui"
+platform = "macos"
+arch = "arm64"
+languages = ["rust", "swift"]
+app_framework = "appkit"
+ui_framework = "swiftui"
+render_engine = "metal"
+render_fallback = "none"
+status = "planned"
+default = false
