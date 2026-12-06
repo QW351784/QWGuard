@@ -24,28 +24,34 @@ jobs:
             os: windows-latest
             platform: windows
             artifact: windows-x64
+            flutter_arch: x64
           - name: windows-arm64
             os: windows-11-arm
             platform: windows
             artifact: windows-arm64
+            flutter_arch: arm64
             experimental: true
           - name: linux-x64
             os: ubuntu-latest
             platform: linux
             artifact: linux-x64
+            flutter_arch: x64
           - name: linux-arm64
             os: ubuntu-24.04-arm
             platform: linux
             artifact: linux-arm64
+            flutter_arch: arm64
             experimental: true
           - name: macos-x64
-            os: macos-13
+            os: macos-15-intel
             platform: macos
             artifact: macos-x64
+            flutter_arch: x64
           - name: macos-arm64
-            os: macos-14
+            os: macos-15
             platform: macos
             artifact: macos-arm64
+            flutter_arch: arm64
 
     steps:
       - name: Checkout
@@ -55,6 +61,8 @@ jobs:
         uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: "3.50.0"
+          architecture: ${{ matrix.flutter_arch }}
           cache: true
 
       - name: Setup Rust
