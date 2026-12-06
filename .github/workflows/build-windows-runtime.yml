@@ -1,0 +1,61 @@
+name: Build Windows x64 runtime-sync
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, "feat/win-x64-runtime-sync" ]
+    paths:
+      - 'native/patches/windows7-runtime/**'
+      - '.github/workflows/build-windows-runtime.yml'
+
+jobs:
+  runtime-test:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust nightly + rust-src
+        uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: rust-src
+
+      - name: Apply runtime-sync std patch
+        shell: pwsh
+        run: |
+          $src = Join-Path (rustc +nightly --print sysroot) 'lib\rustlib\src\rust\library\std\src\sys\sync'
+          Copy-Item 'native\patches\windows7-runtime\mutex_windows7.rs' (Join-Path $src 'mutex\windows7.rs') -Force
+          Copy-Item 'native\patches\windows7-runtime\condvar_windows7.rs' (Join-Path $src 'condvar\windows7.rs') -Force
+          Write-Host "patched: $src"
+
+      - name: Build runtime test (Win7 x64 MSVC, build-std)
+        working-directory: native/patches/windows7-runtime/test
+        shell: pwsh
+        run: |
+          $env:RUSTFLAGS = '-C link-arg=/SUBSYSTEM:CONSOLE,5.02'
+          cargo +nightly build --release --target x86_64-win7-windows-msvc -Z build-std=std,panic_abort
+          Get-Item 'target\x86_64-win7-windows-msvc\release\win7-runtime-test.exe' | Select-Object Name, Length
+
+      - name: Verify no static SRW/CondVar imports
+        shell: pwsh
+        run: |
+          $exe = 'native\patches\windows7-runtime\test\target\x86_64-win7-windows-msvc\release\win7-runtime-test.exe'
+          $dumpbin = Get-ChildItem "${env:ProgramFiles}\Microsoft Visual Studio" -Recurse -Filter dumpbin.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $dumpbin) { throw 'dumpbin.exe not found' }
+          $imports = & $dumpbin.FullName /imports $exe
+          $bad = $imports | Select-String -Pattern 'AcquireSRWLock|ReleaseSRWLock|TryAcquireSRWLock|SleepConditionVariable|WakeConditionVariable|WakeAllConditionVariable|InitializeConditionVariable'
+          if ($bad) { $bad; throw 'static SRW/CondVar import found' }
+          Write-Host 'import check passed'
+
+      - name: Run runtime test on Windows 11
+        shell: pwsh
+        run: |
+          & 'native\patches\windows7-runtime\test\target\x86_64-win7-windows-msvc\release\win7-runtime-test.exe'
+          if ($LASTEXITCODE -ne 0) { throw 'runtime test failed' }
+
+      - name: Upload runtime test
+        uses: actions/upload-artifact@v4
+        with:
+          name: win7-runtime-test-x64
+          path: native/patches/windows7-runtime/test/target/x86_64-win7-windows-msvc/release/win7-runtime-test.exe
+          if-no-files-found: error
