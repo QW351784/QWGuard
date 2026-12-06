@@ -43,12 +43,12 @@ jobs:
             flutter_arch: arm64
             experimental: true
           - name: macos-x64
-            os: macos-15-intel
+            os: macos-26-intel
             platform: macos
             artifact: macos-x64
             flutter_arch: x64
           - name: macos-arm64
-            os: macos-15
+            os: macos-26
             platform: macos
             artifact: macos-arm64
             flutter_arch: arm64
@@ -61,7 +61,7 @@ jobs:
         uses: subosito/flutter-action@v2
         with:
           channel: stable
-          flutter-version: "3.50.0"
+          flutter-version: "3.50.2"
           architecture: ${{ matrix.flutter_arch }}
           cache: true
 
