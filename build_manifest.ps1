@@ -27,7 +27,7 @@ Get-ChildItem -Path $Dir -Recurse -File -Force | ForEach-Object {
 if ($files.Count -eq 0) { throw "目录里没有可登记的文件：$Dir" }
 
 $json = [pscustomobject]@{
-    version   = '1.1'
+    version   = '1.2.0'
     generated = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
     files     = @($files)
 } | ConvertTo-Json -Depth 5

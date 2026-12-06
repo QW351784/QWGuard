@@ -1,6 +1,6 @@
 [package]
 name = "toolkit_native"
-version = "0.1.0"
+version = "1.2.0"
 edition = "2021"
 
 [lib]
@@ -25,17 +25,23 @@ yara-x = { version = "1", default-features = false, features = [
     "pe-module", "hash-module", "math-module", "string-module", "time-module",
 ] }
 
-zip = { version = "2", default-features = false, features = ["deflate"] }
+# 安装包 payload 用 Zstd 写：同样内容比 PowerShell 的 Deflate 小 30% 左右，
+# 解压又快（比 lzma 快一个量级），装机时不会卡进度。
+# zip 2.6.1 锁的是 zstd 0.13.6，底层 libzstd 1.6.0（已是当前最新）。
+# 换 zip 9 / zstd 0.14 也还是同一份 libzstd：实测同一输入压缩字节完全一致，
+# 升版本号只换来一堆 API 改动，不升。
+zip = { version = "2", default-features = false, features = ["deflate", "zstd"] }
 pbkdf2 = { version = "0.12", default-features = false }
 aes-gcm = "0.10"
 getrandom = "0.2"
 hmac = "0.12"
-
-[target.'cfg(not(windows))'.dependencies]
-ureq = "2.10"
+# qw_mcp 运行时加载 DLL，而不是静态链整个引擎（省 19MB）
+libloading = "0.8"
+# 云查杀：纯 Rust HTTP 客户端，Windows/Linux 共用；不依赖系统 curl。
+ureq = { version = "2.10", default-features = true }
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.58", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading", "Win32_Storage_FileSystem"] }
+windows = { version = "0.58", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_UI_HiDpi", "Win32_Graphics_Gdi", "Win32_System_Threading", "Win32_Storage_FileSystem"] }
 
 # 性能优先：opt-level 3 而不是体积优先的 z
 # fat LTO + codegen-units = 4 让 LLVM 跨模块优化

@@ -51,7 +51,9 @@ fn app_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("."))
 }
 
-/// 工具可能在这几个位置，依次找
+/// 工具可能在这几个位置，依次找。
+/// 最后一个是用户目录：安装包不带离线运行库时，下载的工具落在这里，
+/// 普通权限也能写，不用每次修复都重新拉一遍。
 fn tool_dirs() -> Vec<PathBuf> {
     let base = app_dir();
     vec![
@@ -59,7 +61,13 @@ fn tool_dirs() -> Vec<PathBuf> {
         base.join("tools"),
         base.join("bundle").join("runtime"),
         base.join("data").join("runtime"),
+        dl_dir(),
     ]
+}
+
+/// 下载来的工具目录
+fn dl_dir() -> PathBuf {
+    crate::ext::cfg_dir().join("runtime")
 }
 
 fn find_tool(names: &[&str]) -> Option<PathBuf> {
@@ -72,6 +80,114 @@ fn find_tool(names: &[&str]) -> Option<PathBuf> {
         }
     }
     None
+}
+
+// ============ 工具缺失时的联网补齐 ============
+//
+// 安装包里已经不带 30MB 的 VC++ AIO 和 233MB 的 DirectX 离线包了。
+// 不补这一段的话，新装的机器上「运行库补全」会直接报“没找到工具”，
+// 等于这个功能对全新安装是坏的。
+
+/// 官方下载源：GitHub 的固定 latest 资产 + 微软官方 Web 安装器
+const VCREDIST_URL: &str =
+    "https://github.com/abbodi1406/vcredist/releases/latest/download/VisualCppRedist_AIO_x86_x64.exe";
+const DXWEB_URL: &str =
+    "https://download.microsoft.com/download/1/7/1/1718CCC4-6315-4D8D-9543-8E28A4E18C4C/dxwebsetup.exe";
+
+fn log_line(msg: &str) {
+    use std::io::Write as _;
+    crate::bg_log(msg);
+    let lp = log_path();
+    trim_log(&lp);
+    if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(&lp) {
+        let _ = writeln!(f, "{msg}");
+    }
+}
+
+/// 用 PowerShell 下载：跟着系统代理走，企业网里比 Rust 直连稳。
+/// 只收 https，落盘后大小不够就当失败，避免把半截文件当工具去执行。
+#[cfg(windows)]
+fn http_download(url: &str, dst: &Path, min_bytes: u64) -> Result<u64, String> {
+    if !url.starts_with("https://") {
+        return Err("下载地址必须是 https".into());
+    }
+    if let Some(dir) = dst.parent() {
+        fs::create_dir_all(dir).map_err(|e| format!("创建目录失败：{e}"))?;
+    }
+    let script = "$ProgressPreference='SilentlyContinue';\
+[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12;\
+try { Invoke-WebRequest -Uri $env:QW_URL -OutFile $env:QW_DST -UseBasicParsing -TimeoutSec 600; Write-Output 'OK' }\
+catch { Write-Output \"__ERR__ $($_.Exception.Message)\" }";
+    let out = crate::proc::ps(script)
+        .env("QW_URL", url)
+        .env("QW_DST", dst)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .output()
+        .map_err(|e| format!("调用 PowerShell 失败：{e}"))?;
+    let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if text.starts_with("__ERR__") {
+        return Err(text.trim_start_matches("__ERR__ ").trim().to_string());
+    }
+    let size = fs::metadata(dst).map(|m| m.len()).unwrap_or(0);
+    if size < min_bytes {
+        let _ = fs::remove_file(dst);
+        return Err(format!("下载的文件不完整（{size} 字节），已删除"));
+    }
+    Ok(size)
+}
+
+#[cfg(not(windows))]
+fn http_download(_url: &str, _dst: &Path, _min_bytes: u64) -> Result<u64, String> {
+    Err("运行库补全仅在 Windows 上可用".into())
+}
+
+/// 把下载来的工具登记进同目录的 tools.json。
+/// 这里记的是本机下载后算出的哈希，防的是“装完之后被替换”，
+/// 不是防下载源；下载源是 GitHub / 微软，传输走 HTTPS。
+fn register_tool(path: &Path) -> Result<(), String> {
+    let dir = path.parent().ok_or("路径异常")?;
+    let name = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .ok_or("文件名异常")?;
+    let hash = crate::engines::sha256_file(path).map_err(|e| format!("计算哈希失败：{e}"))?;
+    let mf = dir.join("tools.json");
+    let mut map = fs::read_to_string(&mf)
+        .ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        .and_then(|v| v.as_object().cloned())
+        .unwrap_or_default();
+    map.insert(name.to_string(), serde_json::Value::String(hash));
+    let text = serde_json::to_string_pretty(&serde_json::Value::Object(map))
+        .map_err(|e| format!("生成清单失败：{e}"))?;
+    crate::write_atomic(&mf, &text).map_err(|e| format!("写清单失败：{e}"))?;
+    Ok(())
+}
+
+/// 本地找不到就联网补一个，返回可直接执行的路径
+fn ensure_tool(names: &[&str], url: &str, min_bytes: u64, label: &str) -> Result<PathBuf, String> {
+    if let Some(p) = find_tool(names) {
+        return Ok(p);
+    }
+    log_line(&format!("{label} 不在本地，开始下载：{url}"));
+    let dst = dl_dir().join(names[0]);
+    let size = http_download(url, &dst, min_bytes)?;
+    register_tool(&dst)?;
+    log_line(&format!(
+        "{label} 下载完成，{:.1} MB",
+        size as f64 / 1048576.0
+    ));
+    Ok(dst)
+}
+
+/// DirectX：优先离线 DirectX Repair，其次本地 dxwebsetup，最后联网补
+fn ensure_dx() -> Result<(PathBuf, bool), String> {
+    if let Some(v) = find_dx() {
+        return Ok(v);
+    }
+    let p = ensure_tool(&[DXWEB], DXWEB_URL, 100 * 1024, "DirectX 官方安装器")?;
+    Ok((p, true))
 }
 
 /// DirectX 工具：只有在离线数据包 Data/A、Data/B 都在时，才用 DirectX Repair；
@@ -385,6 +501,66 @@ fn trim_log(path: &Path) {
 
 /// 跑一个子进程并等它结束，输出写日志。返回 exit code
 /// 带超时：安装器卡住就 kill 掉，别把后台线程永久挂死
+/// PowerShell 单引号转义。运行库工具路径里可能有 `'`，不能直接拼。
+#[cfg(windows)]
+fn ps_quote(s: &str) -> String {
+    s.replace('\'', "''")
+}
+
+/// 非管理员时用 UAC 拉起安装器，等它结束并返回真实退出码。
+/// 之前直接 Command::spawn 继承的是当前普通权限，VC++/DirectX 安装器
+/// 会以 5 / 740 这类退出码结束；用户看到“跑完了但退出码不是 0”，
+/// 实际是根本没有管理员令牌。
+#[cfg(windows)]
+fn run_elevated_tool(
+    exe: &Path,
+    args: &[&str],
+    label: &str,
+    timeout: Duration,
+) -> Result<i32, String> {
+    let arg_list = args
+        .iter()
+        .map(|a| format!("'{}'", ps_quote(a)))
+        .collect::<Vec<_>>()
+        .join(",");
+    let script = format!(
+        "$ErrorActionPreference='Stop'; \
+         try {{ \
+           $p = Start-Process -FilePath '{}' -ArgumentList @({}) \
+                 -Verb RunAs -Wait -PassThru -WindowStyle Hidden; \
+           exit $p.ExitCode \
+         }} catch {{ \
+           Write-Output $_.Exception.Message; exit 1223 \
+         }}",
+        ps_quote(&exe.to_string_lossy()),
+        arg_list
+    );
+
+    let mut cmd = crate::proc::cmd("powershell");
+    cmd.args(["-NoProfile", "-NonInteractive", "-Command", &script])
+        .creation_flags(CREATE_NO_WINDOW);
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("UAC 启动失败（{label}）: {e}"))?;
+    let t0 = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(st)) => {
+                return Ok(st.code().unwrap_or(-1));
+            }
+            Ok(None) => {
+                if t0.elapsed() > timeout {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Ok(-1);
+                }
+                std::thread::sleep(Duration::from_millis(500));
+            }
+            Err(e) => return Err(format!("等待 UAC 子进程失败（{label}）: {e}")),
+        }
+    }
+}
+
 fn run_tool(exe: &Path, args: &[&str], log_name: &str, timeout: Duration) -> Result<i32, String> {
     use std::io::{Read as _, Write as _};
     let lp = log_path();
@@ -400,6 +576,16 @@ fn run_tool(exe: &Path, args: &[&str], log_name: &str, timeout: Duration) -> Res
         exe.display(),
         args
     );
+
+    // 没管理员令牌就直接起安装器，VC++/DirectX 会以权限错误退出。
+    // 这里先检查，必要时走 UAC 重新拉起，日志和退出码仍然回给界面。
+    #[cfg(windows)]
+    if !crate::installer::is_elevated() {
+        let _ = writeln!(log, "当前不是管理员，正在请求 UAC 提权...");
+        let code = run_elevated_tool(exe, args, log_name, timeout).unwrap_or(-1);
+        let _ = writeln!(log, "exit = {code}");
+        return Ok(code);
+    }
 
     let mut cmd = crate::proc::cmd(exe);
     cmd.args(args)
@@ -474,38 +660,41 @@ fn run_all(mode: String) {
     };
 
     for step in steps {
-        let (exe, args, label) = if *step == "vc" {
-            let Some(p) = find_tool(&[VCREDIST]) else {
-                continue;
-            };
-            if !verify_tool(&p).0 {
-                *EXIT_CODE.lock().unwrap_or_else(|e| e.into_inner()) = Some(-2);
-                continue;
-            }
-            // /ai = 静默装全部；AIO 自己会先清掉不合规的旧版
-            (p, vec!["/ai"], "VisualCppRedist AIO")
+        // 工具不在本地就现下：安装包已经不带离线运行库了。
+        // 下载放在后台线程里做，界面点完「开始修复」不会卡住。
+        let resolved: Result<(PathBuf, Vec<&str>, &str), String> = if *step == "vc" {
+            ensure_tool(
+                &[VCREDIST],
+                VCREDIST_URL,
+                5 * 1024 * 1024,
+                "VisualCppRedist AIO",
+            )
+            .map(|p| (p, vec!["/ai"], "VisualCppRedist AIO"))
         } else {
-            let Some((p, is_web)) = find_dx() else {
-                continue;
-            };
-            if !verify_tool(&p).0 {
-                *EXIT_CODE.lock().unwrap_or_else(|e| e.into_inner()) = Some(-2);
+            ensure_dx().map(|(p, is_web)| {
+                // DirectX Repair 走 /silent /nosound：不弹它自己的窗口、不响提示音
+                // 微软官方 dxwebsetup 走 /q
+                if is_web {
+                    (p, vec!["/q"], "DirectX 官方安装器")
+                } else {
+                    (p, vec!["/silent", "/nosound"], "DirectX Repair")
+                }
+            })
+        };
+        let (exe, args, label) = match resolved {
+            Ok(v) => v,
+            Err(e) => {
+                log_line(&format!("{step} 准备失败：{e}"));
+                *EXIT_CODE.lock().unwrap_or_else(|x| x.into_inner()) = Some(-2);
                 continue;
             }
-            // DirectX Repair 走 /silent /nosound：不弹它自己的窗口、不响提示音
-            // 微软官方 dxwebsetup 走 /q
-            let label = if is_web {
-                "DirectX 官方安装器"
-            } else {
-                "DirectX Repair"
-            };
-            let args = if is_web {
-                vec!["/q"]
-            } else {
-                vec!["/silent", "/nosound"]
-            };
-            (p, args, label)
         };
+        let (tool_ok, why) = verify_tool(&exe);
+        if !tool_ok {
+            log_line(&format!("{label} 校验不通过：{why}"));
+            *EXIT_CODE.lock().unwrap_or_else(|e| e.into_inner()) = Some(-2);
+            continue;
+        }
 
         *LAST_TOOL.lock().unwrap_or_else(|e| e.into_inner()) = Some(label.to_string());
         // VC++ 全量装慢，给 20 分钟；DirectX 15 分钟，超时就当失败
@@ -525,6 +714,8 @@ fn run_all(mode: String) {
 #[no_mangle]
 pub extern "C" fn runtime_fix(mode: *const c_char, buf: *mut u8, len: usize) -> i32 {
     crate::ffi_guard!(buf, len, {
+        // 严格模式下，运行库补全也会提权执行外部安装器，属于高危动作，
+        // 必须先在上一个动作里验过密码（一次性授权，用掉即失效）。
         if let Err(e) = crate::security::require_admin("运行库补全") {
             return fail(buf, len, -5, &e);
         }
@@ -539,18 +730,8 @@ pub extern "C" fn runtime_fix(mode: *const c_char, buf: *mut u8, len: usize) -> 
             return fail(buf, len, -3, "已经在修了，等这一轮跑完");
         }
 
-        // 开工前先把工具检查一遍，缺了直接报，不要装作能修
-        if m == "vc" || m == "all" {
-            if find_tool(&[VCREDIST]).is_none() {
-                return fail(buf, len, -3, "没找到 VisualCppRedist AIO，请确认安装完整");
-            }
-        }
-        if m == "dx" || m == "all" {
-            if find_dx().is_none() {
-                return fail(buf, len, -3, "没找到 DirectX 修复工具，请确认安装完整");
-            }
-        }
-
+        // 工具缺失不再当场报错：安装包已经不携带离线包，缺了会在后台
+        // 下载（GitHub / 微软官方源），进度和失败原因都写进 runtime.log。
         let mode2 = m.clone();
         std::thread::spawn(move || run_all(mode2));
 

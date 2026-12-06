@@ -3,7 +3,7 @@ name: Build Windows
 on:
   workflow_dispatch:
   push:
-    branches: [ main ]
+    branches: [ main, "build/1.1.0", "release/1.2.0" ]
     paths-ignore:
       - '**.md'
 
@@ -66,7 +66,11 @@ jobs:
           if (Test-Path "$rel\system_toolbox.exe") {
             Rename-Item "$rel\system_toolbox.exe" 'QWGuard.exe' -Force
           }
-          if (Test-Path 'app\assets') { Copy-Item app\assets -Recurse (Join-Path $rel 'assets') -Force }
+          # Flutter 资产已随 app 构建进入 data/flutter_assets，根目录 assets 不再复制，
+          # 避免字体/二维码在安装包里重复一份。
+          if (Test-Path "$rel\assets") { Remove-Item "$rel\assets" -Recurse -Force }
+          New-Item -ItemType Directory -Path "$rel\assets" -Force | Out-Null
+          Copy-Item 'app\assets\tray.ico' "$rel\assets\tray.ico" -Force
           # 运行库补全的两个工具必须跟着 exe 走，否则工具页点开找不到文件
           if (Test-Path 'vendor\runtime') {
             Copy-Item 'vendor\runtime' -Destination (Join-Path $rel 'runtime') -Recurse -Force
@@ -100,7 +104,7 @@ jobs:
                 size   = $_.Length
               }
             }
-          @{ version = '1.1'; files = $items } |
+          @{ version = '1.2.0'; files = $items } |
             ConvertTo-Json -Depth 4 |
             Set-Content (Join-Path $rel 'manifest.json') -Encoding utf8
           Write-Host "清单条目数：$($items.Count)"
@@ -113,8 +117,11 @@ jobs:
         run: |
           $rel = 'app\build\windows\x64\runner\Release'
           if (Test-Path 'payload.zip') { Remove-Item 'payload.zip' -Force }
-          Compress-Archive -Path "$rel\*" -DestinationPath 'payload.zip' -CompressionLevel Optimal
-          $out = 'QWGuard-Setup-1.1.exe'
+          # Deflate（Compress-Archive）压 DLL 只有 2.5 倍；Zstd 19 能到 3.5 倍，
+          # 同样的安装包能小三分之一左右，解压还比 lzma 快。
+          & 'native\target\release\qw_pack.exe' $rel 'payload.zip'
+          if ($LASTEXITCODE -ne 0) { throw 'payload 打包失败' }
+          $out = 'QWGuard-Setup-1.2.0.exe'
           Copy-Item 'native\target\release\qw_setup.exe' $out -Force
           $payload = [IO.File]::ReadAllBytes('payload.zip')
           $fs = [IO.File]::Open($out, 'Append', 'Write')
@@ -136,5 +143,6 @@ jobs:
         with:
           name: QWGuard-windows-x64
           path: |
-            QWGuard-Setup-1.1.exe
+            QWGuard-Setup-1.2.0.exe
           if-no-files-found: warn
+

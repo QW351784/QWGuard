@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:ui' show PlatformDispatcher;
+
 import 'package:flutter/material.dart';
 
 import 'bridge.dart';
@@ -11,6 +14,71 @@ class AnimDef {
   const AnimDef(this.key, this.zh, this.en, {this.defaultOn = true});
 }
 
+/// 带淡出包络的动画开关。
+///
+/// 用户把某一项关掉时，效果不是立刻消失，而是在 700ms 内把 level 从 1 走到 0；
+/// 渲染层读 level 做透明度，等走完 0 才真正卸载。重新打开则反向淡入。
+class AnimToggle extends ValueNotifier<bool> {
+  AnimToggle(bool value) : super(value) {
+    level.value = value ? 1 : 0;
+  }
+
+  final ValueNotifier<double> level = ValueNotifier<double>(1);
+  static const _fadeMs = 700;
+  Timer? _timer;
+
+  /// 启动时恢复配置用：不播淡入，直接到位。
+  void setNow(bool v) {
+    _timer?.cancel();
+    _timer = null;
+    super.value = v;
+    level.value = v ? 1 : 0;
+  }
+
+  @override
+  set value(bool v) {
+    if (v == super.value) return;
+    super.value = v;
+    _run(v ? 1.0 : 0.0);
+  }
+
+  void _run(double target) {
+    final from = level.value;
+    if ((from - target).abs() < 0.01) {
+      level.value = target;
+      return;
+    }
+    final sw = Stopwatch()..start();
+    _timer?.cancel();
+    _timer = Timer.periodic(const Duration(milliseconds: 16), (t) {
+      final e = (sw.elapsedMilliseconds / _fadeMs).clamp(0.0, 1.0);
+      final k = Curves.easeInOutCubic.transform(e);
+      level.value = from + (target - from) * k;
+      if (e >= 1) {
+        t.cancel();
+        _timer = null;
+        level.value = target;
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    level.dispose();
+    super.dispose();
+  }
+}
+
+/// 帧时钟：ValueNotifier 的 hasListeners 是 protected，外部拿不到。
+/// 这里显式暴露一个只读的 anyListener，让 30fps 全局定时器在没有动画
+/// 订阅者时直接跳过赋值，省掉每秒 30 次无意义的 notify 广播。
+class FrameTick extends ValueNotifier<double> {
+  FrameTick(super.value);
+
+  bool get anyListener => hasListeners;
+}
+
 /// 全局 UI 状态
 /// 动画默认全部开启，只有用户明确要求默认关闭的（悬浮窗）才关
 class Ui {
@@ -18,42 +86,44 @@ class Ui {
   /// 智能档会在 06:00 / 18:00 由 ToolboxApp 的定时器重算。
   static final theme = ValueNotifier<ThemeOption>(ThemeOption.system);
 
-  // 默认开的这些是「不烧 GPU 的」：材质、模糊、折射、Dock、页面切换、按钮回弹。
-  // blur（BackdropFilter）是单帧最贵的一项：每个 LiquidGlass 都要把背景
-  // 重采样一遍，一屏十几块玻璃就是十几次全屏采样，双显卡机器上系统还默认
-  // 把它丢给核显 —— 这是「动画全关了 GPU 还 70%」的主要来源。
-  // 默认关掉后玻璃仍是半透明渐变 + 边缘高光，只是不再糊背景。
-  //
-  // 另外五个都是每帧重绘整屏的：粒子（34 个粒子 × 6 层拖尾 = 200+ 次
-  // drawCircle）、水纹（每次移动都新建波纹）、背景光斑（每帧 Transform）、
-  // 扫光带、光追 —— 它们叠在一起就是 4060 上 90% 占用率的来源。
-  // 用户想要可以在设置里逐个打开，但默认不替他把显卡烧了。
+// 默认只开不烧 GPU 的项（材质、Dock、页面切换、按钮回弹）。
+// blur、粒子、水纹、光斑、扫光、光追都按帧重绘整屏，默认关闭，用户可逐项开。
   static const List<AnimDef> anims = [
     AnimDef('glass', '液态玻璃材质', 'Liquid glass'),
-    AnimDef('blur', '实时模糊', 'Live blur'),
-    AnimDef('refraction', '光影折射', 'Refraction'),
-    AnimDef('raytrace', '光追反射', 'Ray tracing'),
-    AnimDef('water', '水纹动画', 'Water ripple'),
-    AnimDef('sweep', '折射扫光带', 'Light sweep'),
-    AnimDef('particles', '粒子特效', 'Particles'),
-    AnimDef('blobs', '背景光斑漂浮', 'Floating blobs'),
+    AnimDef('blur', '实时模糊', 'Live blur', defaultOn: false),
+    AnimDef('refraction', '光影折射', 'Refraction', defaultOn: true),
+    AnimDef('raytrace', '光追反射', 'Ray tracing', defaultOn: false),
+    AnimDef('water', '水纹动画', 'Water ripple', defaultOn: false),
+    AnimDef('sweep', '折射扫光带', 'Light sweep', defaultOn: false),
+    AnimDef('particles', '粒子特效', 'Particles', defaultOn: false),
+    AnimDef('blobs', '背景光斑漂浮', 'Floating blobs', defaultOn: false),
     AnimDef('dockSpring', 'Dock 弹簧动画', 'Dock spring'),
     AnimDef('dockGlass', 'Dock 玻璃效果', 'Dock glass'),
     AnimDef('pageTransition', '页面切换动画', 'Page transition'),
     AnimDef('buttonPress', '按钮按压回弹', 'Button press'),
     AnimDef('cardEntrance', '卡片入场动画', 'Card entrance'),
     // 呼吸型动态光效：软件内默认开启、可以手动关闭；安装/卸载过程中强制开启（那边没有开关）
-    AnimDef('breathing', '呼吸型动态光效', 'Breathing glow'),
-    AnimDef('glow', '辉光动画', 'Glow'),
-    AnimDef('aurora', '背景动态流光', 'Aurora flow'),
+    AnimDef('breathing', '呼吸型动态光效', 'Breathing glow', defaultOn: false),
+    AnimDef('glow', '辉光动画', 'Glow', defaultOn: false),
+    AnimDef('aurora', '背景动态流光', 'Aurora flow', defaultOn: false),
   ];
 
-  static final Map<String, ValueNotifier<bool>> _map = {
-    for (final a in anims) a.key: ValueNotifier<bool>(a.defaultOn),
+  static final Map<String, AnimToggle> _map = {
+    for (final a in anims) a.key: AnimToggle(a.defaultOn),
   };
+  static final AnimToggle _fallback = AnimToggle(true);
+  static final ValueNotifier<double> _fallbackLevel = ValueNotifier<double>(1);
 
-  static ValueNotifier<bool> on(String key) => _map[key] ?? ValueNotifier<bool>(true);
+  static ValueNotifier<bool> on(String key) => _map[key] ?? _fallback;
   static bool isOn(String key) => _map[key]?.value ?? true;
+
+  /// 淡出进度：1 = 全量，0 = 完全关闭。
+  static ValueNotifier<double> level(String key) =>
+      _map[key]?.level ?? _fallbackLevel;
+  static double alpha(String key) => level(key).value;
+
+  /// 正在淡出时仍要保留这层，直到 alpha 归零。
+  static bool visible(String key) => isOn(key) || alpha(key) > 0;
 
   /// 兼容旧调用
   static ValueNotifier<bool> get glass => on('glass');
@@ -76,7 +146,7 @@ class Ui {
   /// 全局动画时钟：单调递增的秒数（不回绕）。
   /// 全窗口只留这一个 Ticker，画笔用 `super(repaint: Ui.tick)` 订阅它——
   /// 只走重绘、不走 widget 重建；几十个玻璃控件叠加时也不会各开一个 vsync。
-  static final ValueNotifier<double> tick = ValueNotifier<double>(0);
+  static final FrameTick tick = FrameTick(0);
 
   /// 上一帧总耗时（毫秒）：Shell 的帧回调写入，设置页显示实时流畅度
   static final ValueNotifier<double> frameMs = ValueNotifier<double>(0);
@@ -84,28 +154,35 @@ class Ui {
   /// 鸿蒙式光感粒子：不是常驻轨道，而是操作触发一次爆发。
   /// burstSeq 每加一就喷一簇，burstAt 是指针位置（窗口坐标）。
   static final ValueNotifier<int> burstSeq = ValueNotifier<int>(0);
-  static final ValueNotifier<Offset> burstAt = ValueNotifier<Offset>(Offset.zero);
-  static void burst(Offset p) { burstAt.value = p; burstSeq.value++; }
+  static final ValueNotifier<Offset> burstAt =
+      ValueNotifier<Offset>(Offset.zero);
+  static void burst(Offset p) {
+    burstAt.value = p;
+    burstSeq.value++;
+  }
 
   /// 澎湃 OS 4 回弹曲线
   /// 澎湃 OS 4 的 Q 弹曲线：带明显过冲再回落，按下去像果冻
   static const spring = Cubic(0.34, 1.56, 0.64, 1.0);
   static const soft = Cubic(0.22, 1.0, 0.36, 1.0);
 
+  /// 系统级“减少动态效果”（Windows 设置 → 辅助功能 → 视觉效果 → 动画效果）。
+  /// 这不是本软件的开关，是用户的系统偏好：开了以后所有动画都该直接到位，
+  /// 既尊重晕动症用户，也顺手省掉一份无意义的逐帧重绘。
+  static bool get reduceMotion =>
+      PlatformDispatcher.instance.accessibilityFeatures.disableAnimations;
+
   /// 按开关返回时长：关掉即 0，等于瞬间完成
   static Duration dur(String key, int ms) =>
-      isOn(key) ? Duration(milliseconds: ms) : Duration.zero;
+      (isOn(key) && !reduceMotion) ? Duration(milliseconds: ms) : Duration.zero;
 
-  static Curve curve(String key) => isOn(key) ? spring : Curves.linear;
+  static Curve curve(String key) =>
+      (isOn(key) && !reduceMotion) ? spring : Curves.linear;
 
-  /// 是否有「需要按帧驱动」的动画还开着。
-  /// 这些关掉之后，没有任何 painter 需要 60fps 刷新，全局时钟就该停下来：
-  /// 否则 repaint: Ui.tick 仍然每 16ms 触发一次整窗重绘，动画关了也照样烧 GPU。
-  /// 注意这里不含 glass / dockGlass / pageTransition 等一次性或静态项，
-  /// 它们不需要持续出帧。
+  /// 有按帧动画才启动全局时钟；都关掉时一帧都不出。
   static const List<String> _perFrameKeys = [
     'blur',
-    'refraction',
+    // refraction 是静态镜面边 + 鼠标跟随，不订阅 Ui.tick，不算逐帧动画。
     'raytrace',
     'water',
     'sweep',
@@ -117,6 +194,8 @@ class Ui {
   ];
 
   static bool get perFrameActive {
+    // 系统要求减少动态效果时，一个逐帧动画都不该跑
+    if (reduceMotion) return false;
     for (final k in _perFrameKeys) {
       if (_map[k]?.value ?? false) return true;
     }

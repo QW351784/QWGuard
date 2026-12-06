@@ -64,7 +64,7 @@ execute_cleanup   -> 0             dry-run 模式正常，只统计不删除
 ## 二、在 Windows 上跑起来
 
 ### 1. 环境
-- Flutter SDK（3.19+，开启 Windows 桌面支持）
+- Flutter SDK（3.27+，开启 Windows 桌面支持）
 - Visual Studio 2022 + C++ 桌面开发组件
 - Rust（stable，`x86_64-pc-windows-msvc`）
 
@@ -93,6 +93,24 @@ flutter build windows --enable-impeller
 ```
 
 或直接跑根目录的 `build_windows.ps1`。
+
+### 5. 静态检查与单测
+
+```powershell
+cd app
+flutter pub get
+flutter analyze
+flutter test
+```
+
+`test/` 下有 47 个用例，覆盖：版本号比较与“同版本重发”判断、安装目录推导
+（盘符根 / 已带 QWGuard / 卸载）、字节与间隔格式化、命令行参数解析、三语言包、
+动画开关与 `FrameTick`、pubspec / Cargo.toml / 界面文案的版本号一致性，
+以及界面文案风格约束（禁用“一键”“极致”“不设防”“敬请期待”等营销腔与情绪化表达）。
+
+当前基线：Flutter 3.50.1 / Dart 3.14.0 上 **0 error、0 warning**，只剩 22 条 info
+（`package:flutter/material.dart` 预告废弃、`tray_manager` 旧版 API 提示），
+均为框架侧预告，不影响编译与运行。
 
 ---
 
@@ -138,12 +156,11 @@ Unable to determine Flutter version for channel: stable version: any architectur
 
 ## 三之三、安装包
 
-两种交付形态，内容一样：
+只发安装版，不产 portable 包：
 
 | 文件 | 说明 |
 |---|---|
-| `QWGuard-Setup-1.0.0.exe` | 单文件安装器（Inno Setup），装到 `Program Files\QW 安全电脑管家`，建开始菜单/桌面快捷方式/卸载项 |
-| `QW安全电脑管家-1.0.1-portable.zip` | 免安装，解压后双击 `QWGuard.exe` 或 `安装 QW 安全电脑管家.bat` |
+| `QWGuard-Setup-1.2.0.exe` | 单文件安装器（Rust SFX + Flutter 安装向导），装到 `Program Files\QW 安全电脑管家`，建开始菜单/桌面快捷方式/卸载项 |
 
 > 注意：Flutter 的 Windows runner 是按 `pubspec.yaml` 的 `name` 出 exe 的，原来叫 `system_toolbox.exe`，所以 CI 里构建后会 `Move-Item` 成 `QWGuard.exe`。（依据：https://docs.flutter.dev/reference/supported-platforms）
 
@@ -157,9 +174,11 @@ Unable to determine Flutter version for channel: stable version: any architectur
 4. 加扫描进度回传（Rust 侧回调 → Dart）
 5. Inno Setup 打 `setup.exe`
 
-## AI 代理（MCP，只读）
+## AI 代理（MCP）
 
-安装目录内附带 `qw_mcp.exe`，可通过 stdio 被 Claude Desktop / Cursor 等支持 MCP 的 AI 客户端拉起：
+安装目录内附带 `qw_mcp.exe`，两种接入方式。
+
+**① stdio（默认，推荐）** —— 客户端自己拉起进程，不开端口：
 
 ```json
 {
@@ -171,9 +190,53 @@ Unable to determine Flutter version for channel: stable version: any architectur
 }
 ```
 
-只开放六个只读工具：安全状态、硬件指标、清理预览、隔离库列表、白名单、单文件扫描。不开放删除、隔离、改设置，AI 无法直接动用户文件；严格模式不会被 MCP 绕过。
+**② HTTP** —— `qw_mcp.exe --http`（默认端口 39301），只监听 `127.0.0.1`：
+
+```
+POST http://127.0.0.1:39301/mcp      JSON-RPC
+GET  http://127.0.0.1:39301/health   健康检查
+Authorization: Bearer <令牌>
+```
+
+令牌在 `%APPDATA%\QWGuard\mcp_token.txt`，首次启动自动生成，Unix 下自动设 600、
+Windows 下用 icacls 去掉继承权限，只留给当前用户。要局域网/公网访问必须加
+`--allow-remote`（`--bind=0.0.0.0`），没有令牌一律 401。
+
+几条边界：
+
+- **令牌只认请求头** `Authorization: Bearer <令牌>`，不接受 `?token=`（URL 会进代理日志和浏览器历史）
+- `/health` 不带令牌只返回 `{"ok":true}`；带令牌才给版本号和工具数，避免被当成指纹
+- 并发连接上限 16，超了回 503；单行请求头上限 8KB、最多 64 个头，超了回 431
+- 令牌比较是定长比较，不按字节短路；`--token` 只建议临时调试用，会出现在进程列表里
+- `POST /mcp` 之外的方法回 405；每条连接 15 秒读写超时
+
+**只读 11 个**：安全状态、硬件指标、清理预览、隔离库列表、白名单列表、单文件扫描、
+扫描进度、规则库状态、环境自检、系统版本、联网检查更新（会访问 GitHub，只查不下载）。
+
+**写操作 8 个**：清理、隔离区恢复、隔离区删除、白名单增删、改设置、运行库补全、下载更新包。
+全部两段式确认：
+
+1. 第一次调用不带 `confirm_token` —— 只返回 `pending: true`、令牌和动作摘要，**什么都不执行**
+2. 第二次带同一个 `confirm_token` 且业务参数一致才执行；令牌单次有效、120 秒过期、与工具名+参数绑定
+3. 密码保护开启时，第二次还必须带 `password`：先验密（写入 5 秒一次性授权），再走原生 `require_admin` 闸门
+
+也就是说 AI 不能一次调用就把文件删掉；它必须先把要做什么汇报出来，人再确认第二遍。
+严格模式不会被 MCP 绕过。
 
 ---
+
+
+## 体积与性能取舍
+
+- `qw_mcp.exe` 改为**运行时加载** `toolkit_native.dll`（`libloading`），不再静态链整个引擎：
+  release 产物从 **19 MB 降到 610 KB**，安装包里少塞一份 YARA-X / zip / AES / sysinfo。
+  代价是它必须和 DLL 同目录（安装目录本来就在一起）；DLL 缺失时工具调用返回错误而不是崩溃。
+- 安装包 payload 从 PowerShell 的 Deflate 换成 **Zstd 19**（`qw_pack.exe`）：
+  同样的 DLL/资源大约 2.5 倍 → 3.5 倍压缩，解压比 lzma 快一个量级，装机不会卡进度条。
+- Rust release：`lto = "fat"`、`codegen-units = 1`、`strip = "symbols"`；保留 `panic = "unwind"`，
+  因为 FFI 边界靠 `catch_unwind` 兜 panic，换 abort 省的那点体积不值得让一次越界带走整个管家。
+- 单文件安装器仍只带一份 Flutter 运行时（主程序和安装向导是同一个 exe，靠 `--setup` 切界面），
+  不存在「安装器里再塞一套 Flutter」的重复。
 
 ## 运行库补全（工具箱第十个工具）
 
@@ -222,3 +285,8 @@ Unable to determine Flutter version for channel: stable version: any architectur
 作者制作维护不容易，爱心捐款，一杯奶茶价钱，就是作者继续维护更新的动力。
 
 <img src="app/assets/donate_qr.png" alt="微信赞赏码" width="240">
+
+
+## 许可证
+
+本项目以 **GNU General Public License v3.0（GPL-3.0）** 发布，完整文本见 [LICENSE](LICENSE)。

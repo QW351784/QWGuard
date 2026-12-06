@@ -1,10 +1,13 @@
 name: system_toolbox
 description: Windows 系统工具箱 —— Flutter + Impeller + Rust FFI
 publish_to: 'none'
-version: 1.1.0+1
+version: 1.2.0+12
 
 environment:
   sdk: '>=3.3.0 <4.0.0'
+  # Color.withValues 是 3.27 才有的 API（全项目已从 withOpacity 迁过来），
+  # 低于这个版本的 Flutter 会直接给出清晰报错，而不是“找不到方法”。
+  flutter: '>=3.27.0'
 
 dependencies:
   flutter:

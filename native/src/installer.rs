@@ -41,7 +41,7 @@ fn collect_copy_files(
         let Ok(meta) = fs::symlink_metadata(&p) else {
             continue;
         };
-        if meta.file_type().is_symlink() {
+        if crate::util::is_link(&meta) {
             continue;
         }
         if meta.is_dir() {
@@ -54,12 +54,20 @@ fn collect_copy_files(
 }
 
 /// 先把目录树收集成文件清单，再并行复制大文件；目录本身串行建，数量很少。
-fn copy_tree(src: &Path, dst: &Path, copied: &mut u64, bytes: &mut u64) -> Result<(), String> {
+fn copy_tree(
+    src: &Path,
+    dst: &Path,
+    copied: &mut u64,
+    bytes: &mut u64,
+    total: u64,
+) -> Result<(), String> {
     let mut files = Vec::new();
     collect_copy_files(src, dst, &mut files)?;
     let done = AtomicU64::new(0);
     let written = AtomicU64::new(0);
-    let total = progress_cell().lock().map(|g| g.1).unwrap_or(0);
+    // total 必须由 install_run 直接传进来。以前从 progress_cell 再读一次，
+    // 一旦静态单元没跨 isolate 共享，这里就是 0，界面分子分母全空。
+    let total = if total > 0 { total } else { files.len() as u64 };
     files.par_iter().try_for_each(|(p, target, size)| {
         fs::copy(p, target).map_err(|e| format!("复制失败 {}: {e}", p.display()))?;
         written.fetch_add(*size, Ordering::Relaxed);
@@ -113,17 +121,22 @@ fn remove_tree(path: &Path, removed: &mut u64) {
 /// 之前只认 PUBLIC，拿不到就静默不建 → 用户装完桌面没图标。这里多给几条兜底。
 fn desktop_dirs() -> Vec<std::path::PathBuf> {
     let mut v: Vec<std::path::PathBuf> = Vec::new();
+    // 注意：%PUBLIC% 是 C:\Users\Public，不是桌面。以前直接把 .lnk 写进
+    // Public 根目录，第一个存在的目录就 break，真正的 Desktop 根本没轮到，
+    // 结果就是“安装成功但没有桌面快捷方式”。这里全部指向 Public\Desktop。
     if let Ok(p) = std::env::var("PUBLIC") {
         if !p.trim().is_empty() {
-            v.push(std::path::PathBuf::from(p));
+            v.push(std::path::PathBuf::from(p).join("Desktop"));
         }
     }
     if let Ok(sd) = std::env::var("SystemDrive") {
         if !sd.trim().is_empty() {
-            v.push(std::path::PathBuf::from(format!("{sd}\\Users\\Public")));
+            v.push(std::path::PathBuf::from(format!(
+                "{sd}\\Users\\Public\\Desktop"
+            )));
         }
     }
-    v.push(std::path::PathBuf::from("C:\\Users\\Public"));
+    v.push(std::path::PathBuf::from("C:\\Users\\Public\\Desktop"));
     if let Ok(up) = std::env::var("USERPROFILE") {
         if !up.trim().is_empty() {
             v.push(std::path::PathBuf::from(format!("{up}\\Desktop")));
@@ -234,6 +247,18 @@ fn purge_registry() {
 /// `{userappdata}\QWGuard`，而新版配置目录正好也是 `%APPDATA%\QWGuard`
 /// （见 ext::cfg_dir），跑一次卸载器就会把白名单 / 隔离区 / 全部设置清空。
 /// 所以这里只做两件事：删安装目录、删旧注册表键，配置目录一个字节都不碰。
+/// 停掉镜像名相同的旧进程，但绝不能杀当前安装器自己。
+/// 安装器解压后也叫 QWGuard.exe（在临时目录里跑 --setup），直接
+/// taskkill /IM QWGuard.exe 会把正在写文件的安装器一起杀掉：窗口瞬间消失、
+/// 进度条不动、快捷方式也来不及创建。
+fn kill_image_except_current(image: &str) {
+    let pid = std::process::id();
+    let filter = format!("PID ne {pid}");
+    let _ = crate::proc::cmd("taskkill")
+        .args(["/F", "/IM", image, "/FI", &filter])
+        .output();
+}
+
 fn cleanup_legacy() -> Option<String> {
     // 旧版可能落在 HKCU（当前用户装）也可能落在 HKLM（管理员装），两个都要查，
     // 只查 HKCU 的话，用管理员身份装过旧版的人这里永远查不到，目录就一直赖着
@@ -297,10 +322,8 @@ fn cleanup_legacy() -> Option<String> {
         ));
     }
 
-    // 旧安装目录里的进程要先停，否则文件被占用删不掉
-    let _ = crate::proc::cmd("taskkill")
-        .args(["/F", "/IM", EXE_NAME])
-        .output();
+    // 旧安装目录里的进程要先停，否则文件被占用删不掉；排除当前安装器 PID。
+    kill_image_except_current(EXE_NAME);
     std::thread::sleep(std::time::Duration::from_millis(400));
 
     let mut removed = 0u64;
@@ -329,26 +352,16 @@ fn collect_files(root: &Path, dir: &Path, out: &mut Vec<String>) -> Result<(), S
     for ent in rd {
         let ent = ent.map_err(|e| format!("读取目录项失败：{e}"))?;
         let path = ent.path();
-        let ft = fs::symlink_metadata(&path)
-            .map_err(|e| format!("读取类型失败：{e}"))?
-            .file_type();
-        if ft.is_symlink() {
+        let meta = fs::symlink_metadata(&path).map_err(|e| format!("读取类型失败：{e}"))?;
+        if crate::util::is_link(&meta) {
             return Err(format!(
                 "安装包内发现符号链接/联接点，已拒绝：{}",
                 path.display()
             ));
         }
-        if crate::util::is_reparse(
-            &fs::symlink_metadata(&path).map_err(|e| format!("读取类型失败：{e}"))?,
-        ) {
-            return Err(format!(
-                "安装包内发现符号链接/联接点，已拒绝：{}",
-                path.display()
-            ));
-        }
-        if ft.is_dir() {
+        if meta.is_dir() {
             collect_files(root, &path, out)?;
-        } else if ft.is_file() {
+        } else if meta.is_file() {
             let rel = path
                 .strip_prefix(root)
                 .map_err(|_| "路径不在安装目录内".to_string())?
@@ -379,6 +392,11 @@ fn verify_manifest(dir: &Path) -> Result<usize, String> {
 
     // 并行 + 流式哈希：以前每个文件 fs::read 整个读进内存，大包会顶峰值内存，
     // 而且一个一个算。安装包就几十万个文件时，这一步是安装耗时的大头。
+    // 关键：每校验完一个文件就把计数写回 progress_cell，否则 Flutter 端
+    // 在整个校验期间只能读到 0%，用户看到的就是“安装卡 0%”。
+    let total_verify = files.len() as u64;
+    let verified_count = AtomicU64::new(0);
+    set_progress(0, total_verify, "正在校验安装文件", "");
     let checked: Vec<Result<String, String>> = files
         .par_iter()
         .map(|item| {
@@ -406,6 +424,8 @@ fn verify_manifest(dir: &Path) -> Result<usize, String> {
             if !got.eq_ignore_ascii_case(want) {
                 return Err(format!("文件校验不通过：{p}\n期望 {want}\n实际 {got}"));
             }
+            let n = verified_count.fetch_add(1, Ordering::Relaxed) + 1;
+            set_progress(n, total_verify, "正在校验安装文件", p);
             Ok(norm)
         })
         .collect();
@@ -457,10 +477,86 @@ fn progress_cell() -> &'static Mutex<(u64, u64, String, String)> {
     P.get_or_init(|| Mutex::new((0, 0, String::new(), String::new())))
 }
 
+/// 跨 isolate 的兜底进度文件。
+/// Windows 上同一路径的 DLL 通常共享静态数据，但 Flutter 的
+/// `Isolate.run` 不能假设所有平台都这样；实测一旦静态单元没共享，
+/// UI 就只看到 0%。所以每次进度变化同时落一个很小的 JSON 文件，
+/// UI 侧读不到共享单元时直接读它。
+fn progress_file() -> PathBuf {
+    std::env::temp_dir().join("qwguard-install-progress.json")
+}
+
+/// 进度文件的写入节流状态：上次落盘时间 + 上次的阶段名。
+/// 复制 3000 个文件时，旧实现对每个文件都 open/write/close 一次；
+/// UI 每 200ms 才轮询一次，多出来的写盘全是浪费（还会拖慢安装）。
+/// 现在同阶段最快 150ms 写一次，阶段切换和收尾立即写。
+fn progress_write_slot() -> &'static Mutex<(std::time::Instant, String)> {
+    static S: OnceLock<Mutex<(std::time::Instant, String)>> = OnceLock::new();
+    S.get_or_init(|| {
+        Mutex::new((
+            std::time::Instant::now() - std::time::Duration::from_secs(3600),
+            String::new(),
+        ))
+    })
+}
+
+/// 真正落盘。
+///
+/// 这个文件在 %TEMP% 下、路径固定，而写它的进程是提权的。
+/// 低权限用户如果抢先在同名位置放一个符号链接，普通 fs::write 会跟着链接
+/// 写到任意目标（典型的提权写文件链）。这里先删掉链接本体，再用
+/// FILE_FLAG_OPEN_REPARSE_POINT 打开——即使有人抢在中间换了链接，
+/// 打开的也是链接自身，不会穿透。
+fn write_progress_file(body: &str) {
+    let p = progress_file();
+    if let Ok(md) = fs::symlink_metadata(&p) {
+        if crate::util::is_link(&md) {
+            let _ = fs::remove_file(&p);
+        }
+    }
+    let mut opts = fs::OpenOptions::new();
+    opts.create(true).truncate(true).write(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        // FILE_FLAG_OPEN_REPARSE_POINT
+        opts.custom_flags(0x0020_0000);
+    }
+    if let Ok(mut f) = opts.open(&p) {
+        use std::io::Write;
+        let _ = f.write_all(body.as_bytes());
+    }
+}
+
 fn set_progress(copied: u64, total: u64, phase: &str, file: &str) {
     if let Ok(mut g) = progress_cell().lock() {
         *g = (copied, total, phase.to_string(), file.to_string());
     }
+    let due = {
+        let Ok(mut slot) = progress_write_slot().lock() else {
+            return;
+        };
+        let changed = slot.1 != phase;
+        let finished = total > 0 && copied >= total;
+        if changed || finished || slot.0.elapsed() >= std::time::Duration::from_millis(150) {
+            *slot = (std::time::Instant::now(), phase.to_string());
+            true
+        } else {
+            false
+        }
+    };
+    if !due {
+        return;
+    }
+    write_progress_file(
+        &json!({
+            "copied": copied,
+            "total": total,
+            "phase": phase,
+            "file": file,
+        })
+        .to_string(),
+    );
 }
 
 fn count_files(dir: &Path) -> u64 {
@@ -471,7 +567,7 @@ fn count_files(dir: &Path) -> u64 {
             let Ok(meta) = fs::symlink_metadata(&p) else {
                 continue;
             };
-            if meta.file_type().is_symlink() {
+            if crate::util::is_link(&meta) {
                 continue;
             }
             if meta.is_dir() {
@@ -488,14 +584,41 @@ fn count_files(dir: &Path) -> u64 {
 #[no_mangle]
 pub extern "C" fn install_progress(buf: *mut u8, len: usize) -> i32 {
     crate::ffi_guard!(buf, len, {
-        let (c, t, ph, f) = progress_cell().lock().map(|g| g.clone()).unwrap_or((
+        let (mut c, mut t, mut ph, mut f) = progress_cell().lock().map(|g| g.clone()).unwrap_or((
             0,
             0,
             String::new(),
             String::new(),
         ));
-        let v =
-            json!({ "success": true, "data": { "copied": c, "total": t, "phase": ph, "file": f } });
+
+        // 后台 isolate 和 UI isolate 没有共享静态数据时，静态单元一直是 0。
+        // 进度文件优先：只要它能读，就以文件为准，避免“静态单元有旧 total
+        // 就永远不读文件”导致界面卡在 0%。文件不存在时才退回静态单元。
+        if let Ok(text) = fs::read_to_string(progress_file()) {
+            if let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) {
+                let fc = v.get("copied").and_then(|x| x.as_u64());
+                let ft = v.get("total").and_then(|x| x.as_u64());
+                if ft.unwrap_or(0) > 0 {
+                    c = fc.unwrap_or(c);
+                    t = ft.unwrap_or(t);
+                    ph = v
+                        .get("phase")
+                        .and_then(|x| x.as_str())
+                        .unwrap_or(&ph)
+                        .to_string();
+                    f = v
+                        .get("file")
+                        .and_then(|x| x.as_str())
+                        .unwrap_or(&f)
+                        .to_string();
+                }
+            }
+        }
+
+        // 注意：这里不能再套一层 success/data。Dart 端读的是 p['data']，
+        // 旧实现返回 {"success":true,"data":{"success":true,"data":{...}}}，
+        // p['data']['total'] 永远是 null —— 这就是安装进度条一直 0% 的根因。
+        let v = json!({ "copied": c, "total": t, "phase": ph, "file": f });
         ok(buf, len, "", v)
     })
 }
@@ -587,6 +710,7 @@ pub extern "C" fn install_run(
             }
         }
         let total_files = count_files(&from);
+        let _ = fs::remove_file(progress_file());
         set_progress(0, total_files, "正在校验安装文件", "");
 
         // ① 完整性校验：manifest.json 里每个文件的 SHA-256 必须对上
@@ -617,9 +741,7 @@ pub extern "C" fn install_run(
         // ③ 覆盖安装：目标目录已经有旧版本时，先停掉正在跑的进程再原地覆盖。
         //    配置目录在 %APPDATA%\QWGuard，不在安装目录里，所以换文件不会丢数据。
         if to.join(EXE_NAME).exists() {
-            let _ = crate::proc::cmd("taskkill")
-                .args(["/F", "/IM", EXE_NAME])
-                .output();
+            kill_image_except_current(EXE_NAME);
             std::thread::sleep(std::time::Duration::from_millis(600));
             warnings.push("检测到已有安装，执行覆盖升级（用户数据保留）".into());
         }
@@ -630,7 +752,7 @@ pub extern "C" fn install_run(
         let mut copied = 0u64;
         let mut bytes = 0u64;
         set_progress(0, total_files, "正在写入文件", "");
-        if let Err(e) = copy_tree(&from, &to, &mut copied, &mut bytes) {
+        if let Err(e) = copy_tree(&from, &to, &mut copied, &mut bytes, total_files) {
             return fail(buf, len, -3, &e);
         }
 
@@ -713,7 +835,7 @@ pub extern "C" fn install_run(
         };
         for (name, value) in [
             ("DisplayName", APP_NAME.to_string()),
-            ("DisplayVersion", "1.0".to_string()),
+            ("DisplayVersion", "1.2.0".to_string()),
             ("DisplayIcon", exe.to_string_lossy().to_string()),
             ("InstallLocation", to.to_string_lossy().to_string()),
             ("UninstallString", uninst_cmd),
@@ -758,7 +880,7 @@ pub extern "C" fn install_run(
 /// 当前进程是不是管理员（高完整性级别）。
 /// 不用 OpenProcessToken：whoami /groups 里高完整性会带 S-1-16-12288，
 /// 系统级是 S-1-16-16384，这两个 SID 不随系统语言变化。
-fn is_elevated() -> bool {
+pub(crate) fn is_elevated() -> bool {
     if !cfg!(windows) {
         return true;
     }
@@ -767,6 +889,18 @@ fn is_elevated() -> bool {
         return t.contains("S-1-16-12288") || t.contains("S-1-16-16384");
     }
     false
+}
+
+/// 给 Flutter 主程序判断当前进程是否管理员；主程序启动时据此决定是否 UAC 重开。
+#[no_mangle]
+pub extern "C" fn is_elevated_now() -> i32 {
+    crate::ffi_guard_none!({
+        if is_elevated() {
+            1
+        } else {
+            0
+        }
+    })
 }
 
 /// 让卸载器以管理员身份重开自己。
@@ -821,17 +955,9 @@ fn kill_holders(dir: &Path) {
         return;
     }
     let self_pid = std::process::id();
-    let self_name = std::env::current_exe()
-        .ok()
-        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_string()))
-        .unwrap_or_default();
     for img in ["QWGuard.exe", "QWGuard-Setup.exe"] {
-        if img.eq_ignore_ascii_case(&self_name) {
-            continue;
-        }
-        let _ = crate::proc::cmd("taskkill")
-            .args(["/F", "/IM", img])
-            .output();
+        // 同名也照杀，但通过 PID 过滤排除当前安装器；否则会自杀。
+        kill_image_except_current(img);
     }
 
     // Restart Manager 的替代实现：枚举各进程已加载模块，

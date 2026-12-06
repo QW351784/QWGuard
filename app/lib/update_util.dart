@@ -6,7 +6,7 @@ import 'dart:io';
 /// - 版本号比当前高 → 更新
 /// - 版本号相同，但 Release/安装包是重新发布的（时间晚于本地基线）→ 也更新
 class UpdateUtil {
-  static const currentVersion = '1.1';
+  static const currentVersion = '1.2.0';
 
   static String get _baseDir {
     final appData = Platform.environment['APPDATA'];
@@ -44,6 +44,20 @@ class UpdateUtil {
     return true;
   }
 
+  /// 候选版本是否严格高于当前版本。安装器只用版本号判断，
+  /// 不能把“同版本重发”误弹成更新；重发由主程序的发布时间基线处理。
+  static bool isNewer(String candidate, String current) {
+    final x = _nums(candidate);
+    final y = _nums(current);
+    final n = x.length > y.length ? x.length : y.length;
+    for (var i = 0; i < n; i++) {
+      final xi = i < x.length ? x[i] : 0;
+      final yi = i < y.length ? y[i] : 0;
+      if (xi != yi) return xi > yi;
+    }
+    return false;
+  }
+
   /// 本地基线：安装/上次升级时写入的时间；没有就退回主程序 exe 的修改时间。
   static Future<String> readBaseline() async {
     try {
@@ -70,12 +84,21 @@ class UpdateUtil {
   }
 
   /// 安装器成功覆盖后调用：把这次包的发布时间记为本地基线。
-  /// 没传发布时间（手动安装）就用当前时间，避免刚装完又把自己升级一遍。
+  /// 没传发布时间（手动安装）就用安装包的构建时间，而不是“安装这一刻”。
+  /// 否则先发布同版本重发包、后安装旧包时，本地基线会比远端新，主程序就永远
+  /// 看不到那次重发。构建时间取 payload 里的 QWGuard.exe 修改时间。
   static Future<void> writeInstallBaseline(String? assetTime) async {
     final s = (assetTime ?? '').trim();
-    await writeBaseline(
-      s.isNotEmpty ? s : DateTime.now().toUtc().toIso8601String(),
-    );
+    if (s.isNotEmpty) {
+      await writeBaseline(s);
+      return;
+    }
+    try {
+      final t = await File(Platform.resolvedExecutable).lastModified();
+      await writeBaseline(t.toUtc().toIso8601String());
+    } catch (_) {
+      await writeBaseline(DateTime.now().toUtc().toIso8601String());
+    }
   }
 
   static DateTime? _parse(String s) {
@@ -84,7 +107,10 @@ class UpdateUtil {
   }
 
   /// 是否需要升级。同版本重发靠时间比较，不再只看版本号。
-  static Future<bool> shouldUpdate(Map<String, dynamic> d) async {
+  static Future<bool> shouldUpdate(
+    Map<String, dynamic> d, {
+    String? baselineOverride,
+  }) async {
     if (d['has_update'] == true) return true;
 
     final latest = d['latest']?.toString() ?? '';
@@ -99,7 +125,7 @@ class UpdateUtil {
     }
     if (newest == null) return false;
 
-    final base = _parse(await readBaseline());
+    final base = _parse(baselineOverride ?? await readBaseline());
     if (base == null) return false;
     // 留 60 秒余量，避免安装器写盘时间和发布时间只差几秒导致来回升级。
     return newest.isAfter(base.add(const Duration(seconds: 60)));

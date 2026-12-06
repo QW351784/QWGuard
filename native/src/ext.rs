@@ -1,7 +1,7 @@
 //! QW 安全电脑管家 —— 扩展能力：显卡判定、设置、自启动、U盘、安装目录、运行库、更新、白名单、多线程扫描
 
 use rayon::prelude::*;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::{json, Value};
 use std::ffi::c_char;
 use std::fs;
@@ -133,6 +133,31 @@ fn score_of(name: &str, kind: &str, vram_mb: u32) -> u32 {
     base.min(200)
 }
 
+/// 注册表兜底：PowerShell 被策略拦住时，显示类键里仍有 DriverDesc。
+/// 这条路径不依赖 CIM，通常几十毫秒就能返回。
+fn gpu_from_registry() -> Vec<Gpu> {
+    let key = r"HKLM\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}";
+    let out = match crate::proc::cmd("reg")
+        .args(["query", key, "/s", "/v", "DriverDesc"])
+        .output()
+    {
+        Ok(o) => o,
+        Err(_) => return Vec::new(),
+    };
+    let mut outv = Vec::new();
+    for line in String::from_utf8_lossy(&out.stdout).lines() {
+        let Some((_, val)) = line.split_once("REG_SZ") else {
+            continue;
+        };
+        let name = val.trim();
+        if name.is_empty() || name.contains("Root") {
+            continue;
+        }
+        push_gpu(&mut outv, name.to_string(), 0);
+    }
+    outv
+}
+
 pub fn detect_gpus() -> Vec<Gpu> {
     let mut out = Vec::new();
 
@@ -158,6 +183,10 @@ pub fn detect_gpus() -> Vec<Gpu> {
                 push_gpu(&mut out, name, vram);
             }
         }
+    }
+
+    if out.is_empty() && cfg!(windows) {
+        out = gpu_from_registry();
     }
 
     if out.is_empty() {
@@ -273,15 +302,63 @@ fn cfg_path() -> PathBuf {
     cfg_dir().join("config.json")
 }
 
+/// 配置缓存：19 个调用点里，扫描/清理/自启判断会在同一次操作里连读好几次。
+/// 每次读盘 + 解析 JSON 约几十微秒，单看不大；但扫描线程池里每一批任务
+/// 都可能碰一次配置，累计就是一条无意义的磁盘 I/O 队列。
+///
+/// 缓存键用 (文件长度, 修改时间)：手改 config.json 保存后 mtime 会变，
+/// 下一次读取立刻看到新值 —— “改完立刻生效”的语义没丢。
+/// save_config 写完主动清缓存，避免同一毫秒内 mtime 精度不够导致的旧值。
+struct CfgCache {
+    path: PathBuf,
+    len: u64,
+    mtime: Option<std::time::SystemTime>,
+    value: Value,
+}
+
+fn cfg_cache() -> &'static Mutex<Option<CfgCache>> {
+    static C: std::sync::OnceLock<Mutex<Option<CfgCache>>> = std::sync::OnceLock::new();
+    C.get_or_init(|| Mutex::new(None))
+}
+
 pub(crate) fn load_config() -> Value {
-    fs::read_to_string(cfg_path())
+    load_config_at(&cfg_path())
+}
+
+fn load_config_at(p: &Path) -> Value {
+    let meta = fs::metadata(p).ok();
+    let len = meta.as_ref().map(|m| m.len()).unwrap_or(0);
+    let mtime = meta.as_ref().and_then(|m| m.modified().ok());
+
+    if let Ok(g) = cfg_cache().lock() {
+        if let Some(c) = g.as_ref() {
+            if c.path == p && c.len == len && c.mtime == mtime {
+                return c.value.clone();
+            }
+        }
+    }
+
+    let v = fs::read_to_string(p)
         .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_else(|| json!({}))
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        .unwrap_or_else(|| json!({}));
+    if let Ok(mut g) = cfg_cache().lock() {
+        *g = Some(CfgCache {
+            path: p.to_path_buf(),
+            len,
+            mtime,
+            value: v.clone(),
+        });
+    }
+    v
 }
 
 pub(crate) fn save_config(v: &Value) {
-    let _ = crate::write_atomic(&cfg_path(), &v.to_string());
+    let p = cfg_path();
+    let _ = crate::write_atomic(&p, &v.to_string());
+    if let Ok(mut g) = cfg_cache().lock() {
+        *g = None;
+    }
 }
 
 #[no_mangle]
@@ -294,6 +371,12 @@ pub extern "C" fn get_settings(buf: *mut u8, len: usize) -> i32 {
                 let has = !t.is_empty();
                 m.insert("github_token".into(), Value::String(String::new()));
                 m.insert("github_token_set".into(), Value::Bool(has));
+            }
+            // 云查杀 Key 同理：界面只需要知道“有没有设置”，不需要回显明文。
+            if let Some(t) = m.get("cloud_api_key").and_then(|v| v.as_str()) {
+                let has = !t.is_empty();
+                m.insert("cloud_api_key".into(), Value::String(String::new()));
+                m.insert("cloud_api_key_set".into(), Value::Bool(has));
             }
         }
         ok(buf, len, "设置", cfg)
@@ -332,6 +415,28 @@ pub extern "C" fn set_setting(
 /// CPU 型号/核心数兜底：sysinfo 在部分 Windows 机器上拿不到 CPU 品牌，
 /// 空的 cpu_name + 0 核在页面上就是「硬件检测一片空白」。
 /// 这里直接问 Windows 自己（Get-CimInstance），一条命令同时带回名称和核心数。
+/// CPU 型号注册表兜底，比 PowerShell 快，也不会被策略拦。
+pub(crate) fn cpu_from_registry() -> Option<String> {
+    let out = crate::proc::cmd("reg")
+        .args([
+            "query",
+            r"HKLM\HARDWARE\DESCRIPTION\System\CentralProcessor\0",
+            "/v",
+            "ProcessorNameString",
+        ])
+        .output()
+        .ok()?;
+    for line in String::from_utf8_lossy(&out.stdout).lines() {
+        if let Some((_, val)) = line.split_once("REG_SZ") {
+            let n = val.trim();
+            if !n.is_empty() {
+                return Some(n.to_string());
+            }
+        }
+    }
+    None
+}
+
 pub(crate) fn ps_cpu() -> Option<(String, usize)> {
     if !cfg!(windows) {
         return None;
@@ -357,61 +462,6 @@ pub(crate) fn ps_cpu() -> Option<(String, usize)> {
 }
 
 // ================= 开机自启动 =================
-
-#[derive(Serialize, Deserialize, Clone)]
-struct AutoItem {
-    name: String,
-    cmd: String,
-    enabled: bool,
-}
-
-#[no_mangle]
-pub extern "C" fn autostart_list(buf: *mut u8, len: usize) -> i32 {
-    crate::ffi_guard!(buf, len, {
-        let mut items = Vec::new();
-        if cfg!(windows) {
-            if let Ok(o) = crate::proc::cmd("reg")
-                .args([
-                    "query",
-                    r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
-                ])
-                .output()
-            {
-                for line in String::from_utf8_lossy(&o.stdout).lines() {
-                    let t = line.trim();
-                    if let Some((k, v)) = t.split_once("    REG_SZ    ") {
-                        items.push(AutoItem {
-                            name: k.trim().to_string(),
-                            cmd: v.trim().to_string(),
-                            enabled: true,
-                        });
-                    }
-                }
-            }
-        } else {
-            let dir = std::env::var("HOME").unwrap_or_default() + "/.config/autostart";
-            if let Ok(rd) = fs::read_dir(&dir) {
-                for e in rd.flatten() {
-                    let p = e.path();
-                    if p.extension().map(|x| x == "desktop").unwrap_or(false) {
-                        let text = fs::read_to_string(&p).unwrap_or_default();
-                        let exec = text
-                            .lines()
-                            .find(|l| l.starts_with("Exec="))
-                            .unwrap_or("Exec=")
-                            .to_string();
-                        items.push(AutoItem {
-                            name: p.file_stem().unwrap_or_default().to_string_lossy().into(),
-                            cmd: exec.trim_start_matches("Exec=").to_string(),
-                            enabled: true,
-                        });
-                    }
-                }
-            }
-        }
-        ok(buf, len, "自启动列表", json!({"items": items}))
-    })
-}
 
 #[no_mangle]
 pub extern "C" fn autostart_set(
@@ -759,7 +809,7 @@ pub extern "C" fn recommend_install_dir(buf: *mut u8, len: usize) -> i32 {
         let mut cands: Vec<(String, f32, String, String)> = Vec::new();
 
         if cfg!(windows) {
-            let script = r#"Get-Volume | Where-Object {$_.DriveLetter} | ForEach-Object { $v=$_; try { $p=Get-Partition -DriveLetter $v.DriveLetter; $d=Get-PhysicalDisk -DeviceNumber $p.DiskNumber; [pscustomobject]@{Letter=$v.DriveLetter;Free=[double]$v.SizeRemaining;Media=[string]$d.MediaType;Bus=[string]$d.BusType;Model=[string]$d.FriendlyName} } catch {} } | ConvertTo-Json -Compress"#;
+            let script = r#"Get-Volume | Where-Object {$_.DriveLetter -and $_.DriveType -eq 'Fixed'} | ForEach-Object { $v=$_; try { $p=Get-Partition -DriveLetter $v.DriveLetter; $d=Get-PhysicalDisk -DeviceNumber $p.DiskNumber; [pscustomobject]@{Letter=$v.DriveLetter;Free=[double]$v.SizeRemaining;Media=[string]$d.MediaType;Bus=[string]$d.BusType;Model=[string]$d.FriendlyName} } catch {} } | ConvertTo-Json -Compress"#;
             if let Ok(v) = crate::proc::ps_json(script) {
                 let list = match v {
                     Value::Array(a) => a,
@@ -853,27 +903,63 @@ pub extern "C" fn recommend_install_dir(buf: *mut u8, len: usize) -> i32 {
 
         match best {
             Some(b) => {
-                let reason = format!(
-                    "{}（{} {}，剩余 {:.1} GB{}）",
-                    b.0,
-                    if b.2.is_empty() {
-                        "磁盘"
-                    } else {
-                        b.2.as_str()
-                    },
-                    b.3,
-                    b.1,
-                    if b.0.to_uppercase().starts_with("C:") {
-                        "，系统盘"
-                    } else {
-                        ""
-                    }
+                // 安装器已按 requireAdministrator 清单提前拿 UAC，装到推荐盘
+                // 根目录不会出现写一半被 ACL 拒绝；不再强制回到 C:\Program Files。
+                #[cfg(windows)]
+                let (install_path, reason) = {
+                    // 按 25 项清单第 23 条走真实排名：NVMe 旗舰/主流 > 其他 SSD >
+                    // 机械盘；同档再非系统盘优先，最后剩余空间大的优先。
+                    // 以前这里直接写死 %ProgramFiles%\QWGuard，等于把排名结果
+                    // 全丢了，只剩“C 盘”。现在装到排名第一的盘根目录下 QWGuard。
+                    // 不能把 C:\ 的尾部分隔符 trim 掉：Windows 上 "C:" 是
+                    // drive-relative，不是绝对路径，PathBuf::join 会得到
+                    // "C:QWGuard"，install_run 会直接拒绝。保留 C:\ 再 join。
+                    let p = PathBuf::from(&b.0).join("QWGuard");
+                    (
+                        p.to_string_lossy().to_string(),
+                        format!(
+                            "{}（{} {}，剩余 {:.1} GB{}）",
+                            &b.0,
+                            if b.2.is_empty() {
+                                "磁盘"
+                            } else {
+                                b.2.as_str()
+                            },
+                            &b.3,
+                            b.1,
+                            if b.0.to_uppercase().starts_with("C:") {
+                                "，系统盘"
+                            } else {
+                                ""
+                            }
+                        ),
+                    )
+                };
+                #[cfg(not(windows))]
+                let (install_path, reason) = (
+                    b.0.clone(),
+                    format!(
+                        "{}（{} {}，剩余 {:.1} GB{}）",
+                        b.0,
+                        if b.2.is_empty() {
+                            "磁盘"
+                        } else {
+                            b.2.as_str()
+                        },
+                        b.3,
+                        b.1,
+                        if b.0.to_uppercase().starts_with("C:") {
+                            "，系统盘"
+                        } else {
+                            ""
+                        }
+                    ),
                 );
                 ok(
                     buf,
                     len,
                     "推荐安装位置",
-                    json!({"path": b.0, "reason": reason, "candidates": cands.iter().map(|c| json!({"path": c.0, "free_gb": round1(c.1), "media": c.2, "model": c.3})).collect::<Vec<_>>() }),
+                    json!({"path": install_path, "reason": reason, "candidates": cands.iter().map(|c| json!({"path": c.0, "free_gb": round1(c.1), "media": c.2, "model": c.3})).collect::<Vec<_>>() }),
                 )
             }
             None => fail(buf, len, -3, "未找到可用磁盘"),
@@ -1036,7 +1122,10 @@ pub extern "C" fn check_update(
                 if let Some(list) = assets {
                     for a in list {
                         let name = a.get("name").and_then(|x| x.as_str()).unwrap_or("");
-                        let dl = a.get("browser_download_url").and_then(|x| x.as_str()).unwrap_or("");
+                        let dl = a
+                            .get("browser_download_url")
+                            .and_then(|x| x.as_str())
+                            .unwrap_or("");
                         let at = a
                             .get("updated_at")
                             .or_else(|| a.get("created_at"))
@@ -1104,6 +1193,21 @@ pub extern "C" fn download_update(
         if !cfg!(windows) {
             return fail(buf, len, -1, "自动更新仅在 Windows 上可用");
         }
+        // 只当更新包用：允许 .exe / .msi，且不许落到系统关键目录。
+        // 否则这就成了一个「往任意路径写任意字节」的接口，
+        // 拿到密码的人可以把东西塞进启动目录。
+        let lower = dst.to_lowercase();
+        if !(lower.ends_with(".exe") || lower.ends_with(".msi")) {
+            return fail(buf, len, -1, "更新包只接受 .exe / .msi");
+        }
+        if crate::util::is_protected(std::path::Path::new(&dst))
+            || std::path::Path::new(&dst)
+                .parent()
+                .map(|p| crate::util::is_protected(p))
+                .unwrap_or(true)
+        {
+            return fail(buf, len, -1, "保存路径在系统关键目录，已拒绝");
+        }
         let parent = std::path::Path::new(&dst)
             .parent()
             .map(|p| p.to_path_buf())
@@ -1147,34 +1251,66 @@ fn load_wl() -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// 把一条白名单归一化成「小写、正斜杠、末尾带 /」的前缀形式。
+/// 盘符根（`c:` / `c:/`）直接丢掉：前缀匹配下它等于放行整个盘。
+pub(crate) fn wl_prefix(w: &str) -> Option<String> {
+    let mut s = if w.contains('\\') {
+        w.replace('\\', "/")
+    } else {
+        w.to_string()
+    }
+    .to_lowercase();
+    s = s.trim_end_matches('/').to_string();
+    let is_drive_root = {
+        let b = s.as_bytes();
+        (b.len() == 2 && b[0].is_ascii_alphabetic() && b[1] == b':') || s.is_empty()
+    };
+    if is_drive_root {
+        return None;
+    }
+    s.push('/');
+    Some(s)
+}
+
+fn wl_prep(list: &[String]) -> Vec<String> {
+    list.iter().filter_map(|w| wl_prefix(w)).collect()
+}
+
 fn save_wl(list: &[String]) {
     let text = serde_json::to_string(list).unwrap_or_else(|_| "[]".into());
     let _ = crate::write_atomic(&wl_path(), &text);
+    let prepped = wl_prep(list);
     if let Some(l) = WL_CACHE.get() {
         if let Ok(mut g) = l.write() {
-            *g = list.to_vec();
+            *g = prepped;
         }
     } else {
-        let _ = WL_CACHE.set(std::sync::RwLock::new(list.to_vec()));
+        let _ = WL_CACHE.set(std::sync::RwLock::new(prepped));
     }
 }
 
-// 白名单原来也是每扫一个文件读一次 JSON；改成内存缓存，增删时同步刷新。
+// 白名单以前是「每扫一个文件读一次 JSON」，后来改成内存缓存，
+// 但每条白名单每次比较还要 replace + to_lowercase + format! 三连分配。
+// 全盘几十万文件 × 十几条白名单就是几百万次分配，纯白烧 CPU。
+// 现在只在增删白名单时把条目算成前缀，逐文件判定只剩一次小写化 + 前缀比较。
 static WL_CACHE: std::sync::OnceLock<std::sync::RwLock<Vec<String>>> = std::sync::OnceLock::new();
 
 fn wl_cache() -> &'static std::sync::RwLock<Vec<String>> {
-    WL_CACHE.get_or_init(|| std::sync::RwLock::new(load_wl()))
+    WL_CACHE.get_or_init(|| std::sync::RwLock::new(wl_prep(&load_wl())))
 }
 
 pub fn is_whitelisted(path: &str) -> bool {
-    let p = path.replace('\\', "/").to_lowercase();
+    let mut p = if path.contains('\\') {
+        path.replace('\\', "/")
+    } else {
+        path.to_string()
+    }
+    .to_lowercase();
+    p.push('/');
     let Ok(list) = wl_cache().read() else {
         return false;
     };
-    list.iter().any(|w| {
-        let w = w.replace('\\', "/").to_lowercase();
-        p == w || p.starts_with(&format!("{w}/"))
-    })
+    list.iter().any(|w| p.starts_with(w.as_str()))
 }
 
 #[no_mangle]
@@ -1276,7 +1412,7 @@ pub(crate) fn walk(p: &Path, out: &mut Vec<PathBuf>, depth: usize) {
                     let Ok(meta) = fs::symlink_metadata(&path) else {
                         continue;
                     };
-                    if meta.file_type().is_symlink() {
+                    if crate::util::is_link(&meta) {
                         continue;
                     }
                     if meta.is_file() {
@@ -1301,7 +1437,7 @@ pub(crate) fn walk(p: &Path, out: &mut Vec<PathBuf>, depth: usize) {
                         let Ok(meta) = fs::symlink_metadata(&path) else {
                             continue;
                         };
-                        if meta.file_type().is_symlink() {
+                        if crate::util::is_link(&meta) {
                             continue;
                         }
                         if meta.is_file() {
@@ -1520,7 +1656,7 @@ fn collect_files(roots: &[PathBuf], limit: usize, max_size: u64) -> Vec<PathBuf>
             let Ok(md) = fs::symlink_metadata(&e.path()) else {
                 continue;
             };
-            if md.file_type().is_symlink() || crate::util::is_reparse(&md) {
+            if crate::util::is_link(&md) {
                 continue;
             }
             if md.is_dir() {
@@ -1553,12 +1689,36 @@ fn push_found(file: &str, engine: &str, th: &[String]) {
     }
 }
 
+/// 扫描线程更新“当前文件”的节流器。
+/// 以前每个文件都抢一次全局 Mutex，32 线程时这把锁本身就是瓶颈；
+/// 前端 200ms 才轮询一次，把写入压到 80ms 一次完全看不出差别。
+fn update_scan_cur(p: &Path) {
+    use std::cell::Cell;
+    use std::time::{Duration, Instant};
+    thread_local! {
+        static LAST: Cell<Option<Instant>> = const { Cell::new(None) };
+    }
+    let now = Instant::now();
+    let due = LAST.with(|c| match c.get() {
+        Some(t) => now.duration_since(t) >= Duration::from_millis(80),
+        None => true,
+    });
+    if !due {
+        return;
+    }
+    LAST.with(|c| c.set(Some(now)));
+    if let Ok(mut g) = SCAN_CUR.lock() {
+        *g = p.to_string_lossy().to_string();
+    }
+}
+
 fn scan_one_file(
     f: &Path,
     suspects: &mut Vec<PathBuf>,
     threats: &mut Vec<Value>,
     sig_hits: &mut u64,
     heu_hits: &mut u64,
+    cloud_pool: &Mutex<Vec<PathBuf>>,
 ) {
     let s = f.to_string_lossy().to_string();
     if is_whitelisted(&s) {
@@ -1573,19 +1733,27 @@ fn scan_one_file(
     }
     let (heu, hth) = crate::engines::heuristic_scan(&s);
     if heu {
-        *heu_hits += 1;
-        SCAN_HITS.fetch_add(1, Ordering::Relaxed);
-        push_found(&s, "heuristic", &hth);
-        threats.push(json!({"file": s, "engine": "heuristic", "threats": hth}));
+        // 单条“加壳 / 高熵 / 覆盖层 / LOLBIN 字符串”不再直接报毒；
+        // 只把高置信组合计入威胁，其余仍丢给 YARA 做二次复核。
+        let strong = crate::engines::confident_findings(&hth);
+        if !strong.is_empty() {
+            *heu_hits += 1;
+            SCAN_HITS.fetch_add(1, Ordering::Relaxed);
+            push_found(&s, "heuristic", &strong);
+            threats.push(json!({"file": s, "engine": "heuristic", "threats": strong}));
+        }
         if suspects.len() < 300 {
             suspects.push(f.to_path_buf());
         }
-    } else {
-        let low = s.to_lowercase();
-        if (low.ends_with(".exe") || low.ends_with(".dll") || low.ends_with(".sys"))
-            && suspects.len() < 300
-        {
-            suspects.push(f.to_path_buf());
+    }
+
+    // 云查杀候选：默认只收 PE；范围/上限由 cloud 配置决定。
+    // 必须在本地两引擎之后判断，suspicious 模式才能复用启发式结论。
+    if crate::cloud::should_collect(f, heu) {
+        if let Ok(mut g) = cloud_pool.lock() {
+            if g.len() < crate::cloud::candidate_limit() {
+                g.push(f.to_path_buf());
+            }
         }
     }
 }
@@ -1654,6 +1822,7 @@ fn scan_roots(roots: Vec<PathBuf>, scope: String, buf: *mut u8, len: usize) -> i
 
     let found: std::sync::Mutex<Vec<Value>> = std::sync::Mutex::new(Vec::new());
     let suspect_pool: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+    let cloud_pool: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
     let mut skipped: u64 = 0;
     let mut batch: Vec<PathBuf> = Vec::with_capacity(1024);
 
@@ -1665,13 +1834,11 @@ fn scan_roots(roots: Vec<PathBuf>, scope: String, buf: *mut u8, len: usize) -> i
                         if SCAN_CANCEL.load(Ordering::Relaxed) {
                             return;
                         }
-                        if let Ok(mut g) = SCAN_CUR.lock() {
-                            *g = p.to_string_lossy().to_string();
-                        }
+                        update_scan_cur(p);
                         let mut t: Vec<Value> = Vec::new();
                         let mut s: Vec<PathBuf> = Vec::new();
                         let (mut sh, mut hh) = (0u64, 0u64);
-                        scan_one_file(p, &mut s, &mut t, &mut sh, &mut hh);
+                        scan_one_file(p, &mut s, &mut t, &mut sh, &mut hh, &cloud_pool);
                         if !t.is_empty() {
                             if let Ok(mut g) = found.lock() {
                                 g.extend(t);
@@ -1701,7 +1868,7 @@ fn scan_roots(roots: Vec<PathBuf>, scope: String, buf: *mut u8, len: usize) -> i
         let Ok(md) = fs::symlink_metadata(&node) else {
             continue;
         };
-        if md.file_type().is_symlink() || crate::util::is_reparse(&md) {
+        if crate::util::is_link(&md) {
             continue;
         }
         if md.is_file() {
@@ -1727,7 +1894,7 @@ fn scan_roots(roots: Vec<PathBuf>, scope: String, buf: *mut u8, len: usize) -> i
             let Ok(md) = fs::symlink_metadata(e.path()) else {
                 continue;
             };
-            if md.file_type().is_symlink() || crate::util::is_reparse(&md) {
+            if crate::util::is_link(&md) {
                 continue;
             }
             if md.is_dir() {
@@ -1774,8 +1941,30 @@ fn scan_roots(roots: Vec<PathBuf>, scope: String, buf: *mut u8, len: usize) -> i
         }
     }
 
-    SCAN_RUNNING.store(false, Ordering::Relaxed);
+    // 第三阶段：云查杀。只发 SHA-256，不发文件内容；默认关闭。
+    // 本地扫描被中止时不再发网络请求。
     let canceled = SCAN_CANCEL.load(Ordering::Relaxed);
+    let cloud_paths = cloud_pool.into_inner().unwrap_or_default();
+    let cloud_report = if canceled {
+        let mut r = crate::cloud::CloudReport::default();
+        r.skipped = "canceled".into();
+        r.message = "已中止，跳过云查杀".into();
+        r
+    } else {
+        crate::cloud::scan_paths(&cloud_paths)
+    };
+    for h in &cloud_report.hits {
+        SCAN_HITS.fetch_add(1, Ordering::Relaxed);
+        let threat = vec![h.threat.clone()];
+        push_found(&h.file, "cloud", &threat);
+        threats.push(json!({"file": h.file, "engine": "cloud", "threats": threat}));
+    }
+
+    // 第四阶段：PYAS 进程规则只读审计。
+    // 只报告，不结束进程；行为命中不放进 threats，避免被当成文件隔离。
+    let pyas_report = crate::pyas_rules::audit();
+
+    SCAN_RUNNING.store(false, Ordering::Relaxed);
 
     let pick = |name: &str, src: &[Value]| -> Vec<String> {
         src.iter()
@@ -1803,6 +1992,7 @@ fn scan_roots(roots: Vec<PathBuf>, scope: String, buf: *mut u8, len: usize) -> i
     let sig_hits_c = pick("signature", &threats).len() as u64;
     let heu_hits_c = pick("heuristic", &threats).len() as u64;
     let yara_hits_c = pick("yara", &threats).len() as u64;
+    let cloud_hits_c = pick("cloud", &threats).len() as u64;
     let infected = !threats.is_empty();
 
     ok(
@@ -1820,6 +2010,9 @@ fn scan_roots(roots: Vec<PathBuf>, scope: String, buf: *mut u8, len: usize) -> i
             "hits": SCAN_HITS.load(Ordering::Relaxed),
             "canceled": canceled,
             "threats": threats.clone(),
+            "cloud": cloud_report.json(),
+            "behaviors": pyas_report.hits.clone(),
+            "pyas_rules": pyas_report.json(),
             "engines": [
                 {"engine": "signature", "ok": true, "infected": sig_hits_c > 0,
                  "threats": pick("signature", &threats),
@@ -1830,6 +2023,14 @@ fn scan_roots(roots: Vec<PathBuf>, scope: String, buf: *mut u8, len: usize) -> i
                 {"engine": "yara", "ok": true, "infected": yara_hits_c > 0,
                  "threats": pick("yara", &threats),
                  "message": format!("YARA 深度复核 {} 个可疑文件，命中 {}", examined, yara_hits_c)},
+                {"engine": "cloud", "ok": cloud_report.errors == 0, "infected": cloud_hits_c > 0,
+                 "threats": pick("cloud", &threats),
+                 "skipped": cloud_report.skipped,
+                 "message": cloud_report.message},
+                {"engine": "pyas_rules", "ok": true, "infected": !pyas_report.hits.is_empty(),
+                 "threats": Vec::<String>::new(),
+                 "skipped": pyas_report.process_rules == 0,
+                 "message": pyas_report.message},
                 {"engine": "defender", "ok": false, "infected": false,
                  "threats": Vec::<String>::new(),
                  "skipped": true,
@@ -1938,9 +2139,49 @@ pub extern "C" fn scan_progress(buf: *mut u8, len: usize) -> i32 {
                 "current": cur,
                 "scope": SCAN_SCOPE.lock().map(|s| s.clone()).unwrap_or_default(),
                 "found": SCAN_FOUND.lock().map(|s| s.clone()).unwrap_or_default(),
+                "cloud": crate::cloud::progress_json(),
                 "progress": round1((pct * 100.0) as f32) / 100.0,
             }),
         )
+    })
+}
+
+/// PYAS 进程规则只读审计：不结束进程，只返回命中。
+#[no_mangle]
+pub extern "C" fn pyas_audit(buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        let r = crate::pyas_rules::audit();
+        ok(buf, len, "PYAS 行为审计完成", r.json())
+    })
+}
+
+/// 规则包状态：只解析规则文件，不枚举进程。
+#[no_mangle]
+pub extern "C" fn pyas_rules_status(buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        let r = crate::pyas_rules::status();
+        ok(
+            buf,
+            len,
+            "PYAS 规则包状态",
+            json!({
+                "source": r.source,
+                "rules_total": r.rules_total,
+                "process_rules": r.process_rules,
+                "message": r.message,
+            }),
+        )
+    })
+}
+
+/// 设置页“测试云查杀连接”：不扫文件，只探接口和 Key。
+#[no_mangle]
+pub extern "C" fn cloud_test(buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        match crate::cloud::test() {
+            Ok(msg) => ok(buf, len, "云查杀连接正常", json!({"message": msg})),
+            Err(e) => fail(buf, len, -3, &e),
+        }
     })
 }
 
@@ -2332,4 +2573,49 @@ pub extern "C" fn scan_pyas(target: *const c_char, buf: *mut u8, len: usize) -> 
             }),
         )
     })
+}
+
+#[cfg(test)]
+mod cfg_cache_tests {
+    use super::*;
+
+    #[test]
+    fn cached_value_refreshes_when_file_changes() {
+        let d = std::env::temp_dir().join(format!("qw-cfg-{}", std::process::id()));
+        let _ = fs::create_dir_all(&d);
+        let p = d.join("config.json");
+        fs::write(&p, r#"{"scan_full_speed": true}"#).unwrap();
+        assert_eq!(
+            load_config_at(&p)
+                .get("scan_full_speed")
+                .and_then(|v| v.as_bool()),
+            Some(true)
+        );
+
+        // 同长度内容、但改了值：只靠 len 判断会命中旧缓存，必须靠 mtime
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        fs::write(&p, r#"{"scan_full_speed": false}"#).unwrap();
+        assert_eq!(
+            load_config_at(&p)
+                .get("scan_full_speed")
+                .and_then(|v| v.as_bool()),
+            Some(false),
+            "改了配置必须立刻生效"
+        );
+
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        fs::remove_file(&p).unwrap();
+        assert_eq!(load_config_at(&p), json!({}), "删掉配置要回退为空对象");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn broken_json_falls_back_to_empty_object() {
+        let d = std::env::temp_dir().join(format!("qw-cfg-bad-{}", std::process::id()));
+        let _ = fs::create_dir_all(&d);
+        let p = d.join("config.json");
+        fs::write(&p, "{not json").unwrap();
+        assert_eq!(load_config_at(&p), json!({}));
+        let _ = fs::remove_dir_all(&d);
+    }
 }

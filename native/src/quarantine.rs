@@ -329,8 +329,8 @@ pub(crate) fn add_internal(p: &str, engine: &str, reason: &str) -> Result<String
     if !meta.is_file() {
         return Err("只能隔离单个文件，目录不能直接隔离".into());
     }
-    if meta.file_type().is_symlink() {
-        return Err("符号链接不隔离".into());
+    if crate::util::is_link(&meta) {
+        return Err("符号链接/联接点不隔离".into());
     }
 
     let size = meta.len();
@@ -394,8 +394,8 @@ pub extern "C" fn quarantine_add(
         if !meta.is_file() {
             return fail(buf, len, -3, "只能隔离单个文件，目录不能直接隔离");
         }
-        if meta.file_type().is_symlink() {
-            return fail(buf, len, -3, "符号链接不隔离");
+        if crate::util::is_link(&meta) {
+            return fail(buf, len, -3, "符号链接/联接点不隔离");
         }
 
         let size = meta.len();

@@ -3,7 +3,7 @@
 //! 以前这两件事在 4 个文件里各写了一份，而且 Windows 版的分段判断写错了
 //! （把 RootDir 当成第一段，导致 C:\Windows 其实没被拦住）。
 
-use std::path::{Component, Path};
+use std::path::Path;
 
 pub(crate) fn now_secs() -> u64 {
     std::time::SystemTime::now()
@@ -12,71 +12,88 @@ pub(crate) fn now_secs() -> u64 {
         .unwrap_or(0)
 }
 
-/// 系统关键位置：清理 / 粉碎都走这一套，避免两边判得不一样。
+/// 系统关键位置：清理 / 粉碎 / 下载落盘都走这一套。
+///
+/// 不再用 `Path::components()` 判断：那套逻辑只在 Windows 上把 `\` 当分隔符，
+/// 同一个字符串换个平台（单元测试就在 Linux 上跑）会被当成一整段，
+/// `C:\Windows\System32` 反而判不出来。这里统一先把分隔符归一化再按段比。
 pub(crate) fn is_protected(p: &Path) -> bool {
-    let t = p
-        .to_string_lossy()
-        .trim_end_matches(['\\', '/'])
-        .to_lowercase();
-    if matches!(
-        t.as_str(),
-        "c:" | "c:\\windows" | "/" | "/etc" | "/usr" | "/bin" | "/home"
-    ) {
+    let t = p.to_string_lossy().replace('\\', "/");
+    let t = t.trim_end_matches('/').to_lowercase();
+    if t.is_empty() {
         return true;
     }
-    if !cfg!(windows) {
-        return false;
+    if t == "/" {
+        return true;
     }
 
-    // 只看 Normal 段：Prefix("C:") / RootDir 都不是目录名
-    let mut normals: Vec<String> = Vec::new();
-    let mut first = String::new();
-    for c in p.components() {
-        if let Component::Normal(s) = c {
-            let s = s.to_string_lossy().to_uppercase();
-            if first.is_empty() {
-                first = s.clone();
+    let mut segs: Vec<&str> = t.split('/').filter(|s| !s.is_empty()).collect();
+    // 去掉盘符段；只有盘符本身就是盘根
+    if let Some(f) = segs.first() {
+        if f.len() == 2 && f.ends_with(':') {
+            if segs.len() == 1 {
+                return true;
             }
-            normals.push(s);
+            segs.remove(0);
         }
     }
-    if first.is_empty() {
-        return true; // 盘根 / 空路径
+    let Some(first) = segs.first().copied() else {
+        return true;
+    };
+    let second = segs.get(1).copied().unwrap_or("");
+
+    // POSIX 侧：/etc /usr /bin … 整层拒绝；/home 只拦到「/home」和「/home/用户」这一层，
+    // 用户目录里面的东西照常可以清理。Windows 上不会有前导斜杠，这段自然跳过。
+    if t.starts_with('/') {
+        const POSIX_GUARD: [&str; 10] = [
+            "etc", "usr", "bin", "sbin", "boot", "lib", "lib64", "dev", "proc", "sys",
+        ];
+        if POSIX_GUARD.contains(&first) {
+            return true;
+        }
+        if (first == "home" && segs.len() <= 2) || first == "root" {
+            return true;
+        }
     }
-    let second = normals.get(1).map(String::as_str).unwrap_or("");
-    // 系统目录里的「垃圾子目录」放行，其余一律拒绝：
-    // 清理规则本身就会扫 Prefetch / WER，不能因为父目录叫 Windows 就全拦掉。
-    let allowed_system_junk = match first.as_str() {
-        "WINDOWS" => matches!(second, "TEMP" | "PREFETCH"),
-        "PROGRAMDATA" => {
-            normals.get(1).map(String::as_str) == Some("MICROSOFT")
-                && normals.get(2).map(String::as_str) == Some("WINDOWS")
-                && normals.get(3).map(String::as_str) == Some("WER")
+
+    // 系统目录里的「垃圾子目录」放行：清理规则本身就会扫它们，
+    // 不能因为父目录叫 Windows 就全拦掉。
+    let allowed_system_junk = match first {
+        "windows" => matches!(second, "temp" | "prefetch"),
+        "programdata" => {
+            second == "microsoft" && segs.get(2) == Some(&"windows") && segs.get(3) == Some(&"wer")
         }
         _ => false,
     };
     if allowed_system_junk {
         return false;
     }
-    let guarded = matches!(
-        first.as_str(),
-        "WINDOWS"
-            | "PROGRAM FILES"
-            | "PROGRAM FILES (X86)"
-            | "PROGRAMDATA"
-            | "$RECYCLE.BIN"
-            | "SYSTEM VOLUME INFORMATION"
-            | "BOOT"
-            | "EFI"
-            | "RECOVERY"
-            | "PERFLOGS"
-            | "ESD"
-    );
-    if guarded {
+    if matches!(
+        first,
+        "windows"
+            | "program files"
+            | "program files (x86)"
+            | "programdata"
+            | "$recycle.bin"
+            | "system volume information"
+            | "boot"
+            | "efi"
+            | "recovery"
+            | "perflogs"
+            | "esd"
+    ) {
         return true;
     }
-    // C:\Users\xxx 整层用户目录
-    first == "USERS" && normals.len() <= 2
+    // C:\Users 整层与 C:\Users\xxx 这一层本身
+    first == "users" && segs.len() <= 2
+}
+
+/// 符号链接 / Windows 联接点 / 挂载点，统一判一遍。
+///
+/// 遍历、删除、统计都必须用这个而不是 `is_symlink()`：
+/// 只要有一个指向 `C:\Windows` 的联接点，递归就会穿出边界。
+pub(crate) fn is_link(meta: &std::fs::Metadata) -> bool {
+    meta.file_type().is_symlink() || is_reparse(meta)
 }
 
 /// Windows 的 junction / mount point 也是 reparse point，但 `is_symlink()` 认不出来。

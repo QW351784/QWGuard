@@ -14,6 +14,7 @@ class ScanFxData {
   final double? progress;
   final int hits;
   final int scanned;
+  final int bytes;
 
   const ScanFxData({
     required this.stage,
@@ -22,6 +23,7 @@ class ScanFxData {
     this.progress,
     this.hits = 0,
     this.scanned = 0,
+    this.bytes = 0,
   });
 }
 
@@ -51,7 +53,7 @@ class ScanFxLive extends StatelessWidget {
 /// 扫描动效 —— 360 安全卫士 / 火绒那一路风格，但做成澎湃 OS 4 的克制版：
 /// 双层反向旋转弧 + 绕圈扫掠光束 + 刻度脉冲 + 呼吸光晕 + 中心盾牌 + 进度环。
 ///
-/// 全部挂在 [Ui.tick] 上只重绘不重建，窗口最小化/失焦也一直在动。
+/// 全部挂在 [Ui.tick] 上只重绘不重建；窗口失焦/最小化时全局时钟会停。
 class ScanFx extends StatelessWidget {
   /// 当前阶段文字，如「正在扫描 C:\Users\...」
   final String stage;
@@ -95,19 +97,43 @@ class ScanFx extends StatelessWidget {
           child: SizedBox(
             width: size,
             height: size,
-            child: CustomPaint(
-              painter: _ScanFxPainter(dark: isDark, progress: progress),
+            child: TweenAnimationBuilder<double>(
+              tween: Tween(end: progress ?? 0),
+              duration: Ui.dur('pageTransition', 260),
+              curve: Curves.easeOut,
+              builder: (_, shown, __) => CustomPaint(
+                painter: _ScanFxPainter(
+                  dark: isDark,
+                  progress: progress == null ? null : shown,
+                ),
+              ),
             ),
           ),
         ),
         const SizedBox(height: 14),
-        Text(
-          stage,
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            fontSize: 15,
-            fontWeight: FontWeight.w700,
-            color: isDark ? Colors.white : Colors.black87,
+        AnimatedSwitcher(
+          duration: Ui.dur('pageTransition', 220),
+          switchInCurve: Curves.easeOutCubic,
+          switchOutCurve: Curves.easeIn,
+          transitionBuilder: (child, anim) => FadeTransition(
+            opacity: anim,
+            child: SlideTransition(
+              position: Tween(
+                begin: const Offset(0, 0.12),
+                end: Offset.zero,
+              ).animate(anim),
+              child: child,
+            ),
+          ),
+          child: Text(
+            stage,
+            key: ValueKey(stage),
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              color: isDark ? Colors.white : Colors.black87,
+            ),
           ),
         ),
         if (recent.isNotEmpty) ...[
@@ -119,9 +145,11 @@ class ScanFx extends StatelessWidget {
               children: [
                 for (var i = 0; i < recent.length; i++)
                   Opacity(
-                    opacity: (0.16 + 0.84 * ((i + 1) / recent.length)).clamp(0.0, 1.0),
+                    opacity: (0.16 + 0.84 * ((i + 1) / recent.length))
+                        .clamp(0.0, 1.0),
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 1.6, horizontal: 22),
+                      padding: const EdgeInsets.symmetric(
+                          vertical: 1.6, horizontal: 22),
                       child: SizedBox(
                         width: double.infinity,
                         child: Text(
@@ -154,6 +182,22 @@ class ScanFx extends StatelessWidget {
             ),
           ),
         ],
+        const SizedBox(height: 10),
+        SizedBox(
+          width: math.min(280.0, size * 1.55),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(99),
+            child: LinearProgressIndicator(
+              // 有总数时走真实百分比；流式扫描没有总数时走不确定进度条，
+              // 至少让用户看到“还在动”，而不是只有一圈转环。
+              value: progress,
+              minHeight: 7,
+              backgroundColor: (isDark ? Colors.white : Colors.black)
+                  .withValues(alpha: 0.08),
+              valueColor: const AlwaysStoppedAnimation<Color>(blue),
+            ),
+          ),
+        ),
         const SizedBox(height: 7),
         Text(
           progress == null
@@ -174,186 +218,187 @@ class ScanFx extends StatelessWidget {
   }
 }
 
+const _fxBlue = Color(0xFF2F7BFF);
+const _fxLight = Color(0xFF7FB4FF);
+
+/// 36 条刻度的基准方向，整体旋转一次后复用。
+final List<Offset> _tickDirs = List<Offset>.generate(36, (i) {
+  final a = i * math.pi / 18;
+  return Offset(math.cos(a), math.sin(a));
+});
+
+Path _shieldPath(Offset c, double s) => Path()
+  ..moveTo(c.dx, c.dy - s * 1.15)
+  ..lineTo(c.dx + s * 0.86, c.dy - s * 0.62)
+  ..lineTo(c.dx + s * 0.86, c.dy + s * 0.22)
+  ..quadraticBezierTo(c.dx + s * 0.86, c.dy + s * 0.92, c.dx, c.dy + s * 1.18)
+  ..quadraticBezierTo(
+      c.dx - s * 0.86, c.dy + s * 0.92, c.dx - s * 0.86, c.dy + s * 0.22)
+  ..lineTo(c.dx - s * 0.86, c.dy - s * 0.62)
+  ..close();
+
+Path _checkPath(Offset c, double s) => Path()
+  ..moveTo(c.dx - s * 0.40, c.dy + s * 0.02)
+  ..lineTo(c.dx - s * 0.08, c.dy + s * 0.38)
+  ..lineTo(c.dx + s * 0.46, c.dy - s * 0.34);
+
+/// Shader 只在尺寸/明暗变化时重建，其余资源随 _FxRes 复用。
+class _FxRes {
+  _FxRes(this.size, this.dark)
+      : center = size.center(Offset.zero),
+        r = size.shortestSide / 2 - 16 {
+    final c = center;
+    final rr = r + 9;
+    rect = Rect.fromCircle(center: c, radius: r);
+    rectInner = Rect.fromCircle(center: c, radius: r - 7);
+    rectProgress = Rect.fromCircle(center: c, radius: rr);
+
+    halo = Paint()
+      ..shader = RadialGradient(colors: [
+        _fxBlue.withValues(alpha: dark ? 0.15 : 0.11),
+        _fxBlue.withValues(alpha: 0.0),
+      ]).createShader(Rect.fromCircle(center: c, radius: r * 1.06));
+    ring = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2
+      ..color = (dark ? Colors.white : Colors.black).withValues(alpha: 0.08);
+    tick = Paint()..strokeWidth = 1;
+    arc = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round;
+    sweep = Paint()
+      ..shader = SweepGradient(
+        colors: [
+          _fxBlue.withValues(alpha: 0.0),
+          _fxBlue.withValues(alpha: dark ? 0.24 : 0.17),
+          _fxBlue.withValues(alpha: 0.0),
+        ],
+        stops: const [0.0, 0.10, 0.26],
+      ).createShader(rect);
+    progress = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3
+      ..strokeCap = StrokeCap.round
+      ..shader = const SweepGradient(
+        colors: [Color(0xFF4B96FF), Color(0xFF1C63E0)],
+      ).createShader(rectProgress);
+
+    final s = r * 0.36;
+    shield = _shieldPath(c, s);
+    checkPath = _checkPath(c, s);
+    final shieldRect = Rect.fromCircle(center: c, radius: s * 1.3);
+    shieldFill = Paint()
+      ..shader = const LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [Color(0xFF5AA6FF), Color(0xFF2F7BFF), Color(0xFF1B5FD0)],
+      ).createShader(shieldRect);
+    shieldGloss = Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [
+          Colors.white.withValues(alpha: 0.52),
+          Colors.white.withValues(alpha: 0.0)
+        ],
+      ).createShader(shieldRect);
+    check = Paint()
+      ..color = Colors.white
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = s * 0.16
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    pulse = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5;
+  }
+
+  final Size size;
+  final bool dark;
+  final Offset center;
+  final double r;
+  late final Rect rect;
+  late final Rect rectInner;
+  late final Rect rectProgress;
+  late final Paint halo;
+  late final Paint ring;
+  late final Paint tick;
+  late final Paint arc;
+  late final Paint sweep;
+  late final Paint progress;
+  late final Path shield;
+  late final Path checkPath;
+  late final Paint shieldFill;
+  late final Paint shieldGloss;
+  late final Paint check;
+  late final Paint pulse;
+
+  void draw(Canvas canvas, double t, double? progressValue) {
+    if (r <= 8) return;
+
+    final breathe = 0.5 + 0.5 * math.sin(t * 1.25);
+    canvas.drawCircle(center, r * (0.92 + 0.10 * breathe), halo);
+    canvas.drawCircle(center, r, ring);
+
+    // 刻度：整体旋转一次，逐条只做向量旋转和亮度变化
+    final cosT = math.cos(t * 0.28);
+    final sinT = math.sin(t * 0.28);
+    for (var i = 0; i < 36; i++) {
+      final d = _tickDirs[i];
+      final dir = Offset(d.dx * cosT - d.dy * sinT, d.dx * sinT + d.dy * cosT);
+      final p = 0.35 + 0.65 * (0.5 + 0.5 * math.sin(t * 2.4 + i * 0.55));
+      tick.color = _fxBlue.withValues(alpha: 0.20 * p);
+      canvas.drawLine(
+          center + dir * (r - 9), center + dir * (r - 4 - 2 * p), tick);
+    }
+
+    arc
+      ..color = _fxBlue.withValues(alpha: 0.9)
+      ..strokeWidth = 3.2;
+    canvas.drawArc(rect, t * 1.55, 0.55, false, arc);
+    arc
+      ..color = _fxLight.withValues(alpha: 0.9)
+      ..strokeWidth = 2.2;
+    canvas.drawArc(rectInner, -t * 2.35, 0.42, false, arc);
+
+    // 扫掠：转画布而不是每帧重建 SweepGradient
+    canvas.save();
+    canvas.translate(center.dx, center.dy);
+    canvas.rotate(t * 2.1);
+    canvas.translate(-center.dx, -center.dy);
+    canvas.drawCircle(center, r, sweep);
+    canvas.restore();
+
+    final p = progressValue;
+    if (p != null) {
+      canvas.drawArc(rectProgress, -math.pi / 2,
+          2 * math.pi * p.clamp(0.0, 1.0), false, progress);
+    }
+
+    canvas.drawPath(shield, shieldFill);
+    canvas.drawPath(shield, shieldGloss);
+    canvas.drawPath(checkPath, check);
+    final pulseV = 0.5 + 0.5 * math.sin(t * 2.2);
+    pulse.color = _fxLight.withValues(alpha: 0.20 + 0.30 * pulseV);
+    canvas.drawPath(shield, pulse);
+  }
+}
+
 class _ScanFxPainter extends CustomPainter {
   _ScanFxPainter({required this.dark, this.progress}) : super(repaint: Ui.tick);
 
   final bool dark;
   final double? progress;
 
-  static const _blue = Color(0xFF2F7BFF);
-  static const _light = Color(0xFF7FB4FF);
+  static _FxRes? _cache;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final t = Ui.tick.value;
-    final center = size.center(Offset.zero);
-    final base = size.shortestSide / 2 - 16;
-    if (base <= 8) return;
-
-    _halo(canvas, center, base, t);
-    _ring(canvas, center, base);
-    _ticks(canvas, center, base, t);
-    _arc(canvas, center, base, t * 1.55, 0.55, 3.2, _blue);
-    _arc(canvas, center, base - 7, -t * 2.35, 0.42, 2.2, _light);
-    _sweep(canvas, center, base, t);
-    _progress(canvas, center, base);
-    _shield(canvas, center, base, t);
-  }
-
-  /// 呼吸光晕
-  void _halo(Canvas canvas, Offset c, double r, double t) {
-    final breathe = 0.5 + 0.5 * math.sin(t * 1.25);
-    canvas.drawCircle(
-      c,
-      r * (0.92 + 0.10 * breathe),
-      Paint()
-        ..shader = RadialGradient(
-          colors: [
-            _blue.withOpacity(dark ? 0.15 : 0.11),
-            _blue.withOpacity(0.0),
-          ],
-        ).createShader(Rect.fromCircle(center: c, radius: r * 1.06)),
-    );
-  }
-
-  /// 底环
-  void _ring(Canvas canvas, Offset c, double r) {
-    canvas.drawCircle(
-      c,
-      r,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2
-        ..color = (dark ? Colors.white : Colors.black).withOpacity(0.08),
-    );
-  }
-
-  /// 刻度脉冲
-  void _ticks(Canvas canvas, Offset c, double r, double t) {
-    for (var i = 0; i < 36; i++) {
-      final a = i * math.pi / 18 + t * 0.28;
-      final pulse = 0.35 + 0.65 * (0.5 + 0.5 * math.sin(t * 2.4 + i * 0.55));
-      final dir = Offset(math.cos(a), math.sin(a));
-      canvas.drawLine(
-        c + dir * (r - 9),
-        c + dir * (r - 4 - 2 * pulse),
-        Paint()
-          ..color = _blue.withOpacity(0.20 * pulse)
-          ..strokeWidth = 1,
-      );
-    }
-  }
-
-  /// 旋转弧
-  void _arc(Canvas canvas, Offset c, double r, double start, double sweep,
-      double width, Color color) {
-    canvas.drawArc(
-      Rect.fromCircle(center: c, radius: r),
-      start,
-      sweep,
-      false,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = width
-        ..strokeCap = StrokeCap.round
-        ..color = color.withOpacity(0.9),
-    );
-  }
-
-  /// 绕圈扫掠光束
-  void _sweep(Canvas canvas, Offset c, double r, double t) {
-    canvas.drawCircle(
-      c,
-      r,
-      Paint()
-        ..shader = SweepGradient(
-          colors: [
-            _blue.withOpacity(0.0),
-            _blue.withOpacity(dark ? 0.24 : 0.17),
-            _blue.withOpacity(0.0),
-          ],
-          stops: const [0.0, 0.10, 0.26],
-          transform: GradientRotation(t * 2.1),
-        ).createShader(Rect.fromCircle(center: c, radius: r)),
-    );
-  }
-
-  /// 进度环
-  void _progress(Canvas canvas, Offset c, double r) {
-    final p = progress;
-    if (p == null) return;
-    final rr = r + 9;
-    canvas.drawArc(
-      Rect.fromCircle(center: c, radius: rr),
-      -math.pi / 2,
-      2 * math.pi * p.clamp(0.0, 1.0),
-      false,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 3
-        ..strokeCap = StrokeCap.round
-        ..shader = const SweepGradient(
-          colors: [Color(0xFF4B96FF), Color(0xFF1C63E0)],
-        ).createShader(Rect.fromCircle(center: c, radius: rr)),
-    );
-  }
-
-  /// 中心盾牌 + 呼吸描边
-  void _shield(Canvas canvas, Offset c, double r, double t) {
-    final s = r * 0.36;
-    final path = Path()
-      ..moveTo(c.dx, c.dy - s * 1.15)
-      ..lineTo(c.dx + s * 0.86, c.dy - s * 0.62)
-      ..lineTo(c.dx + s * 0.86, c.dy + s * 0.22)
-      ..quadraticBezierTo(c.dx + s * 0.86, c.dy + s * 0.92, c.dx, c.dy + s * 1.18)
-      ..quadraticBezierTo(c.dx - s * 0.86, c.dy + s * 0.92, c.dx - s * 0.86, c.dy + s * 0.22)
-      ..lineTo(c.dx - s * 0.86, c.dy - s * 0.62)
-      ..close();
-
-    final rect = Rect.fromCircle(center: c, radius: s * 1.3);
-    canvas.drawPath(
-      path,
-      Paint()
-        ..shader = const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFF5AA6FF), Color(0xFF2F7BFF), Color(0xFF1B5FD0)],
-        ).createShader(rect),
-    );
-    // 顶部高光
-    canvas.drawPath(
-      path,
-      Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Colors.white.withOpacity(0.52), Colors.white.withOpacity(0.0)],
-        ).createShader(rect),
-    );
-
-    // 对勾
-    canvas.drawPath(
-      Path()
-        ..moveTo(c.dx - s * 0.40, c.dy + s * 0.02)
-        ..lineTo(c.dx - s * 0.08, c.dy + s * 0.38)
-        ..lineTo(c.dx + s * 0.46, c.dy - s * 0.34),
-      Paint()
-        ..color = Colors.white
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = s * 0.16
-        ..strokeCap = StrokeCap.round
-        ..strokeJoin = StrokeJoin.round,
-    );
-
-    // 呼吸描边
-    final pulse = 0.5 + 0.5 * math.sin(t * 2.2);
-    canvas.drawPath(
-      path,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.5
-        ..color = _light.withOpacity(0.20 + 0.30 * pulse),
-    );
+    final c = _cache;
+    final res = (c != null && c.size == size && c.dark == dark)
+        ? c
+        : (_cache = _FxRes(size, dark));
+    res.draw(canvas, Ui.tick.value, progress);
   }
 
   @override

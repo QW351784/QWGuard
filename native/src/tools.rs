@@ -217,7 +217,9 @@ fn shred_walk(
         failed.push(format!("{}: 不存在", path.display()));
         return;
     };
-    if meta.file_type().is_symlink() {
+    // 关键：只判 is_symlink() 不够，Windows 的 junction 不是 symlink。
+    // 选中目录里放一个指向 C:\Windows 的联接点，粉碎就会穿过去删系统文件。
+    if crate::util::is_link(&meta) {
         return;
     }
     if meta.is_file() {

@@ -20,9 +20,12 @@ static CLEAN_FILES: AtomicU64 = AtomicU64::new(0);
 static CLEAN_BYTES: AtomicU64 = AtomicU64::new(0);
 static CLEAN_CUR: Mutex<String> = Mutex::new(String::new());
 
+mod cloud;
 mod engines;
+mod pyas_rules;
 pub mod ext;
 mod installer;
+mod roundwin;
 
 /// FFI 边界 panic 屏障：任何内部 panic 都转成 -4，绝不让整个进程 abort。
 #[macro_export]
@@ -46,6 +49,7 @@ macro_rules! ffi_guard_none {
     };
 }
 
+pub mod pack;
 mod proc;
 pub mod quarantine;
 mod runtime;
@@ -105,12 +109,32 @@ pub(crate) fn fail(buf: *mut u8, len: usize, code: i32, msg: &str) -> i32 {
 
 /// 原子写：先落 .tmp 再 rename，断电也不会留下半截 JSON
 pub(crate) fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
+    use std::io::Write as _;
     let tmp = path.with_extension("tmp");
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
     }
-    fs::write(&tmp, text)?;
-    fs::rename(&tmp, path)
+    {
+        let mut f = fs::File::create(&tmp)?;
+        f.write_all(text.as_bytes())?;
+        // 落盘再改名：断电时最多丢掉这次修改，不会留下半截 JSON
+        // 把配置、密码记录、隔离索引整段读坏。
+        f.sync_all()?;
+    }
+    // Windows 上杀软/索引器偶尔会短暂占用目标文件，重命名会失败。
+    // 重试几次比直接丢掉这次保存划算。
+    let mut last = None;
+    for i in 0..4 {
+        match fs::rename(&tmp, path) {
+            Ok(()) => return Ok(()),
+            Err(e) => {
+                last = Some(e);
+                std::thread::sleep(std::time::Duration::from_millis(15 * (i + 1)));
+            }
+        }
+    }
+    let _ = fs::remove_file(&tmp);
+    Err(last.unwrap_or_else(|| std::io::Error::other("保存失败")))
 }
 
 pub(crate) fn cstr(p: *const c_char) -> Option<String> {
@@ -157,7 +181,7 @@ pub(crate) fn dir_size(path: &Path, depth: usize) -> u64 {
     let Ok(meta) = fs::symlink_metadata(path) else {
         return 0;
     };
-    if meta.file_type().is_symlink() {
+    if crate::util::is_link(&meta) {
         return 0;
     }
     if meta.is_file() {
@@ -299,6 +323,13 @@ fn hw_static() -> &'static HwStatic {
         let mut cpu_cores = sys.cpus().len();
         // sysinfo 偶尔拿不到型号/核心数，退回 Windows CIM（只查一次，之后缓存）
         if cpu_name.is_empty() || cpu_cores == 0 {
+            // 先读注册表（不依赖 PowerShell，几十毫秒）；
+            // 拿不到再退回 CIM，CIM 现在有 8 秒硬超时，不会卡死。
+            if cpu_name.is_empty() {
+                if let Some(n) = ext::cpu_from_registry() {
+                    cpu_name = n;
+                }
+            }
             if let Some((n, c)) = ext::ps_cpu() {
                 if cpu_name.is_empty() {
                     cpu_name = n;
@@ -443,6 +474,7 @@ pub extern "C" fn get_hardware_metrics(buf: *mut u8, len: usize) -> i32 {
         sys.refresh_cpu_usage();
         sys.refresh_memory();
         let load = round1(sys.global_cpu_info().cpu_usage());
+        let cpu_freq_mhz = sys.cpus().first().map(|c| c.frequency()).unwrap_or(0);
         let used_gb = round1(sys.used_memory() as f32 / 1073741824.0);
         drop(sys);
 
@@ -455,6 +487,7 @@ pub extern "C" fn get_hardware_metrics(buf: *mut u8, len: usize) -> i32 {
                 "cpu_name": stat.cpu_name,
                 "cpu_cores": stat.cpu_cores,
                 "cpu_load": load,
+                "cpu_freq_mhz": cpu_freq_mhz,
                 "mem_total_gb": stat.mem_total_gb,
                 "mem_used_gb": used_gb,
                 "memory_total_gb": stat.mem_total_gb,
@@ -520,12 +553,6 @@ pub(crate) fn rules() -> Vec<(&'static str, &'static str, &'static str, &'static
                 "BleachBit",
                 "Edge 缓存",
             ),
-            (
-                "firefox",
-                "%LOCALAPPDATA%\\Mozilla\\Firefox\\Profiles",
-                "BleachBit",
-                "Firefox 缓存",
-            ),
         ]
     } else {
         vec![
@@ -535,36 +562,48 @@ pub(crate) fn rules() -> Vec<(&'static str, &'static str, &'static str, &'static
     }
 }
 
-/// 逐文件统计体积，顺便把当前文件写进进度（前端拿它滚动显示）
+/// 逐文件统计体积，顺便把当前文件写进进度（前端拿它滚动显示）。
+/// 目录内部用 rayon 并行；每个文件同时累加全局 CLEAN_FILES/CLEAN_BYTES，
+/// 这样多个垃圾目录并行时进度不会互相覆盖，也不会一直显示 0B。
 pub(crate) fn walk_stat(dir: &Path, files: &mut u64, bytes: &mut u64, depth: usize) {
-    if depth > 14 {
-        return;
-    }
-    let Ok(rd) = fs::read_dir(dir) else { return };
-    for e in rd.flatten() {
-        // 必须用 symlink_metadata：Windows 上 e.metadata() 会跟随 junction，
-        // Temp 目录里只要有一个指向 C:\ 的联接点，这次统计就变成全盘遍历，
-        // 界面上 15 分钟也只显示「已扫 0 个文件」。
-        let Ok(md) = fs::symlink_metadata(e.path()) else {
-            continue;
-        };
-        if md.file_type().is_symlink() {
-            continue;
+    fn rec(dir: &Path, depth: usize, files: &AtomicU64, bytes: &AtomicU64) {
+        if depth > 14 {
+            return;
         }
-        if md.is_dir() {
-            walk_stat(&e.path(), files, bytes, depth + 1);
-        } else {
-            *files += 1;
-            *bytes += md.len();
-            if *files % 40 == 0 {
-                if let Ok(mut g) = CLEAN_CUR.lock() {
-                    *g = e.path().to_string_lossy().to_string();
-                }
-                CLEAN_FILES.store(*files, Ordering::Relaxed);
-                CLEAN_BYTES.store(*bytes, Ordering::Relaxed);
+        let Ok(rd) = fs::read_dir(dir) else { return };
+        let entries: Vec<_> = rd.flatten().collect();
+        entries.par_iter().for_each(|e| {
+            // 必须用 symlink_metadata：Windows 上 e.metadata() 会跟随 junction，
+            // Temp 目录里只要有一个指向 C:\ 的联接点，这次统计就变成全盘遍历，
+            // 界面上 15 分钟也只显示「已扫 0 个文件」。
+            let Ok(md) = fs::symlink_metadata(e.path()) else {
+                return;
+            };
+            if crate::util::is_link(&md) {
+                return;
             }
-        }
+            if md.is_dir() {
+                rec(&e.path(), depth + 1, files, bytes);
+            } else {
+                let len = md.len();
+                files.fetch_add(1, Ordering::Relaxed);
+                bytes.fetch_add(len, Ordering::Relaxed);
+                let seen = CLEAN_FILES.fetch_add(1, Ordering::Relaxed) + 1;
+                CLEAN_BYTES.fetch_add(len, Ordering::Relaxed);
+                if seen % 8 == 0 {
+                    if let Ok(mut g) = CLEAN_CUR.lock() {
+                        *g = e.path().to_string_lossy().to_string();
+                    }
+                }
+            }
+        });
     }
+
+    let f = AtomicU64::new(0);
+    let b = AtomicU64::new(0);
+    rec(dir, depth, &f, &b);
+    *files += f.load(Ordering::Relaxed);
+    *bytes += b.load(Ordering::Relaxed);
 }
 
 /// 清理范围扫描：quick 内置垃圾目录 / full 全部固定盘的系统级垃圾 / custom 指定目录
@@ -591,16 +630,33 @@ pub extern "C" fn cleanup_scan_mode(
         let mut items = Vec::new();
         let mut total = 0u64;
 
-        // 1) 内置垃圾目录：多个目录并行统计（rayon 保证结果顺序不变）。
-        // 以前 8 个目录一个接一个走，Temp 里几十万个小文件就卡在那儿；
-        // 现在每个目录一个任务，按核心数同时跑。
-        let scanned: Vec<(String, String, String, u64, String)> = rules()
-            .into_par_iter()
-            .filter_map(|(id, raw, source, category)| {
-                let p = expand(raw)?;
-                if !p.exists() {
-                    return None;
+        // 1) 内置垃圾目录。
+        // - custom 模式只扫用户指定目录，不再先偷偷跑一遍 Temp/浏览器缓存；
+        // - 同一路径只扫一次（%TEMP% 和 %LOCALAPPDATA%\Temp 经常是同一个目录）；
+        // - 每个目录内部交给 walk_stat 的 rayon 并行遍历，避免 Temp 里
+        //   几十万个小文件把一个线程卡死。
+        let mut builtin: Vec<(
+            &'static str,
+            &'static str,
+            &'static str,
+            &'static str,
+            PathBuf,
+        )> = Vec::new();
+        if mode != "custom" {
+            let mut seen = std::collections::HashSet::new();
+            for (id, raw, source, category) in rules() {
+                let Some(p) = expand(raw) else { continue };
+                let key = fs::canonicalize(&p).unwrap_or_else(|_| p.clone());
+                if !seen.insert(key) {
+                    continue;
                 }
+                builtin.push((id, raw, source, category, p));
+            }
+        }
+
+        let scanned: Vec<(String, String, String, u64, String)> = builtin
+            .into_par_iter()
+            .filter_map(|(id, _raw, source, category, p)| {
                 if let Ok(mut g) = CLEAN_CUR.lock() {
                     *g = format!("定位 {}", category);
                 }
@@ -778,7 +834,7 @@ pub(crate) fn wipe(
         failed.push(format!("{}: 不存在", path.display()));
         return;
     };
-    if meta.file_type().is_symlink() || crate::util::is_reparse(&meta) {
+    if crate::util::is_link(&meta) {
         return;
     }
     if meta.is_file() {
@@ -876,6 +932,10 @@ pub(crate) fn run_engine(engine: &str, target: &str) -> Result<(bool, Vec<String
         "yara" => return Ok(crate::engines::yara_scan(target)),
         "signature" => return Ok(crate::engines::signature_scan(target)),
         "heuristic" => return Ok(crate::engines::heuristic_scan(target)),
+        // 云查杀：单文件接口，查 SHA-256，不上传文件
+        "cloud" => {
+            return crate::cloud::scan_single(Path::new(target));
+        }
         _ => return Err("未知引擎".into()),
     };
 
@@ -1067,6 +1127,82 @@ pub extern "C" fn rules_import(src: *const c_char, buf: *mut u8, len: usize) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 白名单前缀归一化：盘符根必须被丢掉，否则一条 `C:` 就放行整个盘
+    #[test]
+    fn wl_prefix_normalizes_and_blocks_drive_root() {
+        assert!(crate::ext::wl_prefix("C:").is_none());
+        assert!(crate::ext::wl_prefix("c:\\").is_none());
+        assert!(crate::ext::wl_prefix("").is_none());
+        assert_eq!(
+            crate::ext::wl_prefix("C:\\Tools\\X").unwrap(),
+            "c:/tools/x/"
+        );
+        assert_eq!(crate::ext::wl_prefix("D:/Game/").unwrap(), "d:/game/");
+    }
+
+    /// 系统关键目录判定（Unix）：整层拒绝，家目录里的子目录照常放行
+    #[cfg(not(windows))]
+    #[test]
+    fn protected_paths_unix() {
+        use std::path::Path;
+        assert!(crate::util::is_protected(Path::new("/etc")));
+        assert!(crate::util::is_protected(Path::new("/etc/passwd")));
+        assert!(crate::util::is_protected(Path::new("/usr/lib/x")));
+        assert!(crate::util::is_protected(Path::new("/boot/vmlinuz")));
+        assert!(crate::util::is_protected(Path::new("/home/alice")));
+        assert!(!crate::util::is_protected(Path::new(
+            "/home/alice/Downloads"
+        )));
+        assert!(!crate::util::is_protected(Path::new("/tmp/x")));
+    }
+
+    /// 系统关键目录判定（Windows）：Windows 目录整层拒绝，但 Prefetch/Temp 要放行
+    #[cfg(windows)]
+    #[test]
+    fn protected_paths_windows() {
+        use std::path::Path;
+        assert!(crate::util::is_protected(Path::new(
+            "C:\\Windows\\System32"
+        )));
+        assert!(crate::util::is_protected(Path::new("C:\\Program Files\\x")));
+        assert!(!crate::util::is_protected(Path::new(
+            "C:\\Windows\\Prefetch"
+        )));
+        assert!(!crate::util::is_protected(Path::new(
+            "C:\\Users\\a\\AppData\\Local\\Temp"
+        )));
+    }
+
+    /// 安装包 payload：写出来能被 ZipArchive 原样读回（Zstd 条目）
+    #[test]
+    fn pack_roundtrip_zstd() {
+        use std::io::Read as _;
+        let base = std::env::temp_dir().join(format!("qwpack-{}", std::process::id()));
+        let src = base.join("src");
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(src.join("data")).unwrap();
+        fs::write(src.join("a.txt"), b"hello qwguard").unwrap();
+        fs::write(src.join("data/b.bin"), vec![7u8; 4096]).unwrap();
+
+        let out = base.join("p.zip");
+        let (raw, n) = crate::pack::pack_dir(&src, &out).unwrap();
+        assert_eq!(n, 2);
+        assert_eq!(raw, 13 + 4096);
+
+        let mut za = zip::ZipArchive::new(fs::File::open(&out).unwrap()).unwrap();
+        assert_eq!(za.len(), 2);
+        let mut s = String::new();
+        za.by_name("a.txt").unwrap().read_to_string(&mut s).unwrap();
+        assert_eq!(s, "hello qwguard");
+        let mut b = Vec::new();
+        za.by_name("data/b.bin")
+            .unwrap()
+            .read_to_end(&mut b)
+            .unwrap();
+        assert_eq!(b.len(), 4096);
+        let _ = fs::remove_dir_all(&base);
+    }
 
     #[test]
     fn ffi_panic_is_caught() {

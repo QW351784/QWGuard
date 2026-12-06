@@ -4,6 +4,7 @@ class I18n {
 
   static const Map<String, String> _zh = {
     'app': 'QW 安全电脑管家',
+    'home': '首页',
     'hw': '硬件检测',
     'clean': '系统清理',
     'scan': '病毒查杀',
@@ -59,6 +60,7 @@ class I18n {
 
   static const Map<String, String> _en = {
     'app': 'QW PC Security Suite',
+    'home': 'Home',
     'hw': 'Hardware',
     'clean': 'Cleanup',
     'scan': 'Antivirus',

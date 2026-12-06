@@ -13,6 +13,7 @@ use std::ffi::c_char;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::ext::{cfg_dir, load_config, save_config};
@@ -374,6 +375,14 @@ pub extern "C" fn security_settings(buf: *mut u8, len: usize) -> i32 {
                 "silent_update": g("silent_update", json!(true)),
                 "scan_full_speed": g("scan_full_speed", json!(true)),
                 "strict_mode": g("strict_mode", json!(true)),
+                "cloud_enabled": g("cloud_enabled", json!(false)),
+                "cloud_provider": g("cloud_provider", json!("virustotal")),
+                "cloud_endpoint": g("cloud_endpoint", json!("")),
+                "cloud_scope": g("cloud_scope", json!("executables")),
+                "cloud_max_files": g("cloud_max_files", json!(40)),
+                "cloud_timeout_secs": g("cloud_timeout_secs", json!(8)),
+                "cloud_api_key_set": !g("cloud_api_key", json!(""))
+                    .as_str().unwrap_or("").is_empty(),
                 "trust_dir": g("trust_dir", json!([])),
                 "autostart_enabled": g("autostart_enabled", json!(false)),
                 "bg_last_clean": g("bg_last_clean", json!(0)),
@@ -406,7 +415,16 @@ pub extern "C" fn security_set(
                 .map(|m| m == 0 || (5..=10_080).contains(&m))
                 .unwrap_or(false),
             "idle_only" | "silent_update" | "autostart_enabled" | "scan_full_speed"
-            | "strict_mode" => parsed.is_boolean(),
+            | "strict_mode" | "cloud_enabled" => parsed.is_boolean(),
+            "cloud_provider" => matches!(parsed.as_str(), Some("virustotal" | "pyas" | "generic")),
+            "cloud_scope" => matches!(parsed.as_str(), Some("executables" | "suspicious" | "all" | "off")),
+            "cloud_max_files" => parsed.as_u64().map(|n| (1..=200).contains(&n)).unwrap_or(false),
+            "cloud_timeout_secs" => parsed.as_u64().map(|n| (3..=30).contains(&n)).unwrap_or(false),
+            "cloud_endpoint" => parsed.as_str().map(|s| {
+                (s.is_empty() || s.starts_with("https://") || s.starts_with("http://"))
+                    && s.len() <= 512
+            }).unwrap_or(false),
+            "cloud_api_key" => parsed.as_str().map(|s| s.len() <= 1024).unwrap_or(false),
             "virus_action" => matches!(parsed.as_str(), Some("auto" | "ask" | "record")),
             "trust_dir" => parsed.is_array(),
             _ => false,
@@ -431,10 +449,21 @@ pub extern "C" fn security_set(
 
 // ================= 空闲判定 =================
 
+/// 复用同一个 System：以前每次判定都 `System::new()` 重建一遍
+/// （分配内部表、重新枚举 CPU/内存），后台每隔几十秒白跑一次。
+/// 现在只保留一个实例，每次只刷新需要的两三项。
+static IDLE_SYS: OnceLock<Mutex<sysinfo::System>> = OnceLock::new();
+
+fn idle_sys() -> &'static Mutex<sysinfo::System> {
+    IDLE_SYS.get_or_init(|| Mutex::new(sysinfo::System::new()))
+}
+
 /// 系统是否空闲：CPU 负载低于 20% 且内存有 25% 以上空余
 pub(crate) fn is_idle() -> bool {
-    use sysinfo::System;
-    let mut sys = System::new();
+    let Ok(mut sys) = idle_sys().lock() else {
+        // 拿不到锁说明另一轮正在采样，这轮直接放过，不阻塞后台线程
+        return true;
+    };
     sys.refresh_cpu_usage();
     // 两次采样取平均，第一次刚 new 出来是 0
     std::thread::sleep(Duration::from_millis(600));
