@@ -215,14 +215,18 @@ class _SetupAppState extends State<SetupApp> {
     final desktopIcon = _desktopIcon;
     final autostart = _autostart;
     Map<String, dynamic> r;
+    final rp = ReceivePort();
     try {
-      r = await Isolate.run(() => Api.installRun(
-            src,
-            installDir,
-            desktopIcon: desktopIcon,
-            autostart: autostart,
-          ));
+      // Isolate.run 仍会把闭包的上下文一起序列化；在 Flutter 里闭包很容易
+      // 间接带上 State / FocusNode。改成顶层函数 + 显式消息，只传字符串和 bool。
+      await Isolate.spawn<List<Object?>>(
+        _installEntry,
+        [rp.sendPort, src, installDir, desktopIcon, autostart],
+      );
+      final msg = await rp.first;
+      r = (msg as Map).cast<String, dynamic>();
     } finally {
+      rp.close();
       timer.cancel();
     }
     final ok = r['success'] == true;
@@ -905,4 +909,20 @@ class _GlowBarPainter extends CustomPainter {
       old.t != t ||
       old.color != color ||
       old.dark != dark;
+}
+
+/// 顶层入口：只接收可发送的基本类型，避免闭包捕获 UI 对象。
+void _installEntry(List<Object?> args) {
+  final port = args[0] as SendPort;
+  try {
+    final r = Api.installRun(
+      args[1] as String,
+      args[2] as String,
+      desktopIcon: args[3] as bool,
+      autostart: args[4] as bool,
+    );
+    port.send(r);
+  } catch (e) {
+    port.send(<String, dynamic>{'success': false, 'message': '安装失败：$e'});
+  }
 }
