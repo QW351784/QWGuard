@@ -123,6 +123,10 @@ jobs:
             if (Test-Path $setupErr) { "setup-error: $(Get-Content $setupErr -Raw)"; break }
           }
           "install-ok=$ok"
+          $ur = Join-Path $env:TEMP "qw_update_result.txt"
+          if (Test-Path $ur) { "update-result: $(Get-Content $ur -Raw)" }
+          $se = Join-Path $env:TEMP "qw_setup_error.txt"
+          if (Test-Path $se) { "setup-error: $(Get-Content $se -Raw)" }
           Get-Process | Where-Object { $_.ProcessName -match 'QWGuard|qw_setup|dxdiag|system_toolbox' } |
             Select-Object ProcessName, Id | Format-Table | Out-String | Write-Host
           if (-not $ok) { throw "installer did not finish in 4 minutes" }
