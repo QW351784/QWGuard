@@ -1,0 +1,63 @@
+name: Test task4 installer
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feat/rust-flutter-multiplatform
+    paths:
+      - ".github/workflows/test-installer-task4.yml"
+      - "installer/**"
+      - "native/src/bin/qw_setup.rs"
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  smoke:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download task4 installer artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: qwguard-windows-x64-task4-installer
+          run-id: 47741165992
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: artifact
+
+      - name: Silent install and verify backend file
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem artifact -Recurse -Filter "QWGuard-Setup-task4.exe" | Select-Object -First 1
+          if (-not $exe) { throw "installer exe not found in artifact" }
+          $dir = Join-Path $env:RUNNER_TEMP "QWGuardInstall"
+          Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
+          $p = Start-Process -FilePath $exe.FullName -ArgumentList "--silent", "--dir=$dir" -Wait -PassThru -NoNewWindow
+          "installer exit=$($p.ExitCode)"
+          if ($p.ExitCode -ne 0) { throw "installer exit code $($p.ExitCode)" }
+          $app = Join-Path $dir "QWGuard.exe"
+          if (-not (Test-Path $app)) { throw "QWGuard.exe missing at $dir" }
+          Get-ChildItem $dir | Select-Object Name, Length
+          $backend = Join-Path $dir "render-backend.txt"
+          if (Test-Path $backend) {
+            $value = (Get-Content $backend -Raw).Trim()
+            "render-backend=$value"
+            if ($value -notin @("d3d12", "d3d11")) { throw "invalid render backend: $value" }
+          } else {
+            "render-backend.txt not generated; detect script may be absent"
+          }
+          "installed=$dir"
+
+      - name: Upload install log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qwguard-task4-install-smoke
+          if-no-files-found: ignore
+          path: |
+            ${{ runner.temp }}/QWGuardInstall/*.txt
+            ${{ runner.temp }}/QWGuardInstall/QWGuard.exe
