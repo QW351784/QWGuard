@@ -27,9 +27,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build Rust core
+        run: cargo build --release --manifest-path native/Cargo.toml
+
       - name: Build SwiftUI shell
         working-directory: shells/macos-swiftui
-        run: swift build -c release
+        env:
+          LIBRARY_PATH: ${{ github.workspace }}/native/target/release
+        run: |
+          swift build -c release
+          cp "$GITHUB_WORKSPACE/native/target/release/libtoolkit_native.dylib" .build/release/
+          otool -L .build/release/QWGuardSwiftUI | head -20
 
       - name: Verify architecture
         working-directory: shells/macos-swiftui
@@ -41,4 +52,6 @@ jobs:
         with:
           name: qwguard-macos-swiftui-${{ matrix.arch }}
           if-no-files-found: error
-          path: shells/macos-swiftui/.build/release/QWGuardSwiftUI
+          path: |
+            shells/macos-swiftui/.build/release/QWGuardSwiftUI
+            shells/macos-swiftui/.build/release/libtoolkit_native.dylib
