@@ -183,7 +183,9 @@ class _SetupAppState extends State<SetupApp> {
     final exe = Platform.resolvedExecutable;
     final src = File(exe).parent.path;
     final pre = Api.installPrecheck(src);
-    if (pre['success'] != true) {
+    // 静默安装不在 UI 层拦截：install_run 会做 manifest 校验并给出明确错误，
+    // 预检失败还停在窗口里只会让无人值守安装永远等不到结果。
+    if (pre['success'] != true && !widget.silent) {
       setState(() {
         _busy = false;
         _step = 1;
