@@ -1,45 +1,44 @@
 # QWGuard 1.2.0 多平台构建矩阵
 
-更新时间：2026-12-07 17:05
+更新时间：2026-12-07 17:15
 
-## 已确认（run #3）
+## 第 3 项：Windows / Linux / macOS 六个平台产物
 
-工作流：Build Rust + Flutter multi-platform #3
-状态：Success，总时长 51 分 9 秒，Flutter 3.50.2。
+| 平台 | 架构 | 工作流 | 状态 | 产物 | 大小 | SHA-256 |
+|---|---|---|---|---|---|---|
+| Windows 10/11 | x64 | Build Rust + Flutter multi-platform #3 | 成功 | qwguard-windows-x64 | 510 MB | 044e392957615ade544ce6c9fad325f8bf2700888a6c25cd4629ed1b0e921063 |
+| Windows 10/11 | ARM64 | Build Windows ARM64 #6 | 成功 | qwguard-windows-arm64 | 29.1 MB | 6d5872f7bfa582f1644829cce1636819d1ba922ae97987447537efdce724bea4 |
+| Linux | x64 | Build Rust + Flutter multi-platform #3 | 成功 | qwguard-linux-x64 | 429 MB | 0dc0f2303aa15e3dcfbb550283a193cfe7ecf0ff211b7b7185dc9e0ab1198224 |
+| Linux | ARM64 | Build Linux ARM64 #7 | 成功 | qwguard-linux-arm64 | 29.2 MB | 57087244fba5d594a939f89b71b9b5ab82f47ca8fc36ac0d0209d8917056db0a |
+| macOS | x64 | Build Rust + Flutter multi-platform #3 | 成功 | qwguard-macos-x64 | 1.03 GB | 69bb75f07bbc15f64018aaff014f67787d82dc8448e85f7f0c8f11be7852b3cd |
+| macOS | ARM64 | Build Rust + Flutter multi-platform #3 | 成功 | qwguard-macos-arm64 | 1.02 GB | 4394c4d02c8c9d088a4f2f21e8920e87b742d3d3edb73de061ea9348eaa5e8dd |
 
-| 平台 | 架构 | 状态 | 产物 | 大小 |
-|---|---|---|---|---|
-| Windows 10/11 | x64 | 构建通过 | qwguard-windows-x64 | 510 MB |
-| Linux | x64 | 构建通过 | qwguard-linux-x64 | 429 MB |
-| macOS | x64 | 构建通过 | qwguard-macos-x64 | 1.03 GB |
-| macOS | ARM64 | 构建通过 | qwguard-macos-arm64 | 1.02 GB |
+## 产物架构校验
 
+- Linux ARM64：`system_toolbox`、`libapp.so` 均为 ELF 64-bit ARM aarch64。
+- Windows ARM64：`QWGuard.exe`、`toolkit_native.dll` 均为 PE32+ AArch64；同目录 `flutter_windows.dll`、`cnativeapi.dll`、`dartjni.dll` 等插件已随 ARM64 包输出。
 
-## 最新进展（2026-12-07 17:05）
+## ARM64 关键修复
 
 ### Linux ARM64
 
-Build Linux ARM64 #7 成功，10 分 9 秒，产物 `qwguard-linux-arm64` 29.2 MB，SHA-256 `57087244fba5d594a939f89b71b9b5ab82f47ca8fc36ac0d0209d8917056db0a`。本地产物 `system_toolbox` 与 `libapp.so` 均为 ELF 64-bit ARM aarch64。
-
-关键修复：官方 Linux Flutter 归档只带 x64 Dart，qemu 跑 Dart JIT 会 SIGSEGV；改为在 Flutter 缓存里替换为 ARM64 Dart SDK 3.14.2，删掉 flutter_tools 快照重建，Flutter 工具原生运行。
+官方 Linux Flutter 归档只带 x64 Dart，qemu 跑 Dart JIT 会 SIGSEGV。改为替换 Flutter 缓存中的 Dart SDK 为 ARM64 Dart 3.14.2，删除 `flutter_tools.snapshot` / `.stamp` 后原生重建，Flutter 工具、CMake、Ninja 全部在 ARM64 runner 原生运行。
 
 ### Windows ARM64
 
-Flutter ARM64 AOT 已打通；#5 失败在 `accessibility_manager.obj` 的 LNK1112：x64 object 链进 ARM64。已修 Flutter `visual_studio.dart`，原生资产编译强制 `Hostarm64\arm64` 的 cl/lib/link 与 `vcvarsarm64.bat`。#6 正在构建，尚未出 artifact。
+Flutter 官方 Windows 归档只有 x64 SDK，但引擎存储有 `windows-arm64` / `windows-arm64-release` 包。构建时手动安装 Flutter 3.50.2 x64 SDK，补 ARM64 引擎包，并 patch `build_windows.dart` 把默认 target 固定为 `windows-arm64`。
 
-## 剩余问题
-
-Windows ARM64 仍需等 #6 链接与 staging 结果；Linux ARM64 已解决。官方 x64 Flutter 归档不能直接当 ARM64 原生 SDK，Linux 已用 ARM64 Dart 替换，Windows 已用 ARM64 引擎包 + MSVC ARM64 工具链。
+第二轮失败是原生资产 `accessibility_manager.obj` 被 x64 MSVC 编译后链进 ARM64，报 LNK1112。patch `visual_studio.dart`，强制 `cl/lib/link` 使用 `Hostarm64\arm64`，`vcvarsarm64.bat` 提供 ARM64 环境，之后 CMake 识别为 `Hostarm64/arm64/cl.exe`，构建通过。
 
 ## 渲染
 
-Windows：app/windows/runner/main.cpp 强制 ImpellerSwitch::Enabled，保留 Impeller 单渲染路径。
-Linux：app/linux/runner/my_application.cc 设置 fl_dart_project_set_enable_impeller(project, TRUE)。
-macOS：app/macos/Runner/Info.plist 增加 FLTEnableImpeller=true。
+Windows：`app/windows/runner/main.cpp` 默认 `ImpellerSwitch::Enabled`、D3D12；仅在第 4 项安装器探测到 D3D11 时禁用 Impeller。
 
-Windows 的 D3D12 默认后端仍取决于 Flutter 引擎自身能力；当前没有在 runner 层硬编码 D3D11 兜底。
+Linux：`app/linux/runner/my_application.cc` 设置 `fl_dart_project_set_enable_impeller(project, TRUE)`。
+
+macOS：`app/macos/Runner/Info.plist` 增加 `FLTEnableImpeller=true`。
 
 ## 下一步
 
-1. 第 3 项：Windows ARM64 #6 出 artifact 后做 PE ARM64 校验；Linux ARM64 已通过。
-2. 第 4 项：补齐 WinUI 3、GTK4、SwiftUI 壳层，并在真实 Windows 10/11 验证安装器与 D3D11 降级。
+1. 第 4 项：真实 Windows 10/11 环境跑 `QWGuard-Setup-task4.exe`，验证安装、启动、快捷方式和 D3D11 降级。
+2. 第 4 项：补 WinUI 3、GTK4、SwiftUI 壳层；Flutter 档已支持简中/繁中/英/日/韩，首次启动按系统区域自动选择。
