@@ -193,6 +193,28 @@ class _SetupAppState extends State<SetupApp> {
       });
       return;
     }
+    // 静默安装没有界面可卡：直接在本 isolate 调 FFI，绕开 isolate 序列化，
+    // 装完写结果并退出。这是自动更新唯一可靠的路径。
+    if (widget.silent) {
+      final r = Api.installRun(src, installDir,
+          desktopIcon: _desktopIcon, autostart: _autostart);
+      final ok = r['success'] == true;
+      if (ok) {
+        try {
+          final backend = Platform.environment['QWGUARD_RENDER'] ?? 'd3d12';
+          File('$installDir${Platform.pathSeparator}render-backend.txt')
+              .writeAsStringSync(backend);
+        } catch (_) {}
+        await UpdateUtil.writeInstallBaseline(widget.assetTime);
+      }
+      try {
+        File('${Directory.systemTemp.path}${Platform.pathSeparator}qw_update_result.txt')
+            .writeAsStringSync('${ok ? 'OK' : 'FAIL'}: ${r['message'] ?? ''}');
+      } catch (_) {}
+      await Future.delayed(const Duration(milliseconds: 600));
+      exit(ok ? 0 : 1);
+    }
+
     // 解压 + 校验 170MB 是纯 CPU/磁盘活，直接在 UI isolate 里调 FFI 会把消息循环堵死，
     // Windows 就给窗口挂上「未响应」。丢到后台 isolate，进度动画继续跑。
     _prog = 0;
