@@ -182,6 +182,8 @@ class _SetupAppState extends State<SetupApp> {
     // 源目录 = 自己所在的目录（安装包就是个完整 Release 目录）
     final exe = Platform.resolvedExecutable;
     final src = File(exe).parent.path;
+    // 静默分支与后台 isolate 都用同一个目标目录，提前取出来，避免作用域错位。
+    final installDir = _dir;
     final pre = Api.installPrecheck(src);
     // 静默安装不在 UI 层拦截：install_run 会做 manifest 校验并给出明确错误，
     // 预检失败还停在窗口里只会让无人值守安装永远等不到结果。
@@ -235,7 +237,6 @@ class _SetupAppState extends State<SetupApp> {
       }
     });
     // Isolate.run 会序列化闭包；不能让它捕获 State（内部有动画/绘制对象）。
-    final installDir = _dir;
     final desktopIcon = _desktopIcon;
     final autostart = _autostart;
     Map<String, dynamic> r;
