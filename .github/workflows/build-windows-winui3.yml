@@ -1,0 +1,58 @@
+name: Build Windows WinUI3 shell
+
+on:
+  push:
+    branches:
+      - feat/rust-flutter-multiplatform
+    paths:
+      - "shells/windows-winui3/**"
+      - ".github/workflows/build-windows-winui3.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: x64
+            rid: win-x64
+          - os: windows-11-arm
+            platform: ARM64
+            rid: win-arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Build WinUI 3 shell
+        working-directory: shells/windows-winui3
+        run: dotnet publish -c Release -r ${{ matrix.rid }} --self-contained true -p:Platform=${{ matrix.platform }} -p:WindowsAppSDKSelfContained=true -o publish/${{ matrix.platform }}
+
+      - name: Verify PE architecture
+        shell: pwsh
+        working-directory: shells/windows-winui3
+        run: |
+          $exe = "publish/${{ matrix.platform }}/QWGuard.WinUI.exe"
+          if (-not (Test-Path $exe)) { throw "missing $exe" }
+          $bytes = [IO.File]::ReadAllBytes($exe)
+          $pe = [BitConverter]::ToInt32($bytes, 0x3C)
+          $machine = [BitConverter]::ToUInt16($bytes, $pe + 4)
+          "machine=0x{0:X4}" -f $machine
+          if ("${{ matrix.platform }}" -eq "x64" -and $machine -ne 0x8664) { throw "not x64" }
+          if ("${{ matrix.platform }}" -eq "ARM64" -and $machine -ne 0xAA64) { throw "not ARM64" }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qwguard-windows-winui3-${{ matrix.platform }}
+          if-no-files-found: error
+          path: shells/windows-winui3/publish/${{ matrix.platform }}
