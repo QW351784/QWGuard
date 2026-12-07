@@ -6,6 +6,9 @@ on:
       - feat/rust-flutter-multiplatform
     paths:
       - "shells/linux-gtk4/**"
+      - "shells/shared/**"
+      - "native/src/**"
+      - "native/Cargo.toml"
       - ".github/workflows/build-linux-gtk4.yml"
   workflow_dispatch:
 
@@ -23,7 +26,7 @@ jobs:
           - os: ubuntu-24.04-arm
             arch: arm64
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -35,18 +38,30 @@ jobs:
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Build GTK4 shell
-        working-directory: shells/linux-gtk4
+      - name: Build Rust core
+        working-directory: native
         run: cargo build --release
 
-      - name: Verify architecture
+      - name: Build GTK4 shell
+        working-directory: shells/linux-gtk4
+        env:
+          QW_CORE_DIR: ${{ github.workspace }}/native/target/release
+        run: cargo build --release
+
+      - name: Stage runtime
         working-directory: shells/linux-gtk4
         run: |
-          file target/release/qwguard-gtk4 | tee /tmp/gtk4-file.txt
+          cp ../../native/target/release/libtoolkit_native.so target/release/
+          ls -l target/release/qwguard-gtk4 target/release/libtoolkit_native.so
+          file target/release/qwguard-gtk4 target/release/libtoolkit_native.so | tee /tmp/gtk4-file.txt
           grep -q "ELF 64-bit" /tmp/gtk4-file.txt
+          LD_LIBRARY_PATH=target/release ldd target/release/qwguard-gtk4 | tee /tmp/gtk4-ldd.txt
+          grep -q "libtoolkit_native.so" /tmp/gtk4-ldd.txt
 
       - uses: actions/upload-artifact@v4
         with:
           name: qwguard-linux-gtk4-${{ matrix.arch }}
           if-no-files-found: error
-          path: shells/linux-gtk4/target/release/qwguard-gtk4
+          path: |
+            shells/linux-gtk4/target/release/qwguard-gtk4
+            shells/linux-gtk4/target/release/libtoolkit_native.so
