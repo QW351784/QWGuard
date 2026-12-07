@@ -26,7 +26,7 @@ app_framework = "dotnet-10"
 ui_framework = "winui3"
 render_engine = "d3d12"
 render_fallback = "d3d11"
-status = "planned"
+status = "shell"
 default = false
 
 [[profiles]]
@@ -38,7 +38,7 @@ app_framework = "dotnet-10"
 ui_framework = "winui3"
 render_engine = "d3d12"
 render_fallback = "d3d11"
-status = "planned"
+status = "shell"
 default = true
 
 [[profiles]]
@@ -62,7 +62,7 @@ app_framework = "gtk-rs"
 ui_framework = "gtk4-libadwaita"
 render_engine = "vulkan"
 render_fallback = "opengl"
-status = "planned"
+status = "shell"
 default = false
 
 [[profiles]]
@@ -74,7 +74,7 @@ app_framework = "gtk-rs"
 ui_framework = "gtk4-libadwaita"
 render_engine = "vulkan"
 render_fallback = "opengl"
-status = "planned"
+status = "shell"
 default = true
 
 [[profiles]]
