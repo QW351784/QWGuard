@@ -37,6 +37,12 @@ jobs:
           sudo ln -sfn usr/lib64 /opt/x64sysroot/lib64
           sudo ln -sfn usr/lib /opt/x64sysroot/lib
           test -e /opt/x64sysroot/lib64/ld-linux-x86-64.so.2
+          # binfmt 直接在宿主执行 x64 ELF，loader 必须放在宿主的 /lib64，
+          # 仅靠 QEMU_LD_PREFIX 拦不住 interpreter 查找。
+          sudo mkdir -p /lib64 /usr/lib/x86_64-linux-gnu
+          sudo ln -sfn /opt/x64sysroot/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2 /lib64/ld-linux-x86-64.so.2
+          sudo cp -a /opt/x64sysroot/usr/lib/x86_64-linux-gnu/. /usr/lib/x86_64-linux-gnu/
+          /lib64/ld-linux-x86-64.so.2 --version | head -1
 
       - name: Install Flutter 3.50.2 x64 SDK
         run: |
