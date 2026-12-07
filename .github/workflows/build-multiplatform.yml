@@ -19,29 +19,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # ARM64 由 build-windows-arm64.yml / build-linux-arm64.yml 单独构建，
+        # 官方 x64 Flutter SDK 无法直接在该矩阵里原生解析 ARM64。
         include:
           - name: windows-x64
             os: windows-latest
             platform: windows
             artifact: windows-x64
             flutter_arch: x64
-          - name: windows-arm64
-            os: windows-11-arm
-            platform: windows
-            artifact: windows-arm64
-            flutter_arch: arm64
-            experimental: true
           - name: linux-x64
             os: ubuntu-latest
             platform: linux
             artifact: linux-x64
             flutter_arch: x64
-          - name: linux-arm64
-            os: ubuntu-24.04-arm
-            platform: linux
-            artifact: linux-arm64
-            flutter_arch: arm64
-            experimental: true
           - name: macos-x64
             os: macos-26-intel
             platform: macos
