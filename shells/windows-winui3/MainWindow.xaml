@@ -1,0 +1,12 @@
+<Window
+    x:Class="QWGuard.WinUI.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="QWGuard 1.2.0">
+    <Grid>
+        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="12">
+            <TextBlock Text="QWGuard 1.2.0" FontSize="34" FontWeight="SemiBold" HorizontalAlignment="Center" />
+            <TextBlock Text="Rust core + WinUI 3 shell" FontSize="16" Opacity="0.65" HorizontalAlignment="Center" />
+        </StackPanel>
+    </Grid>
+</Window>
