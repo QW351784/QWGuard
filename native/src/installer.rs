@@ -39,6 +39,11 @@ fn collect_copy_files(
         if p == dst {
             continue;
         }
+        // qw_setup 在解压目录里探测渲染后端，会生成这份运行时文件。
+        // 它不属于 payload，也不该被复制进安装目录；安装器成功后自己写。
+        if name.to_string_lossy() == "render-backend.txt" {
+            continue;
+        }
         let target = dst.join(&name);
         let Ok(meta) = fs::symlink_metadata(&p) else {
             continue;
@@ -448,7 +453,7 @@ fn verify_manifest(dir: &Path) -> Result<usize, String> {
     let mut actual = Vec::new();
     collect_files(dir, dir, &mut actual)?;
     for rel in actual {
-        if rel == "manifest.json" {
+        if rel == "manifest.json" || rel == "render-backend.txt" {
             continue;
         }
         if !listed.contains(&rel) {
