@@ -7,6 +7,8 @@ use serde_json::json;
 use std::ffi::c_char;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::{Output, Stdio};
+use std::time::{Duration, Instant};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
@@ -153,6 +155,34 @@ fn desktop_dirs() -> Vec<std::path::PathBuf> {
 }
 
 /// PowerShell 建快捷方式（不依赖额外 crate）
+/// Windows PowerShell 没有内置超时；Server Core 上 WScript/签名查询可能
+/// 永久卡住，安装线程就会一直不返回。统一加 15 秒硬超时。
+fn powershell_timeout(script: &str, secs: u64) -> Result<Output, String> {
+    let mut child = crate::proc::cmd("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-Command", script])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("PowerShell 无法启动：{e}"))?;
+    let deadline = Instant::now() + Duration::from_secs(secs);
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => {
+                return child
+                    .wait_with_output()
+                    .map_err(|e| format!("PowerShell 输出读取失败：{e}"));
+            }
+            Ok(None) if Instant::now() >= deadline => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err("PowerShell 超时".into());
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(100)),
+            Err(e) => return Err(format!("PowerShell 等待失败：{e}")),
+        }
+    }
+}
+
 fn make_shortcut(lnk: &Path, target: &Path, workdir: &Path, desc: &str) -> Result<(), String> {
     let lnk_s = lnk.to_string_lossy().replace('\'', "''");
     let tgt_s = target.to_string_lossy().replace('\'', "''");
@@ -166,10 +196,7 @@ fn make_shortcut(lnk: &Path, target: &Path, workdir: &Path, desc: &str) -> Resul
          $s.Description='{desc}';\
          $s.Save()"
     );
-    match crate::proc::cmd("powershell")
-        .args(["-NoProfile", "-NonInteractive", "-Command", &script])
-        .output()
-    {
+    match powershell_timeout(&script, 15) {
         Ok(o) if o.status.success() => Ok(()),
         Ok(o) => Err(String::from_utf8_lossy(&o.stderr).trim().to_string()),
         Err(e) => Err(e.to_string()),
@@ -439,9 +466,7 @@ fn verify_manifest(dir: &Path) -> Result<usize, String> {
 fn signature_status(path: &Path) -> Result<String, String> {
     let p = path.to_string_lossy().replace('\'', "''");
     let script = format!("(Get-AuthenticodeSignature -LiteralPath '{p}').Status");
-    let o = crate::proc::cmd("powershell")
-        .args(["-NoProfile", "-NonInteractive", "-Command", &script])
-        .output()
+    let o = powershell_timeout(&script, 15)
         .map_err(|e| format!("签名检测无法执行：{e}"))?;
     let out = String::from_utf8_lossy(&o.stdout).trim().to_string();
     if out.is_empty() {
