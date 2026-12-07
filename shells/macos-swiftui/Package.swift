@@ -8,6 +8,16 @@ let package = Package(
         .executable(name: "QWGuardSwiftUI", targets: ["QWGuardSwiftUI"])
     ],
     targets: [
-        .executableTarget(name: "QWGuardSwiftUI")
-    ]
+        .target(
+            name: "CToolkit",
+            path: "Sources/CToolkit",
+            publicHeadersPath: "include",
+            linkerSettings: [
+                .linkedLibrary("toolkit_native"),
+                .unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path"])
+            ]
+        ),
+        .executableTarget(name: "QWGuardSwiftUI", dependencies: ["CToolkit"])
+    ],
+    swiftLanguageModes: [.v5]
 )
