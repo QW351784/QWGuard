@@ -242,6 +242,13 @@ class _SetupAppState extends State<SetupApp> {
           : (r['message']?.toString() ?? '安装失败');
     });
     if (ok && !widget.uninstall) {
+      // qw_setup 探测出的后端通过环境变量传进来：落到安装目录，
+      // 之后从快捷方式冷启动也能读到同一份降级结果。
+      try {
+        final backend = Platform.environment['QWGUARD_RENDER'] ?? 'd3d12';
+        File('$installDir${Platform.pathSeparator}render-backend.txt')
+            .writeAsStringSync(backend);
+      } catch (_) {}
       // 无论手动装还是静默升级，成功后都把这次包的发布时间记下来。
       // 下次同版本重发时，发布时间晚于这个基线才会再次升级。
       await UpdateUtil.writeInstallBaseline(widget.assetTime);
