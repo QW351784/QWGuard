@@ -1,0 +1,41 @@
+name: Test installer render probe
+
+on:
+  push:
+    paths:
+      - "installer/detect-render.ps1"
+      - ".github/workflows/test-render-probe.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Run render probe
+        shell: pwsh
+        run: |
+          $backend = & .\installer\detect-render.ps1
+          Write-Host "Detected render backend: $backend"
+          if ($backend -notin @('d3d12', 'd3d11')) {
+            throw "Unexpected render backend: $backend"
+          }
+
+      - name: Verify OutFile mode
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'render-backend.txt'
+          & .\installer\detect-render.ps1 -OutFile $out
+          if (-not (Test-Path -LiteralPath $out)) {
+            throw "OutFile was not written: $out"
+          }
+          $value = (Get-Content -LiteralPath $out -Raw).Trim()
+          Write-Host "OutFile render backend: $value"
+          if ($value -notin @('d3d12', 'd3d11')) {
+            throw "Unexpected OutFile backend: $value"
+          }
