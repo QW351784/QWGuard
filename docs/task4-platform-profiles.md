@@ -12,6 +12,10 @@
 - Windows 安装器构建：Build Windows task4 installer #1 成功，14 分 52 秒，产出 `QWGuard-Setup-task4.exe` 165 MB。
 - Flutter 语言：`app/lib/i18n.dart` 已有简中、繁中、英、日、韩五套核心字典；`AppSettings.lang()` 首次启动按系统区域自动选语言，已提交。
 - ARM64 构建：Windows ARM64 #6 成功 19 分 50 秒，产物 `qwguard-windows-arm64` 29.1 MB，PE32+ AArch64；Linux ARM64 #7 成功 10 分 9 秒，产物 `qwguard-linux-arm64` 29.2 MB，ELF aarch64。
+- WinUI 3 壳层：Build Windows WinUI3 shell #1 成功 2 分 7 秒；x64 93.1 MB、ARM64 91 MB，工作流内 PE machine 校验通过。当前是独立最小壳层，尚未接 Rust 核心。
+- GTK4 壳层：Build Linux GTK4 shell #1 成功 2 分 10 秒；x64 223 KB、ARM64 206 KB。
+- SwiftUI 壳层：Build macOS SwiftUI shell #1 已提交，macOS runner 排队中，尚未出 artifact。
+- `platform/profiles.toml` 新增 `shell` 状态：WinUI3/GTK4 四个档位标记为 shell，表示壳层可构建但未完成产品集成。
 
 ## 选型矩阵
 
