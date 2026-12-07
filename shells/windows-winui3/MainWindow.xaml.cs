@@ -277,7 +277,8 @@ public sealed partial class MainWindow : Window
         var ring = new ProgressRing { IsActive = false, Width = 22, Height = 22 };
         var clean = ActionButton(T("cleanNow", "一键清理"), async (_, _) => { });
         clean.IsEnabled = false;
-        var scan = ActionButton(T("scanNow", "开始扫描"), async (_, _) =>
+        Button scan = null!;
+        scan = ActionButton(T("scanNow", "开始扫描"), async (_, _) =>
         {
             scan.IsEnabled = false; ring.IsActive = true; result.Text = T("scanning", "正在扫描...");
             _cleanPaths.Clear();
@@ -321,7 +322,8 @@ public sealed partial class MainWindow : Window
         var path = new TextBox { Text = @"C:\Windows\System32\notepad.exe", PlaceholderText = T("pathHint", "文件或目录路径") };
         var result = new TextBlock { Text = T("ready", "就绪"), Opacity = 0.72, TextWrapping = TextWrapping.Wrap };
         var ring = new ProgressRing { IsActive = false, Width = 22, Height = 22 };
-        var go = ActionButton(T("startScan", "开始扫描"), async (_, _) =>
+        Button go = null!;
+        go = ActionButton(T("startScan", "开始扫描"), async (_, _) =>
         {
             go.IsEnabled = false; ring.IsActive = true; result.Text = T("scanning", "正在扫描...");
             var target = path.Text.Trim();
