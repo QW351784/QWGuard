@@ -1,7 +1,7 @@
 //! Rust 核心 FFI 绑定：与 Flutter 主版共用同一个 toolkit_native。
 //! 约定与主版一致：返回 UTF-8 JSON { success, code, message, data }。
 use serde_json::Value;
-use std::ffi::CString;
+use std::ffi::{c_char, CString};
 
 const BUF: usize = 4 * 1024 * 1024;
 
@@ -13,17 +13,17 @@ unsafe extern "C" {
     #[link_name = "get_hardware_metrics"]
     fn ffi_get_hardware_metrics(buf: *mut u8, len: usize) -> i32;
     #[link_name = "cleanup_scan_mode"]
-    fn ffi_cleanup_scan_mode(mode: *const i8, path: *const i8, buf: *mut u8, len: usize) -> i32;
+    fn ffi_cleanup_scan_mode(mode: *const c_char, path: *const c_char, buf: *mut u8, len: usize) -> i32;
     #[link_name = "cleanup_progress"]
     fn ffi_cleanup_progress(buf: *mut u8, len: usize) -> i32;
     #[link_name = "execute_cleanup"]
-    fn ffi_execute_cleanup(req: *const i8, buf: *mut u8, len: usize) -> i32;
+    fn ffi_execute_cleanup(req: *const c_char, buf: *mut u8, len: usize) -> i32;
     #[link_name = "scan_file"]
-    fn ffi_scan_file(engine: *const i8, target: *const i8, buf: *mut u8, len: usize) -> i32;
+    fn ffi_scan_file(engine: *const c_char, target: *const c_char, buf: *mut u8, len: usize) -> i32;
     #[link_name = "rules_status"]
     fn ffi_rules_status(buf: *mut u8, len: usize) -> i32;
     #[link_name = "launch_external"]
-    fn ffi_launch_external(name: *const i8, buf: *mut u8, len: usize) -> i32;
+    fn ffi_launch_external(name: *const c_char, buf: *mut u8, len: usize) -> i32;
     #[link_name = "env_check"]
     fn ffi_env_check(buf: *mut u8, len: usize) -> i32;
     #[link_name = "os_version"]
@@ -31,7 +31,7 @@ unsafe extern "C" {
     #[link_name = "autostart_list"]
     fn ffi_autostart_list(buf: *mut u8, len: usize) -> i32;
     #[link_name = "autostart_set"]
-    fn ffi_autostart_set(name: *const i8, enable: i32, buf: *mut u8, len: usize) -> i32;
+    fn ffi_autostart_set(name: *const c_char, enable: i32, buf: *mut u8, len: usize) -> i32;
     #[link_name = "shortcut_arrow"]
     fn ffi_shortcut_arrow(on: i32, buf: *mut u8, len: usize) -> i32;
     #[link_name = "file_ext_show"]
