@@ -65,6 +65,23 @@ jobs:
           Remove-Item "C:\flutter\bin\cache\flutter_tools.snapshot" -Force -ErrorAction SilentlyContinue
           Remove-Item "C:\flutter\bin\cache\flutter_tools.stamp" -Force -ErrorAction SilentlyContinue
 
+      - name: Force MSVC ARM64 tools for native assets
+        shell: pwsh
+        run: |
+          $path = "C:\flutter\packages\flutter_tools\lib\src\windows\visual_studio.dart"
+          $source = (Get-Content $path -Raw).Replace("`r`n", "`n")
+          $oldCl = "final arch = _osUtils.hostPlatform == HostPlatform.windows_arm64 ? 'arm64' : 'x64';"
+          $oldVc = "final arch = _osUtils.hostPlatform == HostPlatform.windows_arm64 ? 'arm64' : '64';"
+          if (-not $source.Contains($oldCl) -or -not $source.Contains($oldVc)) {
+            throw "Flutter visual_studio.dart arch patterns not found"
+          }
+          $source = $source.Replace($oldCl, "final arch = 'arm64';")
+          $source = $source.Replace($oldVc, "final arch = 'arm64';")
+          Set-Content $path $source -NoNewline
+          Remove-Item "C:\flutter\bin\cache\flutter_tools.snapshot" -Force -ErrorAction SilentlyContinue
+          Remove-Item "C:\flutter\bin\cache\flutter_tools.stamp" -Force -ErrorAction SilentlyContinue
+          Select-String -Path $path -Pattern "final arch = 'arm64';" | Select-Object -First 4
+
       - name: Setup Rust ARM64
         uses: dtolnay/rust-toolchain@stable
         with:
