@@ -1,0 +1,52 @@
+name: Build Linux GTK4 shell
+
+on:
+  push:
+    branches:
+      - feat/rust-flutter-multiplatform
+    paths:
+      - "shells/linux-gtk4/**"
+      - ".github/workflows/build-linux-gtk4.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            arch: x64
+          - os: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install GTK4
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-4-dev pkg-config
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build GTK4 shell
+        working-directory: shells/linux-gtk4
+        run: cargo build --release
+
+      - name: Verify architecture
+        working-directory: shells/linux-gtk4
+        run: |
+          file target/release/qwguard-gtk4 | tee /tmp/gtk4-file.txt
+          grep -q "ELF 64-bit" /tmp/gtk4-file.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qwguard-linux-gtk4-${{ matrix.arch }}
+          if-no-files-found: error
+          path: shells/linux-gtk4/target/release/qwguard-gtk4
