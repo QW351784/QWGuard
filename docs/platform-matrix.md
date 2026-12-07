@@ -1,6 +1,6 @@
 # QWGuard 1.2.0 多平台构建矩阵
 
-更新时间：2026-12-07
+更新时间：2026-12-07 17:05
 
 ## 已确认（run #3）
 
@@ -14,11 +14,22 @@
 | macOS | x64 | 构建通过 | qwguard-macos-x64 | 1.03 GB |
 | macOS | ARM64 | 构建通过 | qwguard-macos-arm64 | 1.02 GB |
 
-## 阻塞
 
-Windows ARM64、Linux ARM64：Flutter 3.50 官方稳定版发布索引中只有 Linux/Windows x64 包，没有 ARM64 包。subosito/flutter-action 在 ARM64 runner 上无法解析 stable + arm64，任务在 Setup Flutter 阶段退出。
+## 最新进展（2026-12-07 17:05）
 
-不能把 x64 Flutter 包当作 ARM64 原生构建；需要自建 Flutter ARM64 SDK，或等 Flutter 官方发布对应归档。
+### Linux ARM64
+
+Build Linux ARM64 #7 成功，10 分 9 秒，产物 `qwguard-linux-arm64` 29.2 MB，SHA-256 `57087244fba5d594a939f89b71b9b5ab82f47ca8fc36ac0d0209d8917056db0a`。本地产物 `system_toolbox` 与 `libapp.so` 均为 ELF 64-bit ARM aarch64。
+
+关键修复：官方 Linux Flutter 归档只带 x64 Dart，qemu 跑 Dart JIT 会 SIGSEGV；改为在 Flutter 缓存里替换为 ARM64 Dart SDK 3.14.2，删掉 flutter_tools 快照重建，Flutter 工具原生运行。
+
+### Windows ARM64
+
+Flutter ARM64 AOT 已打通；#5 失败在 `accessibility_manager.obj` 的 LNK1112：x64 object 链进 ARM64。已修 Flutter `visual_studio.dart`，原生资产编译强制 `Hostarm64\arm64` 的 cl/lib/link 与 `vcvarsarm64.bat`。#6 正在构建，尚未出 artifact。
+
+## 剩余问题
+
+Windows ARM64 仍需等 #6 链接与 staging 结果；Linux ARM64 已解决。官方 x64 Flutter 归档不能直接当 ARM64 原生 SDK，Linux 已用 ARM64 Dart 替换，Windows 已用 ARM64 引擎包 + MSVC ARM64 工具链。
 
 ## 渲染
 
@@ -30,5 +41,5 @@ Windows 的 D3D12 默认后端仍取决于 Flutter 引擎自身能力；当前�
 
 ## 下一步
 
-1. 第 3 项：单独处理 Windows/Linux ARM64；优先自建 Flutter ARM64 SDK，失败则明确记录上游阻塞，不伪称完成。
-2. 第 4 项：建立多语言、多平台、多 UI 框架选型矩阵，并实现 Windows 安装器 D3D12 默认、D3D12 不可用降 D3D11。
+1. 第 3 项：Windows ARM64 #6 出 artifact 后做 PE ARM64 校验；Linux ARM64 已通过。
+2. 第 4 项：补齐 WinUI 3、GTK4、SwiftUI 壳层，并在真实 Windows 10/11 验证安装器与 D3D11 降级。
