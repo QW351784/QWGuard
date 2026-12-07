@@ -14,7 +14,12 @@ function Test-D3D12Available {
 
     $tmp = Join-Path $env:TEMP ("qwguard-dxdiag-{0}.txt" -f [guid]::NewGuid().ToString("N"))
     try {
-        $proc = Start-Process -FilePath $dxdiag -ArgumentList "/whql:off", "/t:$tmp" -Wait -PassThru -WindowStyle Hidden
+        # dxdiag 在无显卡/Server Core 上可能永久挂起，必须限时；超时按 D3D11 处理。
+        $proc = Start-Process -FilePath $dxdiag -ArgumentList "/whql:off", "/t:$tmp" -PassThru -WindowStyle Hidden
+        if (-not $proc.WaitForExit(20000)) {
+            try { $proc.Kill() } catch { }
+            return $false
+        }
         if ($proc.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $tmp)) { return $false }
 
         $text = Get-Content -LiteralPath $tmp -Raw -ErrorAction Stop
