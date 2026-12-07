@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "source": "app/lib/pages.dart",
+  "version": "1.2.0",
+  "navigation": [
+    { "id": "hardware", "i18n": "hw", "title_zh": "硬件检测", "page": "hardware" },
+    { "id": "cleanup", "i18n": "clean", "title_zh": "系统清理", "page": "cleanup" },
+    { "id": "scan", "i18n": "scan", "title_zh": "病毒查杀", "page": "scan" },
+    { "id": "tools", "i18n": "tools", "title_zh": "工具合集", "page": "tools" },
+    { "id": "settings", "i18n": "settings", "title_zh": "设置", "page": "settings" }
+  ],
+  "tools": [
+    { "id": "autorun", "title_zh": "启动项管理", "desc_zh": "查看和管理开机启动的程序", "ffi": "launch_external", "arg": "autorun", "platforms": ["windows", "linux", "macos"] },
+    { "id": "processes", "title_zh": "进程管理", "desc_zh": "看谁在吃 CPU 和内存", "ffi": "launch_external", "arg": "processes", "platforms": ["windows", "linux", "macos"] },
+    { "id": "network", "title_zh": "网络诊断", "desc_zh": "测连通性、看端口占用", "ffi": "launch_external", "arg": "network", "platforms": ["windows", "linux", "macos"] },
+    { "id": "disk", "title_zh": "磁盘分析", "desc_zh": "哪些目录最占地方", "ffi": "launch_external", "arg": "disk", "platforms": ["windows", "linux", "macos"] },
+    { "id": "shredder", "title_zh": "文件粉碎机", "desc_zh": "先解除占用，再三遍覆写", "ffi": "shred_file", "platforms": ["windows", "linux", "macos"] },
+    { "id": "registry", "title_zh": "注册表清理", "desc_zh": "清无效项，动手前先备份", "ffi": "launch_external", "arg": "registry", "platforms": ["windows"] },
+    { "id": "shortcut_arrow", "title_zh": "去除快捷方式小箭头", "desc_zh": "可逆，再点一次恢复", "ffi": "shortcut_arrow", "platforms": ["windows"] },
+    { "id": "show_ext", "title_zh": "显示文件后缀", "desc_zh": "可逆，再点一次隐藏", "ffi": "show_file_ext", "platforms": ["windows"] },
+    { "id": "selfcheck", "title_zh": "环境自检", "desc_zh": "检查本机环境是否完整", "ffi": "env_selfcheck", "platforms": ["windows", "linux", "macos"] },
+    { "id": "runtimes", "title_zh": "运行库补全", "desc_zh": "查 VC++ / DirectX 缺什么，一键补齐", "ffi": "launch_external", "arg": "runtimes", "platforms": ["windows"] }
+  ],
+  "settings": {
+    "themes": ["system", "light", "dark"],
+    "languages": ["zh", "hant", "en", "ja", "ko"],
+    "language_names": { "zh": "简体中文", "hant": "繁體中文", "en": "English", "ja": "日本語", "ko": "한국어" }
+  }
+}
