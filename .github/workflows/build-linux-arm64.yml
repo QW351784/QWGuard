@@ -23,39 +23,26 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install ARM64 desktop dependencies and x64 emulation
+      - name: Install ARM64 desktop dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y qemu-user-static binfmt-support libgtk-3-dev libblkid-dev liblzma-dev ninja-build pkg-config unzip
-          qemu-x86_64-static --version | head -1
+          sudo apt-get install -y libgtk-3-dev libblkid-dev liblzma-dev ninja-build pkg-config unzip
 
-      - name: Prepare x64 glibc for qemu
-        run: |
-          curl -L --retry 3 -o /tmp/libc6.deb https://launchpad.net/ubuntu/+archive/primary/+files/libc6_2.39-0ubuntu8.6_amd64.deb
-          sudo mkdir -p /opt/x64sysroot
-          sudo dpkg-deb -x /tmp/libc6.deb /opt/x64sysroot
-          sudo ln -sfn usr/lib64 /opt/x64sysroot/lib64
-          sudo ln -sfn usr/lib /opt/x64sysroot/lib
-          test -e /opt/x64sysroot/lib64/ld-linux-x86-64.so.2
-          # binfmt 直接在宿主执行 x64 ELF，loader 必须放在宿主的 /lib64，
-          # 仅靠 QEMU_LD_PREFIX 拦不住 interpreter 查找。
-          sudo mkdir -p /lib64 /usr/lib/x86_64-linux-gnu
-          sudo ln -sfn /opt/x64sysroot/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2 /lib64/ld-linux-x86-64.so.2
-          sudo cp -a /opt/x64sysroot/usr/lib/x86_64-linux-gnu/. /usr/lib/x86_64-linux-gnu/
-          /lib64/ld-linux-x86-64.so.2 --version | head -1
-
-      - name: Install Flutter 3.50.2 x64 SDK
+      - name: Install Flutter 3.50.2 with ARM64 Dart SDK
         run: |
           curl -L --retry 3 -o /tmp/flutter.tar.xz https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_3.50.2-stable.tar.xz
           sudo mkdir -p /opt
           sudo tar xf /tmp/flutter.tar.xz -C /opt
           sudo chown -R "$USER":"$USER" /opt/flutter
+          # 官方 Linux 归档只带 x64 Dart，ARM64 runner 上直接换成 ARM64 Dart，
+          # 避免 flutter 工具在 qemu 里跑 Dart JIT 时 SIGSEGV。
+          curl -L --retry 3 -o /tmp/dart-sdk.zip https://storage.googleapis.com/dart-archive/channels/stable/release/3.14.2/sdk/dartsdk-linux-arm64-release.zip
+          rm -rf /opt/flutter/bin/cache/dart-sdk
+          unzip -q -o /tmp/dart-sdk.zip -d /opt/flutter/bin/cache
+          chown -R "$USER":"$USER" /opt/flutter/bin/cache/dart-sdk
+          rm -f /opt/flutter/bin/cache/flutter_tools.snapshot /opt/flutter/bin/cache/flutter_tools.stamp
           echo "/opt/flutter/bin" >> "$GITHUB_PATH"
-          if ! /opt/flutter/bin/cache/dart-sdk/bin/dart --version; then
-            mv /opt/flutter/bin/cache/dart-sdk/bin/dart /opt/flutter/bin/cache/dart-sdk/bin/dart.x64
-            printf '#!/bin/sh\nexec env QEMU_LD_PREFIX=/opt/x64sysroot qemu-x86_64-static /opt/flutter/bin/cache/dart-sdk/bin/dart.x64 "$@"\n' | sudo tee /opt/flutter/bin/cache/dart-sdk/bin/dart >/dev/null
-            sudo chmod +x /opt/flutter/bin/cache/dart-sdk/bin/dart
-          fi
+          /opt/flutter/bin/cache/dart-sdk/bin/dart --version
           /opt/flutter/bin/flutter --version
 
       - name: Add Linux ARM64 engine artifacts
