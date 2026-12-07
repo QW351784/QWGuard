@@ -55,6 +55,35 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     // 留着会被一起拷进安装目录，白占一份空间。
     let _ = fs::remove_file(&zip_path);
 
+    // 第 4 项安装器渲染策略：默认 D3D12，探测失败才写 d3d11。
+    // 第 3 项安装包不带 detect-render.ps1，因此这里保持 d3d12 不变。
+    let render_script = tmp.join("detect-render.ps1");
+    let render_file = tmp.join("render-backend.txt");
+    let mut render_backend = String::from("d3d12");
+    if render_script.exists() {
+        let probe = Command::new("powershell.exe")
+            .args([
+                "-NoLogo",
+                "-NoProfile",
+                "-NonInteractive",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+            ])
+            .arg(&render_script)
+            .arg("-OutFile")
+            .arg(&render_file)
+            .status();
+        if probe.map(|s| s.success()).unwrap_or(false) {
+            if let Ok(value) = fs::read_to_string(&render_file) {
+                let value = value.trim();
+                if value == "d3d11" || value == "d3d12" {
+                    render_backend = value.to_string();
+                }
+            }
+        }
+    }
+
     let setup = tmp.join("QWGuard.exe");
     if !setup.exists() {
         return Err("payload 里没有 QWGuard.exe".into());
@@ -66,7 +95,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let dir_arg = env::args().find(|a| a.starts_with("--dir="));
     let asset_arg = env::args().find(|a| a.starts_with("--asset-time="));
     let mut cmd = Command::new(&setup);
-    cmd.arg("--setup").current_dir(&tmp);
+    cmd.arg("--setup")
+        .current_dir(&tmp)
+        .env("QWGUARD_RENDER", &render_backend);
     if silent {
         cmd.arg("--silent");
     }
