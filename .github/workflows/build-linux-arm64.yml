@@ -17,7 +17,7 @@ jobs:
     timeout-minutes: 60
     env:
       FLUTTER_HOST_ARCH: arm64
-      FLUTTER_ENGINE: "243fd893673d44defeb76ee3f6d310a5f386b419"
+      QW_ENGINE_HASH: "243fd893673d44defeb76ee3f6d310a5f386b419"
 
     steps:
       - name: Checkout
@@ -46,7 +46,7 @@ jobs:
         run: |
           ENGINE="/opt/flutter/bin/cache/artifacts/engine"
           mkdir -p "$ENGINE/linux-arm64" "$ENGINE/linux-arm64-release"
-          BASE="https://storage.googleapis.com/flutter_infra_release/flutter/$FLUTTER_ENGINE"
+          BASE="https://storage.googleapis.com/flutter_infra_release/flutter/$QW_ENGINE_HASH"
           curl -L --retry 3 -o /tmp/artifacts.zip "$BASE/linux-arm64/artifacts.zip"
           unzip -q -o /tmp/artifacts.zip -d "$ENGINE/linux-arm64"
           curl -L --retry 3 -o /tmp/font-subset.zip "$BASE/linux-arm64/font-subset.zip"
