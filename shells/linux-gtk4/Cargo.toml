@@ -1,0 +1,9 @@
+[package]
+name = "qwguard-gtk4"
+version = "1.2.0"
+edition = "2024"
+description = "QWGuard 1.2.0 GTK4 native shell"
+license = "MIT"
+
+[dependencies]
+gtk4 = "0.11.5"
