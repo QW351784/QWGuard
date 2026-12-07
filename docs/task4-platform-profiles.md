@@ -1,7 +1,7 @@
 # 第 4 项：多语言、多平台、多 UI 框架选型
 
 更新时间：2026-12-07
-状态：进行中。第 3 项保持 Rust + Flutter + Impeller 单一路线，本项提供按平台切换的技术档位，不替换第 3 项产物。
+状态：进行中。第 3 项已产出 Windows x64/ARM64、Linux x64/ARM64、macOS x64/ARM64 六个平台产物；本项继续补原生 UI 档位与真实机验证。
 
 ## 当前进展
 
@@ -10,6 +10,8 @@
 - 安装器外壳：`native/src/bin/qw_setup.rs` 解压后执行探测，默认 d3d12，探测失败注入 `QWGUARD_RENDER=d3d11`。
 - Windows 入口：`app/windows/runner/main.cpp` 缺省 D3D12；仅当 `render-backend.txt` 或 `QWGUARD_RENDER` 为 d3d11 时禁用 Impeller，走 D3D11。
 - Windows 安装器构建：Build Windows task4 installer #1 成功，14 分 52 秒，产出 `QWGuard-Setup-task4.exe` 165 MB。
+- Flutter 语言：`app/lib/i18n.dart` 已有简中、繁中、英、日、韩五套核心字典；`AppSettings.lang()` 首次启动按系统区域自动选语言，已提交。
+- ARM64 构建：Windows ARM64 #6 成功 19 分 50 秒，产物 `qwguard-windows-arm64` 29.1 MB，PE32+ AArch64；Linux ARM64 #7 成功 10 分 9 秒，产物 `qwguard-linux-arm64` 29.2 MB，ELF aarch64。
 
 ## 选型矩阵
 
@@ -36,6 +38,7 @@ Flutter 档使用 intl/ARB；WinUI 3 使用 .resw；macOS 使用 .strings；Linu
 
 ## 下一步
 
-1. 在真实 Windows 10/11 虚拟机跑 `QWGuard-Setup-task4.exe`，验证安装、启动和 D3D11 降级。
-2. 增加安装后持久化 render-backend.txt 到安装目录，确保快捷方式启动也保持后端选择。
+1. 在真实 Windows 10/11 虚拟机跑 `QWGuard-Setup-task4.exe`，验证安装、启动、快捷方式和 D3D11 降级。
+2. 确认安装后 `render-backend.txt` 持久化到安装目录，快捷方式启动仍保持后端选择。
 3. 先做 WinUI 3 壳层最小可运行版，再补 Linux GTK4 与 macOS SwiftUI 壳层。
+4. 补 `.resw`、`.strings`、gettext 资源，保持五语言键一致。
