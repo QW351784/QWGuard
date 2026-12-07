@@ -6,6 +6,7 @@ on:
       - feat/rust-flutter-multiplatform
     paths:
       - "app/windows/**"
+      - "app/lib/**"
       - "native/src/bin/qw_setup.rs"
       - "installer/detect-render.ps1"
       - ".github/workflows/build-windows-task4.yml"
