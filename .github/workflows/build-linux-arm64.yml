@@ -34,7 +34,9 @@ jobs:
           curl -L --retry 3 -o /tmp/libc6.deb https://launchpad.net/ubuntu/+archive/primary/+files/libc6_2.39-0ubuntu8.6_amd64.deb
           sudo mkdir -p /opt/x64sysroot
           sudo dpkg-deb -x /tmp/libc6.deb /opt/x64sysroot
-          test -e /opt/x64sysroot/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2
+          sudo ln -sfn usr/lib64 /opt/x64sysroot/lib64
+          sudo ln -sfn usr/lib /opt/x64sysroot/lib
+          test -e /opt/x64sysroot/lib64/ld-linux-x86-64.so.2
 
       - name: Install Flutter 3.50.2 x64 SDK
         run: |
