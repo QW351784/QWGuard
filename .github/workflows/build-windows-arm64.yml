@@ -1,80 +1,119 @@
 name: Build Windows ARM64
 
-# 注意：Flutter 官方还没发布 Windows arm64 SDK（releases_windows.json 里 arm64 条目为 0），
-# subosito/flutter-action 在 arm64 runner 上直接报 "Unable to determine Flutter version ... architecture: arm64"。
-# 等官方发 arm64 SDK 再启用。这里只留手动触发，不跟着每次 push 跑。
 on:
+  push:
+    branches:
+      - feat/rust-flutter-multiplatform
+    paths:
+      - ".github/workflows/build-windows-arm64.yml"
   workflow_dispatch:
 
-jobs:
-  build-arm64:
-    runs-on: windows-11-arm
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@v4
+permissions:
+  contents: read
 
-      - name: Rust toolchain（最新 stable）+ arm64 target
+jobs:
+  build:
+    runs-on: windows-11-arm
+    timeout-minutes: 60
+    env:
+      FLUTTER_ENGINE: "243fd893673d44defeb76ee3f6d310a5f386b419"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Flutter 3.50.2 x64 SDK
+        shell: pwsh
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP "flutter.zip"
+          Invoke-WebRequest -Uri "https://storage.googleapis.com/flutter_infra_release/releases/stable/windows/flutter_windows_3.50.2-stable.zip" -OutFile $zip
+          Expand-Archive -Path $zip -DestinationPath "C:\" -Force
+          & "C:\flutter\bin\flutter.bat" --version
+
+      - name: Add Windows ARM64 engine artifacts
+        shell: pwsh
+        run: |
+          $engine = "C:\flutter\bin\cache\artifacts\engine"
+          New-Item -ItemType Directory -Force "$engine\windows-arm64", "$engine\windows-arm64-release" | Out-Null
+          $base = "https://storage.googleapis.com/flutter_infra_release/flutter/$env:FLUTTER_ENGINE"
+
+          function Get-EngineZip([string]$url, [string]$dest) {
+            $name = Split-Path $url -Leaf
+            $zip = Join-Path $env:RUNNER_TEMP $name
+            Invoke-WebRequest -Uri $url -OutFile $zip
+            Expand-Archive -Path $zip -DestinationPath $dest -Force
+          }
+
+          Get-EngineZip "$base/windows-arm64/artifacts.zip" "$engine\windows-arm64"
+          Get-EngineZip "$base/windows-arm64/font-subset.zip" "$engine\windows-arm64"
+          Get-EngineZip "$base/windows-arm64/flutter-cpp-client-wrapper.zip" "$engine\windows-arm64"
+          Get-EngineZip "$base/windows-arm64-release/windows-arm64-flutter.zip" "$engine\windows-arm64-release"
+          Get-ChildItem "$engine\windows-arm64" | Select-Object Name, Length
+
+      - name: Force Flutter Windows target to ARM64
+        shell: pwsh
+        run: |
+          $path = "C:\flutter\packages\flutter_tools\lib\src\commands\build_windows.dart"
+          $source = (Get-Content $path -Raw).Replace("`r`n", "`n")
+          $old = "    final defaultTargetPlatform = (os.hostPlatform == HostPlatform.windows_arm64)`n        ? 'windows-arm64'`n        : 'windows-x64';"
+          $new = "    final defaultTargetPlatform = 'windows-arm64';"
+          if (-not $source.Contains($old)) {
+            throw "Flutter build_windows.dart pattern not found"
+          }
+          $source.Replace($old, $new) | Set-Content $path -NoNewline
+          Remove-Item "C:\flutter\bin\cache\flutter_tools.snapshot" -Force -ErrorAction SilentlyContinue
+          Remove-Item "C:\flutter\bin\cache\flutter_tools.stamp" -Force -ErrorAction SilentlyContinue
+
+      - name: Setup Rust ARM64
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-pc-windows-msvc
 
-      - name: Rust 构建缓存
+      - name: Rust cache
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: native -> target
           cache-on-failure: true
 
-      - name: Flutter（最新 stable）
-        uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          cache: true
+      - name: Enable Windows desktop
+        run: flutter config --enable-windows-desktop
 
-      - name: 版本自检
-        shell: pwsh
-        run: |
-          Write-Host "OS arch: $env:PROCESSOR_ARCHITECTURE"
-          rustc --version
-          rustup target list --installed
-          flutter --version
-          dart --version
-
-      - name: Build Rust core（aarch64）
+      - name: Build Rust core for ARM64
         working-directory: native
-        run: cargo build --release --target aarch64-pc-windows-msvc
+        run: cargo build --release --locked --target aarch64-pc-windows-msvc
 
-      - name: Scaffold Windows runner
-        working-directory: app
-        run: flutter create --platforms=windows --project-name system_toolbox .
-
-      - name: Pub get
+      - name: Flutter pub get
         working-directory: app
         run: flutter pub get
 
-      - name: Build Windows app（arm64）
+      - name: Build Flutter Windows ARM64
         working-directory: app
-        run: flutter build windows --release
+        run: flutter build windows --release -v
 
-      - name: 产物定位
+      - name: Stage ARM64 output
         shell: pwsh
         run: |
-          $dirs = @(
-            'app\build\windows\arm64\runner\Release',
-            'app\build\windows\arm64\runner\release'
-          )
-          foreach ($d in $dirs) { if (Test-Path $d) { Write-Host "FOUND $d"; Get-ChildItem $d | Select-Object Name, Length } }
+          $rel = "app\build\windows\arm64\runner\Release"
+          if (-not (Test-Path $rel)) {
+            Get-ChildItem "app\build\windows" -Recurse -Depth 4 | Select-Object FullName
+            throw "ARM64 Release directory not found: $rel"
+          }
+          Copy-Item "native\target\aarch64-pc-windows-msvc\release\toolkit_native.dll" $rel -Force
+          if (Test-Path "native\target\aarch64-pc-windows-msvc\release\qw_mcp.exe") {
+            Copy-Item "native\target\aarch64-pc-windows-msvc\release\qw_mcp.exe" $rel -Force
+          }
+          Copy-Item "installer\detect-render.ps1" $rel -Force
+          if (Test-Path "$rel\system_toolbox.exe") {
+            Rename-Item "$rel\system_toolbox.exe" "QWGuard.exe" -Force
+          }
+          Get-ChildItem $rel | Select-Object Name, Length
+          if (-not (Test-Path "$rel\QWGuard.exe")) { throw "QWGuard.exe missing" }
 
-      - name: Copy native dll, assets and runtime tools
-        shell: pwsh
-        run: |
-          $rel = 'app\build\windows\arm64\runner\Release'
-          Copy-Item native\target\aarch64-pc-windows-msvc\release\toolkit_native.dll $rel -Force
-          Copy-Item native\target\aarch64-pc-windows-msvc\release\qw_mcp.exe $rel -Force
-          if (Test-Path 'app\assets') { Copy-Item app\assets -Recurse (Join-Path $rel 'assets') -Force }
-          if (Test-Path 'vendor\runtime') { Copy-Item 'vendor\runtime' -Destination (Join-Path $rel 'runtime') -Recurse -Force }
-      - name: Upload arm64 build
+      - name: Upload Windows ARM64
         uses: actions/upload-artifact@v4
         with:
-          name: QWGuard-windows-arm64
-          path: app/build/windows/arm64/runner/Release/**
-          if-no-files-found: warn
+          name: qwguard-windows-arm64
+          if-no-files-found: error
+          path: |
+            app/build/windows/arm64/runner/Release
+            native/target/aarch64-pc-windows-msvc/release/toolkit_native.dll
