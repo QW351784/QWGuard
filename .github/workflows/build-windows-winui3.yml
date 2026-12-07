@@ -34,9 +34,22 @@ jobs:
         with:
           dotnet-version: "10.0.x"
 
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build Rust core
+        run: cargo build --release --manifest-path native/Cargo.toml
+
       - name: Build WinUI 3 shell
         working-directory: shells/windows-winui3
         run: dotnet publish -c Release -r ${{ matrix.rid }} --self-contained true -p:Platform=${{ matrix.platform }} -p:WindowsAppSDKSelfContained=true -o publish/${{ matrix.platform }}
+
+      - name: Stage native core
+        shell: pwsh
+        run: |
+          $dst = "shells/windows-winui3/publish/${{ matrix.platform }}"
+          Copy-Item "native/target/release/toolkit_native.dll" "$dst/toolkit_native.dll" -Force
+          Get-Item "$dst/toolkit_native.dll" | Select-Object Name, Length
 
       - name: Verify PE architecture
         shell: pwsh
