@@ -13,7 +13,7 @@ PROFILE_FILE = ROOT / "platform" / "profiles.toml"
 
 PLATFORMS = {"windows", "linux", "macos"}
 ARCHES = {"x64", "arm64"}
-STATUSES = {"ready", "planned", "blocked"}
+STATUSES = {"ready", "shell", "planned", "blocked"}
 RENDER_ENGINES = {
     "impeller-d3d12",
     "impeller-vulkan",
@@ -100,9 +100,10 @@ def main() -> int:
             fail(f"{platform}/{arch} must have exactly one default, got {defaults}")
 
     ready = sum(item["status"] == "ready" for item in profiles)
+    shell = sum(item["status"] == "shell" for item in profiles)
     print(
         f"platform profiles ok: {len(profiles)} profiles, "
-        f"{ready} ready, {len(grouped)} platform/arch groups"
+        f"{ready} ready, {shell} shell, {len(grouped)} platform/arch groups"
     )
     return 0
 
