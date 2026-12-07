@@ -1,0 +1,126 @@
+//! Rust 核心 FFI 绑定：与 Flutter 主版共用同一个 toolkit_native。
+//! 约定与主版一致：返回 UTF-8 JSON { success, code, message, data }。
+use serde_json::Value;
+use std::ffi::CString;
+
+const BUF: usize = 4 * 1024 * 1024;
+
+extern "C" {
+    fn ping() -> i32;
+    fn get_hardware_info(buf: *mut u8, len: usize) -> i32;
+    fn get_hardware_metrics(buf: *mut u8, len: usize) -> i32;
+    fn cleanup_scan_mode(mode: *const i8, path: *const i8, buf: *mut u8, len: usize) -> i32;
+    fn cleanup_progress(buf: *mut u8, len: usize) -> i32;
+    fn execute_cleanup(req: *const i8, buf: *mut u8, len: usize) -> i32;
+    fn scan_file(engine: *const i8, target: *const i8, buf: *mut u8, len: usize) -> i32;
+    fn rules_status(buf: *mut u8, len: usize) -> i32;
+    fn launch_external(name: *const i8, buf: *mut u8, len: usize) -> i32;
+    fn env_check(buf: *mut u8, len: usize) -> i32;
+    fn os_version(buf: *mut u8, len: usize) -> i32;
+    fn autostart_list(buf: *mut u8, len: usize) -> i32;
+    fn autostart_set(name: *const i8, enable: i32, buf: *mut u8, len: usize) -> i32;
+    fn shortcut_arrow(on: i32, buf: *mut u8, len: usize) -> i32;
+    fn file_ext_show(show: i32, buf: *mut u8, len: usize) -> i32;
+    fn runtime_status(buf: *mut u8, len: usize) -> i32;
+}
+
+fn parse(buf: Vec<u8>, code: i32) -> Value {
+    if code == -2 {
+        return serde_json::json!({"success": false, "code": -2, "message": "缓冲区不足"});
+    }
+    let end = buf.iter().position(|b| *b == 0).unwrap_or(buf.len());
+    serde_json::from_slice(&buf[..end]).unwrap_or_else(|_| {
+        serde_json::json!({"success": false, "code": code, "message": "核心返回了无法解析的数据"})
+    })
+}
+
+fn call(f: impl FnOnce(*mut u8, usize) -> i32) -> Value {
+    let mut buf = vec![0u8; BUF];
+    let code = f(buf.as_mut_ptr(), buf.len());
+    parse(buf, code)
+}
+
+fn c(s: &str) -> CString {
+    CString::new(s.replace('\0', "")).unwrap_or_default()
+}
+
+pub fn ping_core() -> bool {
+    unsafe { ping() == 0 }
+}
+
+pub fn hardware_info() -> Value {
+    call(|b, l| unsafe { get_hardware_info(b, l) })
+}
+
+pub fn hardware_metrics() -> Value {
+    call(|b, l| unsafe { get_hardware_metrics(b, l) })
+}
+
+pub fn cleanup_scan(mode: &str, path: &str) -> Value {
+    let (m, p) = (c(mode), c(path));
+    call(|b, l| unsafe { cleanup_scan_mode(m.as_ptr(), p.as_ptr(), b, l) })
+}
+
+pub fn cleanup_progress() -> Value {
+    call(|b, l| unsafe { cleanup_progress(b, l) })
+}
+
+pub fn cleanup_execute(req: &Value) -> Value {
+    let r = c(&req.to_string());
+    call(|b, l| unsafe { execute_cleanup(r.as_ptr(), b, l) })
+}
+
+pub fn scan(engine: &str, target: &str) -> Value {
+    let (e, t) = (c(engine), c(target));
+    call(|b, l| unsafe { scan_file(e.as_ptr(), t.as_ptr(), b, l) })
+}
+
+pub fn rules() -> Value {
+    call(|b, l| unsafe { rules_status(b, l) })
+}
+
+pub fn external(name: &str) -> Value {
+    let n = c(name);
+    call(|b, l| unsafe { launch_external(n.as_ptr(), b, l) })
+}
+
+pub fn env_check() -> Value {
+    call(|b, l| unsafe { env_check(b, l) })
+}
+
+pub fn os_version() -> Value {
+    call(|b, l| unsafe { os_version(b, l) })
+}
+
+pub fn autostart_list() -> Value {
+    call(|b, l| unsafe { autostart_list(b, l) })
+}
+
+pub fn autostart_set(name: &str, enable: bool) -> Value {
+    let n = c(name);
+    call(|b, l| unsafe { autostart_set(n.as_ptr(), enable as i32, b, l) })
+}
+
+pub fn shortcut_arrow(on: bool) -> Value {
+    call(|b, l| unsafe { shortcut_arrow(on as i32, b, l) })
+}
+
+pub fn file_ext_show(show: bool) -> Value {
+    call(|b, l| unsafe { file_ext_show(show as i32, b, l) })
+}
+
+pub fn runtime_status() -> Value {
+    call(|b, l| unsafe { runtime_status(b, l) })
+}
+
+pub fn msg(v: &Value) -> String {
+    v.get("message").and_then(Value::as_str).unwrap_or("").to_string()
+}
+
+pub fn ok(v: &Value) -> bool {
+    v.get("success").and_then(Value::as_bool).unwrap_or(false)
+}
+
+pub fn data(v: &Value) -> Value {
+    v.get("data").cloned().unwrap_or(Value::Null)
+}
