@@ -1,14 +1,16 @@
 name: Test task4 installer
 
 on:
+  workflow_run:
+    workflows: ["Build Windows task4 installer"]
+    types: [completed]
+    branches: [feat/rust-flutter-multiplatform]
   workflow_dispatch:
-  push:
-    branches:
-      - feat/rust-flutter-multiplatform
-    paths:
-      - ".github/workflows/test-installer-task4.yml"
-      - "installer/**"
-      - "native/src/bin/qw_setup.rs"
+    inputs:
+      run_id:
+        description: "Build Windows task4 installer run id"
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -16,8 +18,9 @@ permissions:
 
 jobs:
   smoke:
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
@@ -25,32 +28,65 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: qwguard-windows-x64-task4-installer
-          run-id: 47790502382
+          run-id: ${{ github.event.workflow_run.id || github.event.inputs.run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: artifact
 
       - name: Silent install and verify backend file
         shell: pwsh
+        timeout-minutes: 6
         run: |
+          $ErrorActionPreference = "Continue"
           $exe = Get-ChildItem artifact -Recurse -Filter "QWGuard-Setup-task4.exe" | Select-Object -First 1
           if (-not $exe) { throw "installer exe not found in artifact" }
           $dir = Join-Path $env:RUNNER_TEMP "QWGuardInstall"
           Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
-          $p = Start-Process -FilePath $exe.FullName -ArgumentList "--silent", "--dir=$dir" -Wait -PassThru -NoNewWindow
-          "installer exit=$($p.ExitCode)"
-          if ($p.ExitCode -ne 0) { throw "installer exit code $($p.ExitCode)" }
-          $app = Join-Path $dir "QWGuard.exe"
-          if (-not (Test-Path $app)) { throw "QWGuard.exe missing at $dir" }
-          Get-ChildItem $dir | Select-Object Name, Length
-          $backend = Join-Path $dir "render-backend.txt"
-          if (Test-Path $backend) {
-            $value = (Get-Content $backend -Raw).Trim()
-            "render-backend=$value"
-            if ($value -notin @("d3d12", "d3d11")) { throw "invalid render backend: $value" }
-          } else {
-            "render-backend.txt not generated; detect script may be absent"
+          $log = Join-Path $env:RUNNER_TEMP "qw-smoke.log"
+          "installer=$($exe.FullName)" | Out-File $log
+          # SFX 外壳会立刻退出，真正安装由子进程 QWGuard.exe --setup 完成；
+          # 因此轮询安装结果，而不是 Wait 外壳进程。
+          $p = Start-Process -FilePath $exe.FullName -ArgumentList "--silent", "--dir=$dir" -PassThru -NoNewWindow
+          $deadline = (Get-Date).AddMinutes(4)
+          $ok = $false
+          while ((Get-Date) -lt $deadline) {
+            Start-Sleep -Seconds 5
+            $app = Join-Path $dir "QWGuard.exe"
+            $backend = Join-Path $dir "render-backend.txt"
+            if ((Test-Path $app) -and (Test-Path $backend)) { $ok = $true; break }
+            $setupErr = Join-Path $env:TEMP "qw_setup_error.txt"
+            if (Test-Path $setupErr) {
+              "setup-error: $(Get-Content $setupErr -Raw)" | Out-File $log -Append
+              break
+            }
           }
-          "installed=$dir"
+          "poll-ok=$ok" | Out-File $log -Append
+          Get-Process | Where-Object { $_.ProcessName -match 'QWGuard|qw_setup|dxdiag|system_toolbox' } |
+            Select-Object ProcessName, Id, StartTime | Format-Table | Out-String | Out-File $log -Append
+          if (Test-Path $dir) {
+            Get-ChildItem $dir | Select-Object Name, Length | Format-Table | Out-String | Out-File $log -Append
+          }
+          Get-Content $log
+          if (-not $ok) {
+            Get-Process | Where-Object { $_.ProcessName -match 'QWGuard|qw_setup|dxdiag|system_toolbox' } |
+              ForEach-Object { try { $_.Kill() } catch { } }
+            throw "install did not finish within 4 minutes"
+          }
+          $value = (Get-Content (Join-Path $dir "render-backend.txt") -Raw).Trim()
+          "render-backend=$value"
+          if ($value -notin @("d3d12", "d3d11")) { throw "invalid render backend: $value" }
+
+      - name: Launch installed app smoke
+        shell: pwsh
+        timeout-minutes: 3
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP "QWGuardInstall"
+          $app = Join-Path $dir "QWGuard.exe"
+          $p = Start-Process -FilePath $app -PassThru
+          Start-Sleep -Seconds 25
+          $alive = -not $p.HasExited
+          "app-alive-after-25s=$alive"
+          if (-not $alive) { throw "installed app exited early, code=$($p.ExitCode)" }
+          try { $p.Kill() } catch { }
 
       - name: Upload install log
         if: always()
@@ -59,5 +95,5 @@ jobs:
           name: qwguard-task4-install-smoke
           if-no-files-found: ignore
           path: |
-            ${{ runner.temp }}/QWGuardInstall/*.txt
-            ${{ runner.temp }}/QWGuardInstall/QWGuard.exe
+            ${{ runner.temp }}/qw-smoke.log
+            ${{ runner.temp }}/QWGuardInstall/render-backend.txt
