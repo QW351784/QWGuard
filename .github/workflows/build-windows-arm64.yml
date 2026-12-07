@@ -16,7 +16,7 @@ jobs:
     runs-on: windows-11-arm
     timeout-minutes: 60
     env:
-      FLUTTER_ENGINE: "243fd893673d44defeb76ee3f6d310a5f386b419"
+      QW_ENGINE_HASH: "243fd893673d44defeb76ee3f6d310a5f386b419"
 
     steps:
       - name: Checkout
@@ -35,7 +35,7 @@ jobs:
         run: |
           $engine = "C:\flutter\bin\cache\artifacts\engine"
           New-Item -ItemType Directory -Force "$engine\windows-arm64", "$engine\windows-arm64-release" | Out-Null
-          $base = "https://storage.googleapis.com/flutter_infra_release/flutter/$env:FLUTTER_ENGINE"
+          $base = "https://storage.googleapis.com/flutter_infra_release/flutter/$env:QW_ENGINE_HASH"
 
           function Get-EngineZip([string]$url, [string]$dest) {
             $name = Split-Path $url -Leaf
