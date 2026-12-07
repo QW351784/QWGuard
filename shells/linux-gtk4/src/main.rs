@@ -1,6 +1,7 @@
 //! QWGuard 1.2.0 — GTK4 原生壳层。
 //! 与 Flutter 主版共用 Rust 核心 `toolkit_native`，共用五语言字典和功能清单，
 //! 不再只是“Rust core + GTK4 shell”的占位窗口。
+use gtk4 as gtk;
 use gtk::prelude::*;
 use gtk::{
     glib, Application, ApplicationWindow, Box as GtkBox, Button, DropDown, Entry, HeaderBar,
@@ -255,10 +256,11 @@ fn build_cleanup(ui: &Ui, window: &ApplicationWindow) -> GtkBox {
         let n = ps.len();
         *paths_scan.borrow_mut() = ps;
         clean_btn.set_sensitive(n > 0);
+        let err = core::msg(&r);
         status_scan.set_label(&format!(
             "找到 {n} 项，可清理 {}\n{}",
             human_bytes(total),
-            if core::ok(&r) { "" } else { core::msg(&r) }
+            if core::ok(&r) { "" } else { err.as_str() }
         ));
     });
     let paths_clean = paths.clone();

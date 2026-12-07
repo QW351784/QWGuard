@@ -5,23 +5,39 @@ use std::ffi::CString;
 
 const BUF: usize = 4 * 1024 * 1024;
 
-extern "C" {
-    fn ping() -> i32;
-    fn get_hardware_info(buf: *mut u8, len: usize) -> i32;
-    fn get_hardware_metrics(buf: *mut u8, len: usize) -> i32;
-    fn cleanup_scan_mode(mode: *const i8, path: *const i8, buf: *mut u8, len: usize) -> i32;
-    fn cleanup_progress(buf: *mut u8, len: usize) -> i32;
-    fn execute_cleanup(req: *const i8, buf: *mut u8, len: usize) -> i32;
-    fn scan_file(engine: *const i8, target: *const i8, buf: *mut u8, len: usize) -> i32;
-    fn rules_status(buf: *mut u8, len: usize) -> i32;
-    fn launch_external(name: *const i8, buf: *mut u8, len: usize) -> i32;
-    fn env_check(buf: *mut u8, len: usize) -> i32;
-    fn os_version(buf: *mut u8, len: usize) -> i32;
-    fn autostart_list(buf: *mut u8, len: usize) -> i32;
-    fn autostart_set(name: *const i8, enable: i32, buf: *mut u8, len: usize) -> i32;
-    fn shortcut_arrow(on: i32, buf: *mut u8, len: usize) -> i32;
-    fn file_ext_show(show: i32, buf: *mut u8, len: usize) -> i32;
-    fn runtime_status(buf: *mut u8, len: usize) -> i32;
+unsafe extern "C" {
+    #[link_name = "ping"]
+    fn ffi_ping() -> i32;
+    #[link_name = "get_hardware_info"]
+    fn ffi_get_hardware_info(buf: *mut u8, len: usize) -> i32;
+    #[link_name = "get_hardware_metrics"]
+    fn ffi_get_hardware_metrics(buf: *mut u8, len: usize) -> i32;
+    #[link_name = "cleanup_scan_mode"]
+    fn ffi_cleanup_scan_mode(mode: *const i8, path: *const i8, buf: *mut u8, len: usize) -> i32;
+    #[link_name = "cleanup_progress"]
+    fn ffi_cleanup_progress(buf: *mut u8, len: usize) -> i32;
+    #[link_name = "execute_cleanup"]
+    fn ffi_execute_cleanup(req: *const i8, buf: *mut u8, len: usize) -> i32;
+    #[link_name = "scan_file"]
+    fn ffi_scan_file(engine: *const i8, target: *const i8, buf: *mut u8, len: usize) -> i32;
+    #[link_name = "rules_status"]
+    fn ffi_rules_status(buf: *mut u8, len: usize) -> i32;
+    #[link_name = "launch_external"]
+    fn ffi_launch_external(name: *const i8, buf: *mut u8, len: usize) -> i32;
+    #[link_name = "env_check"]
+    fn ffi_env_check(buf: *mut u8, len: usize) -> i32;
+    #[link_name = "os_version"]
+    fn ffi_os_version(buf: *mut u8, len: usize) -> i32;
+    #[link_name = "autostart_list"]
+    fn ffi_autostart_list(buf: *mut u8, len: usize) -> i32;
+    #[link_name = "autostart_set"]
+    fn ffi_autostart_set(name: *const i8, enable: i32, buf: *mut u8, len: usize) -> i32;
+    #[link_name = "shortcut_arrow"]
+    fn ffi_shortcut_arrow(on: i32, buf: *mut u8, len: usize) -> i32;
+    #[link_name = "file_ext_show"]
+    fn ffi_file_ext_show(show: i32, buf: *mut u8, len: usize) -> i32;
+    #[link_name = "runtime_status"]
+    fn ffi_runtime_status(buf: *mut u8, len: usize) -> i32;
 }
 
 fn parse(buf: Vec<u8>, code: i32) -> Value {
@@ -45,72 +61,72 @@ fn c(s: &str) -> CString {
 }
 
 pub fn ping_core() -> bool {
-    unsafe { ping() == 0 }
+    unsafe { ffi_ping() == 0 }
 }
 
 pub fn hardware_info() -> Value {
-    call(|b, l| unsafe { get_hardware_info(b, l) })
+    call(|b, l| unsafe { ffi_get_hardware_info(b, l) })
 }
 
 pub fn hardware_metrics() -> Value {
-    call(|b, l| unsafe { get_hardware_metrics(b, l) })
+    call(|b, l| unsafe { ffi_get_hardware_metrics(b, l) })
 }
 
 pub fn cleanup_scan(mode: &str, path: &str) -> Value {
     let (m, p) = (c(mode), c(path));
-    call(|b, l| unsafe { cleanup_scan_mode(m.as_ptr(), p.as_ptr(), b, l) })
+    call(|b, l| unsafe { ffi_cleanup_scan_mode(m.as_ptr(), p.as_ptr(), b, l) })
 }
 
 pub fn cleanup_progress() -> Value {
-    call(|b, l| unsafe { cleanup_progress(b, l) })
+    call(|b, l| unsafe { ffi_cleanup_progress(b, l) })
 }
 
 pub fn cleanup_execute(req: &Value) -> Value {
     let r = c(&req.to_string());
-    call(|b, l| unsafe { execute_cleanup(r.as_ptr(), b, l) })
+    call(|b, l| unsafe { ffi_execute_cleanup(r.as_ptr(), b, l) })
 }
 
 pub fn scan(engine: &str, target: &str) -> Value {
     let (e, t) = (c(engine), c(target));
-    call(|b, l| unsafe { scan_file(e.as_ptr(), t.as_ptr(), b, l) })
+    call(|b, l| unsafe { ffi_scan_file(e.as_ptr(), t.as_ptr(), b, l) })
 }
 
 pub fn rules() -> Value {
-    call(|b, l| unsafe { rules_status(b, l) })
+    call(|b, l| unsafe { ffi_rules_status(b, l) })
 }
 
 pub fn external(name: &str) -> Value {
     let n = c(name);
-    call(|b, l| unsafe { launch_external(n.as_ptr(), b, l) })
+    call(|b, l| unsafe { ffi_launch_external(n.as_ptr(), b, l) })
 }
 
 pub fn env_check() -> Value {
-    call(|b, l| unsafe { env_check(b, l) })
+    call(|b, l| unsafe { ffi_env_check(b, l) })
 }
 
 pub fn os_version() -> Value {
-    call(|b, l| unsafe { os_version(b, l) })
+    call(|b, l| unsafe { ffi_os_version(b, l) })
 }
 
 pub fn autostart_list() -> Value {
-    call(|b, l| unsafe { autostart_list(b, l) })
+    call(|b, l| unsafe { ffi_autostart_list(b, l) })
 }
 
 pub fn autostart_set(name: &str, enable: bool) -> Value {
     let n = c(name);
-    call(|b, l| unsafe { autostart_set(n.as_ptr(), enable as i32, b, l) })
+    call(|b, l| unsafe { ffi_autostart_set(n.as_ptr(), enable as i32, b, l) })
 }
 
 pub fn shortcut_arrow(on: bool) -> Value {
-    call(|b, l| unsafe { shortcut_arrow(on as i32, b, l) })
+    call(|b, l| unsafe { ffi_shortcut_arrow(on as i32, b, l) })
 }
 
 pub fn file_ext_show(show: bool) -> Value {
-    call(|b, l| unsafe { file_ext_show(show as i32, b, l) })
+    call(|b, l| unsafe { ffi_file_ext_show(show as i32, b, l) })
 }
 
 pub fn runtime_status() -> Value {
-    call(|b, l| unsafe { runtime_status(b, l) })
+    call(|b, l| unsafe { ffi_runtime_status(b, l) })
 }
 
 pub fn msg(v: &Value) -> String {
