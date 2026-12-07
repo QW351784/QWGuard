@@ -98,7 +98,7 @@ app_framework = "appkit"
 ui_framework = "swiftui"
 render_engine = "metal"
 render_fallback = "none"
-status = "planned"
+status = "ready"
 default = false
 
 [[profiles]]
@@ -122,5 +122,5 @@ app_framework = "appkit"
 ui_framework = "swiftui"
 render_engine = "metal"
 render_fallback = "none"
-status = "planned"
+status = "ready"
 default = false
