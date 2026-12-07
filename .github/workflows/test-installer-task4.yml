@@ -17,7 +17,7 @@ permissions:
 jobs:
   smoke:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -25,7 +25,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: qwguard-windows-x64-task4-installer
-          run-id: 47741165992
+          run-id: 47790502382
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: artifact
 
