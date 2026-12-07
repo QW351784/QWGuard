@@ -99,6 +99,35 @@ jobs:
           $fs.Close()
           Get-Item $out | Select-Object Name, Length
 
+      - name: Smoke install and launch
+        shell: pwsh
+        timeout-minutes: 8
+        run: |
+          $ErrorActionPreference = "Continue"
+          $exe = Resolve-Path ".\QWGuard-Setup-task4.exe"
+          $dir = Join-Path $env:RUNNER_TEMP "QWGuardInstall"
+          Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
+          $p = Start-Process -FilePath $exe -ArgumentList "--silent", "--dir=$dir" -PassThru -NoNewWindow
+          $deadline = (Get-Date).AddMinutes(4)
+          $ok = $false
+          while ((Get-Date) -lt $deadline) {
+            Start-Sleep -Seconds 5
+            if ((Test-Path (Join-Path $dir "QWGuard.exe")) -and (Test-Path (Join-Path $dir "render-backend.txt"))) { $ok = $true; break }
+            $setupErr = Join-Path $env:TEMP "qw_setup_error.txt"
+            if (Test-Path $setupErr) { "setup-error: $(Get-Content $setupErr -Raw)"; break }
+          }
+          "install-ok=$ok"
+          Get-Process | Where-Object { $_.ProcessName -match 'QWGuard|qw_setup|dxdiag|system_toolbox' } |
+            Select-Object ProcessName, Id | Format-Table | Out-String | Write-Host
+          if (-not $ok) { throw "installer did not finish in 4 minutes" }
+          $backend = (Get-Content (Join-Path $dir "render-backend.txt") -Raw).Trim()
+          "render-backend=$backend"
+          $app = Start-Process -FilePath (Join-Path $dir "QWGuard.exe") -PassThru
+          Start-Sleep -Seconds 25
+          if ($app.HasExited) { throw "installed app exited early, code=$($app.ExitCode)" }
+          "app-alive-after-25s=true"
+          try { $app.Kill() } catch { }
+
       - name: Upload task4 installer
         uses: actions/upload-artifact@v4
         with:
