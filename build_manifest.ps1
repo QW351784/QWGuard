@@ -6,7 +6,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$Dir = $Dir.TrimEnd('\', '/')
+$Dir = (Resolve-Path -LiteralPath $Dir).Path.TrimEnd('\', '/')
 if (-not (Test-Path $Dir)) { throw "目录不存在：$Dir" }
 
 $manifestPath = Join-Path $Dir "manifest.json"
