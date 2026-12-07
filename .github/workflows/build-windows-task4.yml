@@ -83,7 +83,7 @@ jobs:
         shell: pwsh
         run: |
           $rel = "app\build\windows\x64\runner\Release"
-          powershell -ExecutionPolicy Bypass -File .\build_manifest.ps1 -Dir $rel
+          pwsh -NoProfile -File .\build_manifest.ps1 -Dir $rel
 
       - name: Build single-file task4 installer
         shell: pwsh
