@@ -2168,16 +2168,20 @@ class _WelcomeSheetState extends State<WelcomeSheet> {
         const SizedBox(height: 9),
         _opt(I18n.t('dark'), ThemeOption.dark),
         const SizedBox(height: 16),
-        Row(children: [
-          Text('${I18n.t('language')}:', style: const TextStyle(fontSize: 12.5)),
-          const SizedBox(width: 8),
-          // 写全称，不用「简 / 繁 / EN」这种缩写 —— 用户第一眼要能看懂是什么语言
-          ChoiceChip(label: const Text('简体中文'), selected: _lang == 'zh', onSelected: (_) => setState(() => _lang = 'zh')),
-          const SizedBox(width: 6),
-          ChoiceChip(label: const Text('繁體中文'), selected: _lang == 'hant', onSelected: (_) => setState(() => _lang = 'hant')),
-          const SizedBox(width: 6),
-          ChoiceChip(label: const Text('English'), selected: _lang == 'en', onSelected: (_) => setState(() => _lang = 'en')),
-        ]),
+        // 写全称，不用「简 / 繁 / EN」这种缩写 —— 用户第一眼要能看懂是什么语言
+        Text('${I18n.t('language')}:', style: const TextStyle(fontSize: 12.5)),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            ChoiceChip(label: const Text('简体中文'), selected: _lang == 'zh', onSelected: (_) => setState(() => _lang = 'zh')),
+            ChoiceChip(label: const Text('繁體中文'), selected: _lang == 'hant', onSelected: (_) => setState(() => _lang = 'hant')),
+            ChoiceChip(label: const Text('English'), selected: _lang == 'en', onSelected: (_) => setState(() => _lang = 'en')),
+            ChoiceChip(label: const Text('日本語'), selected: _lang == 'ja', onSelected: (_) => setState(() => _lang = 'ja')),
+            ChoiceChip(label: const Text('한국어'), selected: _lang == 'ko', onSelected: (_) => setState(() => _lang = 'ko')),
+          ],
+        ),
       ],
     );
   }
