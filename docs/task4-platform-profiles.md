@@ -1,7 +1,15 @@
 # 第 4 项：多语言、多平台、多 UI 框架选型
 
 更新时间：2026-12-07
-状态：已启动，未完成。第 3 项保持 Rust + Flutter + Impeller 单一路线，本项提供按平台切换的技术档位，不替换第 3 项产物。
+状态：进行中。第 3 项保持 Rust + Flutter + Impeller 单一路线，本项提供按平台切换的技术档位，不替换第 3 项产物。
+
+## 当前进展
+
+- 平台选型配置：`platform/profiles.toml`，校验工作流 Validate platform profiles #1 已通过。
+- Windows 渲染探测：`installer/detect-render.ps1`，在 windows-latest 上探测与 OutFile 两条路径通过。
+- 安装器外壳：`native/src/bin/qw_setup.rs` 解压后执行探测，默认 d3d12，探测失败注入 `QWGUARD_RENDER=d3d11`。
+- Windows 入口：`app/windows/runner/main.cpp` 缺省 D3D12；仅当 `render-backend.txt` 或 `QWGUARD_RENDER` 为 d3d11 时禁用 Impeller，走 D3D11。
+- Windows 安装器构建：Build Windows task4 installer #1 成功，14 分 52 秒，产出 `QWGuard-Setup-task4.exe` 165 MB。
 
 ## 选型矩阵
 
@@ -22,12 +30,12 @@ Flutter 档使用 intl/ARB；WinUI 3 使用 .resw；macOS 使用 .strings；Linu
 ## Windows 安装器渲染策略
 
 1. 默认请求 D3D12。
-2. 安装前探测：d3d12.dll 可加载，且 D3D12CreateDevice 能创建 Feature Level 11_0 设备。
-3. 探测失败时写入 render_backend=d3d11，并以 --renderer=d3d11 启动主程序。
-4. 不把 D3D11 当作第 3 项的默认兜底；仅第 4 项安装器在 D3D12 不可用时降级。
+2. 安装前探测：d3d12.dll 可加载，dxdiag 报告存在 11_0/12_x 功能级别且 WDDM 2.0+。
+3. 探测失败时写入 render-backend.txt=d3d11，并注入 QWGUARD_RENDER=d3d11。
+4. 第 3 项安装包不携带探测脚本，因此保持 Impeller 单路径、不降级；第 4 项才启用 D3D11 兜底。
 
 ## 下一步
 
-1. 落地 platform/profiles.toml，作为构建矩阵唯一配置源。
-2. 增加 Windows 安装器渲染探测脚本与 SetupApp 参数。
+1. 在真实 Windows 10/11 虚拟机跑 `QWGuard-Setup-task4.exe`，验证安装、启动和 D3D11 降级。
+2. 增加安装后持久化 render-backend.txt 到安装目录，确保快捷方式启动也保持后端选择。
 3. 先做 WinUI 3 壳层最小可运行版，再补 Linux GTK4 与 macOS SwiftUI 壳层。
