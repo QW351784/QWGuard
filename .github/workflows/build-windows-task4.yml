@@ -79,6 +79,12 @@ jobs:
           }
           Get-ChildItem $rel | Select-Object Name, Length
 
+      - name: Generate integrity manifest
+        shell: pwsh
+        run: |
+          $rel = "app\build\windows\x64\runner\Release"
+          powershell -ExecutionPolicy Bypass -File .\build_manifest.ps1 -Dir $rel
+
       - name: Build single-file task4 installer
         shell: pwsh
         run: |
