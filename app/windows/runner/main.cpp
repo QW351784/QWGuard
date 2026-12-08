@@ -15,11 +15,18 @@ namespace {
 // Task 4 installer contract: d3d12 is the default, d3d11 is selected only
 // when the installer probe writes render-backend.txt or sets QWGUARD_RENDER.
 // Task 3 installers do neither, so they keep the Impeller-only path.
-std::string GetRenderBackend() {
+std::filesystem::path GetExecutableDirectory() {
   wchar_t exe_path[MAX_PATH] = {0};
   if (::GetModuleFileNameW(nullptr, exe_path, MAX_PATH) > 0) {
-    const auto config_path =
-        std::filesystem::path(exe_path).parent_path() / L"render-backend.txt";
+    return std::filesystem::path(exe_path).parent_path();
+  }
+  return {};
+}
+
+std::string GetRenderBackend() {
+  const auto exe_dir = GetExecutableDirectory();
+  if (!exe_dir.empty()) {
+    const auto config_path = exe_dir / L"render-backend.txt";
     std::ifstream config(config_path);
     std::string backend;
     if (config >> backend && (backend == "d3d12" || backend == "d3d11")) {
@@ -55,7 +62,13 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   // plugins.
   ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
-  flutter::DartProject project(L"data");
+  // 资源路径必须锚定在 exe 所在目录。Flutter 脚手架默认传相对路径
+  // L"data"，依赖当前工作目录；从 Run 对话框、计划任务、CI 启动时
+  // 工作目录不是安装目录，引擎找不到 flutter_assets 会直接创建失败。
+  const auto exe_dir = GetExecutableDirectory();
+  const auto data_dir = exe_dir.empty() ? std::filesystem::path(L"data")
+                                        : exe_dir / L"data";
+  flutter::DartProject project(data_dir.wstring());
   const bool use_d3d11 = GetRenderBackend() == "d3d11";
   project.set_impeller_switch(use_d3d11 ? flutter::ImpellerSwitch::Disabled
                                        : flutter::ImpellerSwitch::Enabled);
