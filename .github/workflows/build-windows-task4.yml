@@ -134,7 +134,11 @@ jobs:
           if (-not $ok) { throw "installer did not finish in 4 minutes" }
           $backend = (Get-Content (Join-Path $dir "render-backend.txt") -Raw).Trim()
           "render-backend=$backend"
-          $app = Start-Process -FilePath (Join-Path $dir "QWGuard.exe") -PassThru
+          "--- installed files ---"
+          Get-ChildItem $dir | Select-Object Name, Length | Format-Table | Out-String | Write-Host
+          # 从安装目录启动，模拟快捷方式的 WorkingDirectory；否则 Flutter 的
+          # 相对 data/ 资源路径会以 CI 工作目录解析，引擎创建失败并直接退 1。
+          $app = Start-Process -FilePath (Join-Path $dir "QWGuard.exe") -WorkingDirectory $dir -PassThru
           Start-Sleep -Seconds 25
           if ($app.HasExited) { throw "installed app exited early, code=$($app.ExitCode)" }
           "app-alive-after-25s=true"
