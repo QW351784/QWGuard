@@ -1,0 +1,110 @@
+name: Build Linux ARM64
+
+on:
+  push:
+    branches:
+      - feat/rust-flutter-multiplatform
+    paths:
+      - ".github/workflows/build-linux-arm64.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    env:
+      FLUTTER_HOST_ARCH: arm64
+      QW_ENGINE_HASH: "243fd893673d44defeb76ee3f6d310a5f386b419"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install ARM64 desktop dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libblkid-dev liblzma-dev ninja-build pkg-config unzip
+
+      - name: Install Flutter 3.50.2 with ARM64 Dart SDK
+        run: |
+          curl -L --retry 3 -o /tmp/flutter.tar.xz https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_3.50.2-stable.tar.xz
+          sudo mkdir -p /opt
+          sudo tar xf /tmp/flutter.tar.xz -C /opt
+          sudo chown -R "$USER":"$USER" /opt/flutter
+          # 官方 Linux 归档只带 x64 Dart，ARM64 runner 上直接换成 ARM64 Dart，
+          # 避免 flutter 工具在 qemu 里跑 Dart JIT 时 SIGSEGV。
+          curl -L --retry 3 -o /tmp/dart-sdk.zip https://storage.googleapis.com/dart-archive/channels/stable/release/3.14.2/sdk/dartsdk-linux-arm64-release.zip
+          rm -rf /opt/flutter/bin/cache/dart-sdk
+          unzip -q -o /tmp/dart-sdk.zip -d /opt/flutter/bin/cache
+          chown -R "$USER":"$USER" /opt/flutter/bin/cache/dart-sdk
+          rm -f /opt/flutter/bin/cache/flutter_tools.snapshot /opt/flutter/bin/cache/flutter_tools.stamp
+          echo "/opt/flutter/bin" >> "$GITHUB_PATH"
+          /opt/flutter/bin/cache/dart-sdk/bin/dart --version
+          /opt/flutter/bin/flutter --version
+
+      - name: Add Linux ARM64 engine artifacts
+        run: |
+          ENGINE="/opt/flutter/bin/cache/artifacts/engine"
+          mkdir -p "$ENGINE/linux-arm64" "$ENGINE/linux-arm64-release"
+          BASE="https://storage.googleapis.com/flutter_infra_release/flutter/$QW_ENGINE_HASH"
+          curl -L --retry 3 -o /tmp/artifacts.zip "$BASE/linux-arm64/artifacts.zip"
+          unzip -q -o /tmp/artifacts.zip -d "$ENGINE/linux-arm64"
+          curl -L --retry 3 -o /tmp/font-subset.zip "$BASE/linux-arm64/font-subset.zip"
+          unzip -q -o /tmp/font-subset.zip -d "$ENGINE/linux-arm64"
+          curl -L --retry 3 -o /tmp/gtk.zip "$BASE/linux-arm64-release/linux-arm64-flutter-gtk.zip"
+          unzip -q -o /tmp/gtk.zip -d "$ENGINE/linux-arm64-release"
+          ls -lh "$ENGINE/linux-arm64" | head -20
+          ls -lh "$ENGINE/linux-arm64-release" | head -20
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native -> target
+          cache-on-failure: true
+
+      - name: Version check
+        run: |
+          rustc --version
+          cargo --version
+          flutter --version
+          file /opt/flutter/bin/cache/dart-sdk/bin/dart
+
+      - name: Enable Linux desktop
+        run: flutter config --enable-linux-desktop
+
+      - name: Build Rust core
+        working-directory: native
+        run: cargo build --release --locked
+
+      - name: Flutter pub get
+        working-directory: app
+        run: flutter pub get
+
+      - name: Build Flutter Linux ARM64
+        working-directory: app
+        run: flutter build linux --release -v
+
+      - name: Stage ARM64 bundle
+        run: |
+          BUNDLE="app/build/linux/arm64/release/bundle"
+          test -d "$BUNDLE"
+          cp native/target/release/libtoolkit_native.so "$BUNDLE/lib/"
+          if [ -f native/target/release/qw_mcp ]; then cp native/target/release/qw_mcp "$BUNDLE/"; fi
+          cp installer/detect-render.ps1 "$BUNDLE/" 2>/dev/null || true
+          find "$BUNDLE" -maxdepth 2 -type f | sort | head -40
+          file "$BUNDLE/system_toolbox"
+
+      - name: Upload Linux ARM64
+        uses: actions/upload-artifact@v4
+        with:
+          name: qwguard-linux-arm64
+          if-no-files-found: error
+          path: |
+            app/build/linux/arm64/release/bundle
+            native/target/release/libtoolkit_native.so

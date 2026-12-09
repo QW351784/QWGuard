@@ -1,0 +1,92 @@
+name: Build Rust + Flutter multi-platform
+
+on:
+  push:
+    branches:
+      - feat/rust-flutter-multiplatform
+    paths:
+      - '.github/workflows/build-multiplatform.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.experimental == true }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # ARM64 由 build-windows-arm64.yml / build-linux-arm64.yml 单独构建，
+        # 官方 x64 Flutter SDK 无法直接在该矩阵里原生解析 ARM64。
+        include:
+          - name: windows-x64
+            os: windows-latest
+            platform: windows
+            artifact: windows-x64
+            flutter_arch: x64
+          - name: linux-x64
+            os: ubuntu-latest
+            platform: linux
+            artifact: linux-x64
+            flutter_arch: x64
+          - name: macos-x64
+            os: macos-26-intel
+            platform: macos
+            artifact: macos-x64
+            flutter_arch: x64
+          - name: macos-arm64
+            os: macos-26
+            platform: macos
+            artifact: macos-arm64
+            flutter_arch: arm64
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: "3.50.2"
+          architecture: ${{ matrix.flutter_arch }}
+          cache: true
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Linux desktop dependencies
+        if: matrix.platform == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libblkid-dev liblzma-dev ninja-build pkg-config
+
+      - name: Enable desktop targets
+        run: |
+          flutter config --enable-windows-desktop
+          flutter config --enable-linux-desktop
+          flutter config --enable-macos-desktop
+
+      - name: Build Rust core
+        working-directory: native
+        run: cargo build --release --locked
+
+      - name: Flutter pub get
+        working-directory: app
+        run: flutter pub get
+
+      - name: Build Flutter desktop
+        working-directory: app
+        run: flutter build ${{ matrix.platform }} --release
+
+      - name: Upload build output
+        uses: actions/upload-artifact@v4
+        with:
+          name: qwguard-${{ matrix.artifact }}
+          if-no-files-found: warn
+          path: |
+            app/build
+            native/target/release

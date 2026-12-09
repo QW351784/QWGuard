@@ -1,0 +1,55 @@
+name: Bootstrap Rust + Flutter desktop platforms
+
+on:
+  push:
+    branches:
+      - feat/rust-flutter-multiplatform
+    paths:
+      - '.github/workflows/bootstrap-multiplatform.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  bootstrap:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Show toolchain versions
+        run: |
+          flutter --version
+          rustc --version
+          cargo --version
+
+      - name: Generate Windows/Linux/macOS platform shells
+        working-directory: app
+        run: |
+          flutter create --platforms=windows,linux,macos .
+          flutter pub get
+
+      - name: Commit generated platform shells
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No changes to commit"
+          else
+            git commit -m "chore(platform): bootstrap Windows/Linux/macOS Flutter shells"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi

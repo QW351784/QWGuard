@@ -1,0 +1,152 @@
+name: Build Windows task4 installer
+
+on:
+  push:
+    branches:
+      - feat/rust-flutter-multiplatform
+    paths:
+      - "app/windows/**"
+      - "app/lib/**"
+      - "native/src/**"
+      - "native/Cargo.toml"
+      - "build_manifest.ps1"
+      - "installer/detect-render.ps1"
+      - ".github/workflows/build-windows-task4.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native -> target
+          cache-on-failure: true
+
+      - name: Flutter 3.50.2 x64
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: "3.50.2"
+          architecture: x64
+          cache: true
+
+      - name: Version check
+        shell: pwsh
+        run: |
+          rustc --version
+          cargo --version
+          flutter --version
+
+      - name: Build Rust core and installer shell
+        working-directory: native
+        run: cargo build --release --locked
+
+      - name: Flutter pub get
+        working-directory: app
+        run: flutter pub get
+
+      - name: Build Flutter Windows
+        working-directory: app
+        run: flutter build windows --release
+
+      - name: Stage installer payload
+        shell: pwsh
+        run: |
+          $rel = "app\build\windows\x64\runner\Release"
+          Copy-Item "native\target\release\toolkit_native.dll" $rel -Force
+          if (Test-Path "native\target\release\qw_mcp.exe") {
+            Copy-Item "native\target\release\qw_mcp.exe" $rel -Force
+          }
+          Copy-Item "installer\detect-render.ps1" $rel -Force
+          if (Test-Path "$rel\system_toolbox.exe") {
+            Rename-Item "$rel\system_toolbox.exe" "QWGuard.exe" -Force
+          }
+          if (Test-Path "app\assets") {
+            Copy-Item "app\assets" -Recurse (Join-Path $rel "assets") -Force
+          }
+          if (Test-Path "vendor\runtime") {
+            Copy-Item "vendor\runtime" -Destination (Join-Path $rel "runtime") -Recurse -Force
+          }
+          Get-ChildItem $rel | Select-Object Name, Length
+
+      - name: Generate integrity manifest
+        shell: pwsh
+        run: |
+          $rel = "app\build\windows\x64\runner\Release"
+          pwsh -NoProfile -File .\build_manifest.ps1 -Dir $rel
+
+      - name: Build single-file task4 installer
+        shell: pwsh
+        run: |
+          $rel = "app\build\windows\x64\runner\Release"
+          if (Test-Path "payload-task4.zip") { Remove-Item "payload-task4.zip" -Force }
+          Compress-Archive -Path "$rel\*" -DestinationPath "payload-task4.zip" -CompressionLevel Optimal
+          $out = "QWGuard-Setup-task4.exe"
+          Copy-Item "native\target\release\qw_setup.exe" $out -Force
+          $payload = [IO.File]::ReadAllBytes("payload-task4.zip")
+          $fs = [IO.File]::Open($out, "Append", "Write")
+          $off = [uint64]$fs.Length
+          $fs.Write($payload, 0, $payload.Length)
+          $tr = New-Object byte[] 24
+          [BitConverter]::GetBytes([uint64]$off).CopyTo($tr, 0)
+          [BitConverter]::GetBytes([uint64]$payload.Length).CopyTo($tr, 8)
+          [Text.Encoding]::ASCII.GetBytes("QWPAY1!!").CopyTo($tr, 16)
+          $fs.Write($tr, 0, 24)
+          $fs.Close()
+          Get-Item $out | Select-Object Name, Length
+
+      - name: Smoke install and launch
+        shell: pwsh
+        timeout-minutes: 8
+        run: |
+          $ErrorActionPreference = "Continue"
+          $exe = Resolve-Path ".\QWGuard-Setup-task4.exe"
+          $dir = Join-Path $env:RUNNER_TEMP "QWGuardInstall"
+          Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
+          $p = Start-Process -FilePath $exe -ArgumentList "--silent", "--dir=$dir" -PassThru -NoNewWindow
+          $deadline = (Get-Date).AddMinutes(4)
+          $ok = $false
+          while ((Get-Date) -lt $deadline) {
+            Start-Sleep -Seconds 5
+            if ((Test-Path (Join-Path $dir "QWGuard.exe")) -and (Test-Path (Join-Path $dir "render-backend.txt"))) { $ok = $true; break }
+            $setupErr = Join-Path $env:TEMP "qw_setup_error.txt"
+            if (Test-Path $setupErr) { "setup-error: $(Get-Content $setupErr -Raw)"; break }
+          }
+          "install-ok=$ok"
+          $ur = Join-Path $env:TEMP "qw_update_result.txt"
+          if (Test-Path $ur) { "update-result: $(Get-Content $ur -Raw)" }
+          $se = Join-Path $env:TEMP "qw_setup_error.txt"
+          if (Test-Path $se) { "setup-error: $(Get-Content $se -Raw)" }
+          Get-Process | Where-Object { $_.ProcessName -match 'QWGuard|qw_setup|dxdiag|system_toolbox' } |
+            Select-Object ProcessName, Id | Format-Table | Out-String | Write-Host
+          if (-not $ok) { throw "installer did not finish in 4 minutes" }
+          $backend = (Get-Content (Join-Path $dir "render-backend.txt") -Raw).Trim()
+          "render-backend=$backend"
+          "--- installed files ---"
+          Get-ChildItem $dir | Select-Object Name, Length | Format-Table | Out-String | Write-Host
+          # 从安装目录启动，模拟快捷方式的 WorkingDirectory；否则 Flutter 的
+          # 相对 data/ 资源路径会以 CI 工作目录解析，引擎创建失败并直接退 1。
+          $app = Start-Process -FilePath (Join-Path $dir "QWGuard.exe") -WorkingDirectory $dir -PassThru
+          Start-Sleep -Seconds 25
+          if ($app.HasExited) { throw "installed app exited early, code=$($app.ExitCode)" }
+          "app-alive-after-25s=true"
+          try { $app.Kill() } catch { }
+
+      - name: Upload task4 installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: qwguard-windows-x64-task4-installer
+          if-no-files-found: error
+          path: QWGuard-Setup-task4.exe

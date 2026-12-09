@@ -1,0 +1,57 @@
+name: Build macOS SwiftUI shell
+
+on:
+  push:
+    branches:
+      - feat/rust-flutter-multiplatform
+    paths:
+      - "shells/macos-swiftui/**"
+      - ".github/workflows/build-macos-swiftui.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-26-intel
+            arch: x64
+          - os: macos-26
+            arch: arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build Rust core
+        run: cargo build --release --manifest-path native/Cargo.toml
+
+      - name: Build SwiftUI shell
+        working-directory: shells/macos-swiftui
+        env:
+          LIBRARY_PATH: ${{ github.workspace }}/native/target/release
+        run: |
+          swift build -c release
+          cp "$GITHUB_WORKSPACE/native/target/release/libtoolkit_native.dylib" .build/release/
+          otool -L .build/release/QWGuardSwiftUI | head -20
+
+      - name: Verify architecture
+        working-directory: shells/macos-swiftui
+        run: |
+          file .build/release/QWGuardSwiftUI | tee /tmp/swiftui-file.txt
+          grep -q "Mach-O 64-bit" /tmp/swiftui-file.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qwguard-macos-swiftui-${{ matrix.arch }}
+          if-no-files-found: error
+          path: |
+            shells/macos-swiftui/.build/release/QWGuardSwiftUI
+            shells/macos-swiftui/.build/release/libtoolkit_native.dylib

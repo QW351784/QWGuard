@@ -1,0 +1,37 @@
+<Window
+    x:Class="QWGuard.WinUI.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="QWGuard 1.2.0">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="64" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <Grid x:Name="TitleBarGrid" Grid.Row="0" Padding="20,0" Background="{ThemeResource LayerFillColorDefaultBrush}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="10">
+                <TextBlock x:Name="AppTitle" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+                <TextBlock Text="1.2.0" FontSize="12" Opacity="0.55" VerticalAlignment="Center" />
+            </StackPanel>
+            <ComboBox x:Name="LangBox" Grid.Column="1" MinWidth="150" VerticalAlignment="Center" SelectionChanged="LangBox_SelectionChanged" />
+        </Grid>
+
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="220" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Border Background="{ThemeResource LayerFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="0,0,1,0">
+                <StackPanel x:Name="NavPanel" Padding="12,18" Spacing="6" />
+            </Border>
+            <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto">
+                <StackPanel x:Name="ContentPanel" Padding="28,24" Spacing="16" MaxWidth="1100" HorizontalAlignment="Left" />
+            </ScrollViewer>
+        </Grid>
+    </Grid>
+</Window>

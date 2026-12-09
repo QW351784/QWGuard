@@ -1,0 +1,28 @@
+name: Validate platform profiles
+
+on:
+  push:
+    paths:
+      - "platform/profiles.toml"
+      - "tools/validate_profiles.py"
+      - ".github/workflows/validate-platform-profiles.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python (latest stable)
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+          check-latest: true
+
+      - name: Validate platform profiles
+        run: python tools/validate_profiles.py

@@ -1,0 +1,5 @@
+module CToolkit {
+    header "toolkit.h"
+    link "toolkit_native"
+    export *
+}
