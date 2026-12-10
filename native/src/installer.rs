@@ -188,6 +188,11 @@ fn powershell_timeout(script: &str, secs: u64) -> Result<Output, String> {
     }
 }
 
+/// PowerShell 单引号字符串；路径里可能出现单引号，必须双写。
+fn ps_quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "''"))
+}
+
 fn make_shortcut(lnk: &Path, target: &Path, workdir: &Path, desc: &str) -> Result<(), String> {
     let lnk_s = lnk.to_string_lossy().replace('\'', "''");
     let tgt_s = target.to_string_lossy().replace('\'', "''");
@@ -733,7 +738,9 @@ pub extern "C" fn install_run(
                 .output();
         }
 
-        // 控制面板的卸载入口：优先指向独立卸载器，退回主程序 --uninstall
+        // 控制面板的卸载入口：优先指向独立卸载器，退回主程序 --uninstall。
+        // 真机验收发现 `reg add` 在这台 Win11 上没有落盘，改用 PowerShell 注册表
+        // 提供程序写入并回读校验；失败只记 warning，不阻塞复制结果。
         let uninst_key = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\QWGuard";
         let uninst_exe = to.join(UNINST_EXE);
         let uninst_cmd = if uninst_exe.exists() {
@@ -741,33 +748,36 @@ pub extern "C" fn install_run(
         } else {
             format!("\"{}\" --uninstall", exe.to_string_lossy())
         };
-        for (name, value) in [
-            ("DisplayName", APP_NAME.to_string()),
-            ("DisplayVersion", "1.0".to_string()),
-            ("DisplayIcon", exe.to_string_lossy().to_string()),
-            ("InstallLocation", to.to_string_lossy().to_string()),
-            ("UninstallString", uninst_cmd),
-            ("Publisher", "QW".to_string()),
-        ] {
-            let _ = crate::proc::cmd("reg")
-                .args([
-                    "add", uninst_key, "/v", name, "/t", "REG_SZ", "/d", &value, "/f",
-                ])
-                .output();
+        let uninst_script = format!(
+            "$k={};\
+             New-Item -Path $k -Force | Out-Null;\
+             Set-ItemProperty -Path $k -Name DisplayName -Value {};\
+             Set-ItemProperty -Path $k -Name DisplayVersion -Value '1.2.0';\
+             Set-ItemProperty -Path $k -Name DisplayIcon -Value {};\
+             Set-ItemProperty -Path $k -Name InstallLocation -Value {};\
+             Set-ItemProperty -Path $k -Name UninstallString -Value {};\
+             Set-ItemProperty -Path $k -Name Publisher -Value 'QW';\
+             New-ItemProperty -Path $k -Name NoModify -Value 1 -PropertyType DWord -Force | Out-Null;\
+             (Get-ItemProperty -Path $k).DisplayName",
+            ps_quote(uninst_key),
+            ps_quote(APP_NAME),
+            ps_quote(&exe.to_string_lossy()),
+            ps_quote(&to.to_string_lossy()),
+            ps_quote(&uninst_cmd),
+        );
+        match powershell_timeout(&uninst_script, 15) {
+            Ok(o) if o.status.success() => {
+                let got = String::from_utf8_lossy(&o.stdout).trim().to_string();
+                if got != APP_NAME {
+                    warnings.push(format!("卸载注册项回读不一致：{got}"));
+                }
+            }
+            Ok(o) => warnings.push(format!(
+                "卸载注册项写入失败：{}",
+                String::from_utf8_lossy(&o.stderr).trim()
+            )),
+            Err(e) => warnings.push(format!("卸载注册项写入失败：{e}")),
         }
-        let _ = crate::proc::cmd("reg")
-            .args([
-                "add",
-                uninst_key,
-                "/v",
-                "NoModify",
-                "/t",
-                "REG_DWORD",
-                "/d",
-                "1",
-                "/f",
-            ])
-            .output();
 
         ok(
             buf,
