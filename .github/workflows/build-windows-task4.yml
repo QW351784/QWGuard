@@ -3,6 +3,7 @@ name: Build Windows task4 installer
 on:
   push:
     branches:
+      - main
       - feat/rust-flutter-multiplatform
     paths:
       - "app/windows/**"
