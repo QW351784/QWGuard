@@ -5,32 +5,43 @@ param(
 
 $ErrorActionPreference = "Stop"
 
+# 直接向 d3d12.dll 申请一个设备，比解析 dxdiag 文本可靠：
+# dxdiag 在部分真机/远程会话会返回 127 或超时，不能再据此误判 D3D11。
 function Test-D3D12Available {
     $d3d12 = Join-Path $env:SystemRoot "System32\d3d12.dll"
     if (-not (Test-Path -LiteralPath $d3d12)) { return $false }
 
-    $dxdiag = Join-Path $env:SystemRoot "System32\dxdiag.exe"
-    if (-not (Test-Path -LiteralPath $dxdiag)) { return $false }
-
-    $tmp = Join-Path $env:TEMP ("qwguard-dxdiag-{0}.txt" -f [guid]::NewGuid().ToString("N"))
     try {
-        # dxdiag 在无显卡/Server Core 上可能永久挂起，必须限时；超时按 D3D11 处理。
-        $proc = Start-Process -FilePath $dxdiag -ArgumentList "/whql:off", "/t:$tmp" -PassThru -WindowStyle Hidden
-        if (-not $proc.WaitForExit(20000)) {
-            try { $proc.Kill() } catch { }
-            return $false
-        }
-        if ($proc.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $tmp)) { return $false }
+        Add-Type -Language CSharp -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
 
-        $text = Get-Content -LiteralPath $tmp -Raw -ErrorAction Stop
-        # dxdiag 的标签会随系统语言变化，只匹配稳定的版本号片段。
-        $hasFeatureLevel = $text -match '(?i)\b(11_0|12_0|12_1|12_2)\b'
-        $hasWddm2 = $text -match '(?i)WDDM\s*([2-9]|[1-9][0-9])\.\d+'
-        return ($hasFeatureLevel -and $hasWddm2)
+namespace QWGuardRenderProbe
+{
+    public static class D3D12
+    {
+        [DllImport("d3d12.dll", ExactSpelling = true)]
+        private static extern int D3D12CreateDevice(
+            IntPtr adapter,
+            int minimumFeatureLevel,
+            ref Guid riid,
+            out IntPtr device);
+
+        public static bool Available()
+        {
+            Guid iid = new Guid("189819f1-1db6-4b57-be54-1821339b85f7");
+            IntPtr device = IntPtr.Zero;
+            int hr = D3D12CreateDevice(IntPtr.Zero, 0xB000, ref iid, out device);
+            bool ok = hr >= 0 && device != IntPtr.Zero;
+            if (device != IntPtr.Zero) Marshal.Release(device);
+            return ok;
+        }
+    }
+}
+'@
+        return [QWGuardRenderProbe.D3D12]::Available()
     } catch {
         return $false
-    } finally {
-        Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
     }
 }
 
