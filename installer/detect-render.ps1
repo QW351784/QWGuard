@@ -18,13 +18,16 @@ function Test-PhysicalGpuPresent {
             }
         }
     } catch {
-        return $false
+        # CIM 查询失败时不要直接判 d3d11：返回 $null 表示“未知”，
+        # 继续尝试 D3D12CreateDevice，避免真机因 WMI/dxdiag 异常被误降级。
+        return $null
     }
     return $false
 }
 
 function Test-D3D12Available {
-    if (-not (Test-PhysicalGpuPresent)) { return $false }
+    $gpuPresent = Test-PhysicalGpuPresent
+    if ($gpuPresent -eq $false) { return $false }
 
     $d3d12 = Join-Path $env:SystemRoot "System32\d3d12.dll"
     if (-not (Test-Path -LiteralPath $d3d12)) { return $false }
