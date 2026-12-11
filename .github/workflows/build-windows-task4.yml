@@ -133,6 +133,16 @@ jobs:
           Get-Process | Where-Object { $_.ProcessName -match 'QWGuard|qw_setup|dxdiag|system_toolbox' } |
             Select-Object ProcessName, Id | Format-Table | Out-String | Write-Host
           if (-not $ok) { throw "installer did not finish in 4 minutes" }
+          # 免费云 Windows 实机断言：控制面板卸载项必须真正落盘，不能只看代码。
+          $uninstKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\QWGuard"
+          if (-not (Test-Path $uninstKey)) { throw "uninstall registry key missing" }
+          $u = Get-ItemProperty $uninstKey
+          "uninstall-registry=$($u.DisplayName)|$($u.DisplayVersion)"
+          if ($u.DisplayName -ne "QW 安全电脑管家") { throw "unexpected DisplayName: $($u.DisplayName)" }
+          if ($u.DisplayVersion -ne "1.2.0") { throw "unexpected DisplayVersion: $($u.DisplayVersion)" }
+          $uninstTarget = $u.UninstallString.Trim('"')
+          if (-not (Test-Path $uninstTarget)) { throw "uninstaller missing: $uninstTarget" }
+          "uninstall-target-ok=true"
           $backend = (Get-Content (Join-Path $dir "render-backend.txt") -Raw).Trim()
           "render-backend=$backend"
           "--- installed files ---"
