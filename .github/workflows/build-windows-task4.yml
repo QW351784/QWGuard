@@ -140,7 +140,13 @@ jobs:
           "uninstall-registry=$($u.DisplayName)|$($u.DisplayVersion)"
           if ($u.DisplayName -ne "QW 安全电脑管家") { throw "unexpected DisplayName: $($u.DisplayName)" }
           if ($u.DisplayVersion -ne "1.2.0") { throw "unexpected DisplayVersion: $($u.DisplayVersion)" }
-          $uninstTarget = $u.UninstallString.Trim('"')
+          $uninstTarget = $u.UninstallString.Trim()
+          if ($uninstTarget.StartsWith('"')) {
+            $endQuote = $uninstTarget.IndexOf('"', 1)
+            if ($endQuote -gt 0) { $uninstTarget = $uninstTarget.Substring(1, $endQuote - 1) }
+          } else {
+            $uninstTarget = ($uninstTarget -split ' ')[0]
+          }
           if (-not (Test-Path $uninstTarget)) { throw "uninstaller missing: $uninstTarget" }
           "uninstall-target-ok=true"
           $backend = (Get-Content (Join-Path $dir "render-backend.txt") -Raw).Trim()
