@@ -741,7 +741,10 @@ pub extern "C" fn install_run(
         // 控制面板的卸载入口：优先指向独立卸载器，退回主程序 --uninstall。
         // 真机验收发现 `reg add` 在这台 Win11 上没有落盘，改用 PowerShell 注册表
         // 提供程序写入并回读校验；失败只记 warning，不阻塞复制结果。
-        let uninst_key = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\QWGuard";
+        // PowerShell 的注册表提供程序路径必须带冒号（HKCU:\...）；
+        // 之前沿用 reg.exe 的 HKCU\... 写法，New-Item 会把它当相对文件路径，
+        // 结果是安装成功但控制面板卸载项根本没落盘。CI #23 已抓到。
+        let uninst_key = r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\QWGuard";
         let uninst_exe = to.join(UNINST_EXE);
         let uninst_cmd = if uninst_exe.exists() {
             format!("\"{}\"", uninst_exe.to_string_lossy())
