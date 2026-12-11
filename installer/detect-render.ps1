@@ -5,9 +5,27 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-# 直接向 d3d12.dll 申请一个设备，比解析 dxdiag 文本可靠：
-# dxdiag 在部分真机/远程会话会返回 127 或超时，不能再据此误判 D3D11。
+# Windows 自带的 WARP 也能创建 D3D12 设备，但无显卡的 CI/服务器上
+# Impeller 的 D3D12 后端建窗口会失败。先确认存在物理显卡，再申请设备。
+function Test-PhysicalGpuPresent {
+    try {
+        $gpus = Get-CimInstance -ClassName Win32_VideoController -ErrorAction Stop
+        foreach ($gpu in $gpus) {
+            $name = [string]$gpu.Name
+            $pnp = [string]$gpu.PNPDeviceID
+            if ($pnp -like 'PCI\*' -and $name -notmatch 'Microsoft|Basic|Remote|Virtual|Hyper-V|VMware|VirtualBox|Todesk|Parsec') {
+                return $true
+            }
+        }
+    } catch {
+        return $false
+    }
+    return $false
+}
+
 function Test-D3D12Available {
+    if (-not (Test-PhysicalGpuPresent)) { return $false }
+
     $d3d12 = Join-Path $env:SystemRoot "System32\d3d12.dll"
     if (-not (Test-Path -LiteralPath $d3d12)) { return $false }
 
