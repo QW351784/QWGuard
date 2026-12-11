@@ -196,7 +196,7 @@ class _HardwarePageState extends State<HardwarePage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Text('版本 1.1 · Flutter + Impeller + Rust', style: TextStyle(fontSize: 12)),
+                  const Text('版本 1.2.0 · Flutter + Impeller + Rust', style: TextStyle(fontSize: 12)),
                   const SizedBox(height: 16),
                   const Text('借鉴与致谢', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
                   const SizedBox(height: 10),
@@ -2215,7 +2215,7 @@ class _SettingsPageState extends State<SettingsPage> {
   String _gpuMode = 'auto';
   bool _autoStart = false;
   String _repo = '';
-  String _current = '1.1';
+  String _current = '1.2.0';
   String _updateMsg = '';
   List<String> _wl = [];
   String _runtimeMsg = '';
@@ -2249,7 +2249,7 @@ class _SettingsPageState extends State<SettingsPage> {
     setState(() {
       _autoStart = sp.getBool('autostart') ?? false;
       _repo = sp.getString('github_repo') ?? '';
-      _current = sp.getString('app_version') ?? '1.1';
+      _current = sp.getString('app_version') ?? '1.2.0';
       _desktopFloat = sp.getBool('ui_desktop_float') ?? false;
       final g = Api.gpu();
       if (g['success'] == true && g['data'] is Map) {
