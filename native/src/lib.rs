@@ -366,7 +366,7 @@ fn nvidia_stats() -> (Option<f32>, Option<f32>) {
     let c = C.get_or_init(|| Mutex::new((0, None, None)));
     let now = util::now_secs();
     let mut g = c.lock().unwrap_or_else(|e| e.into_inner());
-    if g.0 != 0 && now.saturating_sub(g.0) < 2 {
+    if g.0 != 0 && now.saturating_sub(g.0) < 8 {
         return (g.1, g.2);
     }
     let mut load = None;
