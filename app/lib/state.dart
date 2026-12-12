@@ -63,6 +63,7 @@ class Ui {
     'cpu',
     'mem',
     'gpu',
+    'npu',
     'temp',
   });
 

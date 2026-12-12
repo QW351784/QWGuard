@@ -1679,8 +1679,27 @@ class AuroraFlow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
+    // 流光本身是低频柔光，半分辨率绘制再放大 2 倍，肉眼几乎看不出差别，
+    // 但全屏 shader 的像素填充量直接降到 1/4。4060 上这三条光带曾经是
+    // 空闲 GPU 的主要来源之一。
     return RepaintBoundary(
-      child: CustomPaint(painter: _AuroraPainter(dark: dark)),
+      child: LayoutBuilder(
+        builder: (context, c) {
+          final w = (c.maxWidth / 2).clamp(1.0, double.infinity).toDouble();
+          final h = (c.maxHeight / 2).clamp(1.0, double.infinity).toDouble();
+          return ClipRect(
+            child: Transform.scale(
+              scale: 2,
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: w,
+                height: h,
+                child: CustomPaint(painter: _AuroraPainter(dark: dark)),
+              ),
+            ),
+          );
+        },
+      ),
     );
   }
 }
