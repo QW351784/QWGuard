@@ -610,12 +610,13 @@ class LiquidGlass extends StatelessWidget {
     if (heavy) {
       decorated = LayoutBuilder(
         builder: (context, constraints) {
-          final finite =
-              constraints.hasBoundedWidth && constraints.hasBoundedHeight;
-          final big =
-              finite &&
-              constraints.maxWidth >= 300 &&
-              constraints.maxHeight >= 130;
+          // 宽度必须够大；高度在 Column 里通常是 unbounded，不能因此误判成小卡片。
+          // 有明确高度时再要求 >=130，避免设置页那种一行一个的短条也挂重特效。
+          final wide =
+              constraints.hasBoundedWidth && constraints.maxWidth >= 300;
+          final tallEnough =
+              !constraints.hasBoundedHeight || constraints.maxHeight >= 130;
+          final big = wide && tallEnough;
           var b = box;
           if (blurOn && big) {
             // 液态玻璃档改走 ImageFilter.shader：中心清晰、边缘 SDF 折射 + 色散。
