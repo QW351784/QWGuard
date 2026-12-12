@@ -217,6 +217,26 @@ Future<void> main(List<String> args) async {
     }
     await sp.setBool('anim_all_on_v2', true);
   }
+  // 启动音效：默认关闭。只有用户主动在设置里打开才响，避免每次开机吓一跳。
+  if (Platform.isWindows && (sp.getBool('startup_sound') ?? false)) {
+    try {
+      await Process.start('powershell', [
+        '-NoProfile',
+        '-WindowStyle',
+        'Hidden',
+        '-Command',
+        '[System.Media.SystemSounds]::Asterisk.Play()',
+      ], mode: ProcessStartMode.detached);
+    } catch (_) {}
+  }
+  // 自启动默认开启：全新机器/便携版也要真正写进 HKCU Run，
+  // 不能只在设置页把开关画成「开」。用户主动关过就尊重 false。
+  if (Platform.isWindows && !sp.containsKey('autostart')) {
+    try {
+      Api.autostartSet('QW安全电脑管家', Platform.resolvedExecutable, true);
+      await sp.setBool('autostart', true);
+    } catch (_) {}
+  }
   Ui.floating.value = sp.getBool('ui_floating') ?? false;
   Ui.material.value = sp.getString('ui_material') ?? 'glass';
   final fm = sp.getStringList('float_metrics');
@@ -545,6 +565,7 @@ class _ShellState extends State<Shell>
   /// 这些效果本身是 6~20 秒的慢周期，30fps 肉眼看不出差别，
   /// 但整窗重绘次数直接减半，Win11 核显/独显的占用都会明显下来。
   /// 页面切换、按钮回弹仍由各自的 AnimationController 跑 60fps。
+  ///
   /// 用户刚操作过：恢复全局时钟，并把「静止」倒计时重置为 3 秒。
   void _wakeAnim() {
     _idleTimer?.cancel();
@@ -902,11 +923,16 @@ class _ShellState extends State<Shell>
         case MatStyle.solid:
           await Window.setEffect(effect: WindowEffect.solid);
         case MatStyle.mica:
-          // Win11 用 Mica；Win10 上 Mica 不生效，退回 Acrylic
-          try {
-            await Window.setEffect(effect: WindowEffect.mica, dark: dark);
-          } catch (_) {
+          // Win11 用 Mica；Win10 上 Mica 不生效，退回 Acrylic，
+          // 否则 Win10 会变成一块完全不透明的灰板，看起来像「云母坏了」。
+          if (Platform.operatingSystemVersion.contains('Windows 10')) {
             await Window.setEffect(effect: WindowEffect.acrylic, dark: dark);
+          } else {
+            try {
+              await Window.setEffect(effect: WindowEffect.mica, dark: dark);
+            } catch (_) {
+              await Window.setEffect(effect: WindowEffect.acrylic, dark: dark);
+            }
           }
         case MatStyle.aero:
           // 原生 Aero 玻璃，Win7/Vista 那种
@@ -1106,6 +1132,13 @@ class _ShellState extends State<Shell>
         onPointerDown: (e) {
           _wakeAnim();
           Ui.burst(e.localPosition);
+        },
+        // 静止后第一次移动/滚轮就把时钟叫回来；已经在动时不再反复重置定时器。
+        onPointerMove: (_) {
+          if (_idle) _wakeAnim();
+        },
+        onPointerSignal: (_) {
+          if (_idle) _wakeAnim();
         },
         child: shown,
       ),

@@ -56,6 +56,19 @@ class _SetupAppState extends State<SetupApp> {
   String _file = '';
   String _hint = '';
   String _result = '';
+  int _eggClicks = 0;
+
+  /// 安装器标题连点 5 次：安卓 17 风格彩蛋 + 猜数字小游戏。
+  void _eggTap() {
+    _eggClicks++;
+    if (_eggClicks < 5) return;
+    _eggClicks = 0;
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const _EasterEggGame(),
+    );
+  }
 
   /// 上一步到底是成功还是失败。
   /// 以前没有这个字段，完成页不管结果如何都画绿勾 +「安装完成」，
@@ -456,29 +469,33 @@ class _SetupAppState extends State<SetupApp> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            Container(
-              width: 46,
-              height: 46,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: LinearGradient(
-                  colors: [accent.withOpacity(0.9), accent],
+        GestureDetector(
+          onTap: _eggTap,
+          behavior: HitTestBehavior.opaque,
+          child: Row(
+            children: [
+              Container(
+                width: 46,
+                height: 46,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: LinearGradient(
+                    colors: [accent.withOpacity(0.9), accent],
+                  ),
+                ),
+                child: const Icon(
+                  Icons.shield_rounded,
+                  color: Colors.white,
+                  size: 24,
                 ),
               ),
-              child: const Icon(
-                Icons.shield_rounded,
-                color: Colors.white,
-                size: 24,
+              const SizedBox(width: 14),
+              const Text(
+                'QW 安全电脑管家',
+                style: TextStyle(fontSize: 21, fontWeight: FontWeight.w700),
               ),
-            ),
-            const SizedBox(width: 14),
-            const Text(
-              'QW 安全电脑管家',
-              style: TextStyle(fontSize: 21, fontWeight: FontWeight.w700),
-            ),
-          ],
+            ],
+          ),
         ),
         const SizedBox(height: 18),
         const Text(
@@ -1103,5 +1120,76 @@ void _installEntry(List<Object?> args) {
     port.send(r);
   } catch (e) {
     port.send(<String, dynamic>{'success': false, 'message': '安装失败：$e'});
+  }
+}
+
+/// 安装器 5 连点彩蛋：猜 1~100，5 次机会。
+class _EasterEggGame extends StatefulWidget {
+  const _EasterEggGame();
+
+  @override
+  State<_EasterEggGame> createState() => _EasterEggGameState();
+}
+
+class _EasterEggGameState extends State<_EasterEggGame> {
+  late int _target = DateTime.now().microsecondsSinceEpoch.abs() % 100 + 1;
+  final _input = TextEditingController();
+  String _tip = '想个 1~100 的数，看看你几次能猜中。';
+  int _left = 5;
+
+  @override
+  void dispose() {
+    _input.dispose();
+    super.dispose();
+  }
+
+  void _guess() {
+    final n = int.tryParse(_input.text.trim());
+    if (n == null || n < 1 || n > 100) {
+      setState(() => _tip = '请输入 1~100 的整数。');
+      return;
+    }
+    if (n == _target) {
+      setState(() => _tip = '中了！彩蛋归你：QW 永远不偷看你的文件。');
+      return;
+    }
+    _left--;
+    if (_left <= 0) {
+      setState(() => _tip = '机会用完啦，答案是 $_target。再来一次？');
+      _left = 5;
+      _target = DateTime.now().microsecondsSinceEpoch.abs() % 100 + 1;
+      return;
+    }
+    setState(() => _tip = n < _target ? '小了，还剩 $_left 次。' : '大了，还剩 $_left 次。');
+    _input.clear();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('QW 彩蛋 · 猜数字'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(_tip),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _input,
+            autofocus: true,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(hintText: '1~100'),
+            onSubmitted: (_) => _guess(),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('关闭'),
+        ),
+        FilledButton(onPressed: _guess, child: const Text('猜')),
+      ],
+    );
   }
 }

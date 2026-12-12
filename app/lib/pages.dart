@@ -18,6 +18,29 @@ import 'scan_fx.dart';
 import 'theme.dart';
 import 'update_util.dart';
 
+/// 作者二维码：点一下放大，可双指/滚轮缩放。
+void _showQr(BuildContext context) {
+  showDialog<void>(
+    context: context,
+    barrierColor: Colors.black.withOpacity(0.72),
+    builder: (_) => Dialog(
+      backgroundColor: Colors.transparent,
+      insetPadding: const EdgeInsets.all(24),
+      child: GestureDetector(
+        onTap: () => Navigator.of(context).maybePop(),
+        child: InteractiveViewer(
+          minScale: 0.8,
+          maxScale: 5,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(18),
+            child: Image.asset('assets/donate_qr.png'),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 String _size(num bytes) {
   if (bytes < 1024) return '${bytes.toInt()} B';
   if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
@@ -264,9 +287,12 @@ class _HardwarePageState extends State<HardwarePage> {
                   ),
                   const SizedBox(height: 12),
                   Center(
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(12),
-                      child: Image.asset('assets/donate_qr.png', width: 175),
+                    child: GestureDetector(
+                      onTap: () => _showQr(context),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(12),
+                        child: Image.asset('assets/donate_qr.png', width: 175),
+                      ),
                     ),
                   ),
                   const SizedBox(height: 8),
@@ -3119,6 +3145,7 @@ class _SettingsPageState extends State<SettingsPage> {
   bool _pwdEnabled = false;
   bool _strictMode = true;
   bool _silentUpdate = true;
+  bool _startupSound = false;
 
   @override
   void initState() {
@@ -3140,6 +3167,7 @@ class _SettingsPageState extends State<SettingsPage> {
     }
     setState(() {
       _autoStart = sp.getBool('autostart') ?? true;
+      _startupSound = sp.getBool('startup_sound') ?? false;
       _repo = sp.getString('github_repo') ?? '';
       _current = sp.getString('app_version') ?? '1.2.0';
       final pending = sp.getString('pending_update') ?? '';
@@ -3564,6 +3592,10 @@ class _SettingsPageState extends State<SettingsPage> {
                     }
                   },
                 ),
+                _switchRow(Icons.volume_up_rounded, '启动音效', _startupSound, (v) {
+                  setState(() => _startupSound = v);
+                  _saveBool('startup_sound', v);
+                }),
                 Padding(
                   padding: const EdgeInsets.only(top: 10),
                   child: Text(
@@ -3884,13 +3916,16 @@ class _SettingsPageState extends State<SettingsPage> {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(10),
-            child: Image.asset(
-              'assets/donate_qr.png',
-              width: 108,
-              height: 108,
-              fit: BoxFit.cover,
+          GestureDetector(
+            onTap: () => _showQr(context),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: Image.asset(
+                'assets/donate_qr.png',
+                width: 108,
+                height: 108,
+                fit: BoxFit.cover,
+              ),
             ),
           ),
           const SizedBox(width: 16),
