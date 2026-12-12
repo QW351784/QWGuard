@@ -37,11 +37,11 @@ jobs:
           workspaces: native -> target
           cache-on-failure: true
 
-      - name: Flutter 3.50.2 x64
+      - name: Flutter 3.50.3 x64
         uses: subosito/flutter-action@v2
         with:
           channel: stable
-          flutter-version: "3.50.2"
+          flutter-version: "3.50.3"
           architecture: x64
           cache: true
 
@@ -166,7 +166,7 @@ jobs:
           $u = Get-ItemProperty $uninstKey
           "uninstall-registry=$($u.DisplayName)|$($u.DisplayVersion)"
           if ($u.DisplayName -ne "QW 安全电脑管家") { throw "unexpected DisplayName: $($u.DisplayName)" }
-          if ($u.DisplayVersion -ne "1.2.0") { throw "unexpected DisplayVersion: $($u.DisplayVersion)" }
+          if ($u.DisplayVersion -ne "1.2.1") { throw "unexpected DisplayVersion: $($u.DisplayVersion)" }
           $uninstTarget = $u.UninstallString.Trim()
           if ($uninstTarget.StartsWith('"')) {
             $endQuote = $uninstTarget.IndexOf('"', 1)
