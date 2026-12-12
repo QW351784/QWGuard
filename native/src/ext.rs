@@ -1147,9 +1147,9 @@ fn load_wl() -> Vec<String> {
         .unwrap_or_default()
 }
 
-fn save_wl(list: &[String]) {
-    let text = serde_json::to_string(list).unwrap_or_else(|_| "[]".into());
-    let _ = crate::write_atomic(&wl_path(), &text);
+fn save_wl(list: &[String]) -> Result<(), String> {
+    let text = serde_json::to_string(list).map_err(|e| format!("序列化白名单失败: {e}"))?;
+    crate::write_atomic(&wl_path(), &text).map_err(|e| format!("写入白名单失败: {e}"))?;
     if let Some(l) = WL_CACHE.get() {
         if let Ok(mut g) = l.write() {
             *g = list.to_vec();
@@ -1157,6 +1157,7 @@ fn save_wl(list: &[String]) {
     } else {
         let _ = WL_CACHE.set(std::sync::RwLock::new(list.to_vec()));
     }
+    Ok(())
 }
 
 // 白名单原来也是每扫一个文件读一次 JSON；改成内存缓存，增删时同步刷新。
@@ -1195,7 +1196,9 @@ pub extern "C" fn whitelist_add(path: *const c_char, buf: *mut u8, len: usize) -
         let mut list = load_wl();
         if !list.iter().any(|x| x.eq_ignore_ascii_case(&p)) {
             list.push(p.clone());
-            save_wl(&list);
+        }
+        if let Err(e) = save_wl(&list) {
+            return fail(buf, len, -3, &e);
         }
         ok(
             buf,
@@ -1214,7 +1217,9 @@ pub extern "C" fn whitelist_remove(path: *const c_char, buf: *mut u8, len: usize
         };
         let mut list = load_wl();
         list.retain(|x| !x.eq_ignore_ascii_case(&p));
-        save_wl(&list);
+        if let Err(e) = save_wl(&list) {
+            return fail(buf, len, -3, &e);
+        }
         ok(
             buf,
             len,

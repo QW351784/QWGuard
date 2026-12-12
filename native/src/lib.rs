@@ -275,6 +275,10 @@ struct HwStatic {
     mem_total_gb: f32,
     gpus: Vec<ext::Gpu>,
     recommended_gpu: String,
+    /// 只有真正检测到 NPU 才带这个字段；没有的机器（比如用户的 4060 本）
+    /// 连键都不出现，界面不会显示一行空的 NPU。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    npu: Option<serde_json::Value>,
 }
 
 static HW_SYS: OnceLock<Mutex<System>> = OnceLock::new();
@@ -452,6 +456,48 @@ fn wmi_cpu_temp() -> Option<f32> {
     val
 }
 
+/// 检测 NPU：只认名字里带 NPU / Neural / AI Accelerator / VPU 的 PnP 设备。
+/// 60 秒缓存一次，避免每次打开硬件页都起 PowerShell。没有就返回 None，
+/// 序列化时整个键省略，UI 不会画空行。
+#[cfg(windows)]
+fn npu_info() -> Option<serde_json::Value> {
+    use std::sync::Mutex;
+    static CACHE: Mutex<(u64, Option<serde_json::Value>)> = Mutex::new((0, None));
+    let now = crate::util::now_secs();
+    if let Ok(g) = CACHE.lock() {
+        if now.saturating_sub(g.0) < 60 {
+            return g.1.clone();
+        }
+    }
+    let out = crate::proc::cmd("powershell")
+        .args([
+            "-NoProfile",
+            "-WindowStyle",
+            "Hidden",
+            "-Command",
+            "Get-CimInstance Win32_PnPEntity | Where-Object { $_.Name -match 'NPU|Neural|AI Accelerator|VPU' } | Select-Object -First 1 -ExpandProperty Name",
+        ])
+        .output()
+        .ok();
+    let val = out.and_then(|o| {
+        let name = String::from_utf8_lossy(&o.stdout).trim().to_string();
+        if name.is_empty() {
+            None
+        } else {
+            Some(serde_json::json!({ "name": name }))
+        }
+    });
+    if let Ok(mut g) = CACHE.lock() {
+        *g = (now, val.clone());
+    }
+    val
+}
+
+#[cfg(not(windows))]
+fn npu_info() -> Option<serde_json::Value> {
+    None
+}
+
 #[derive(Serialize)]
 struct Hardware {
     cpu_name: String,
@@ -506,6 +552,7 @@ pub extern "C" fn get_hardware_info(buf: *mut u8, len: usize) -> i32 {
                 disks,
                 gpus: stat.gpus.clone(),
                 recommended_gpu: stat.recommended_gpu.clone(),
+                npu: npu_info(),
             },
         )
     })
@@ -548,7 +595,7 @@ pub extern "C" fn get_hardware_metrics(buf: *mut u8, len: usize) -> i32 {
                 "cpu_temp": cpu_temp,
                 "gpu_temp": gpu_temp.or(nv_temp),
                 "gpu_load": gpu_load,
-                "npu": serde_json::Value::Null,
+                "npu": npu_info(),
                 "gpus": stat.gpus,
                 "recommended_gpu": stat.recommended_gpu,
             }),
