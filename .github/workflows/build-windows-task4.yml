@@ -26,8 +26,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Rust stable
-        uses: dtolnay/rust-toolchain@stable
+      - name: Rust nightly + rust-src
+        uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: rust-src
 
       - name: Rust cache
         uses: Swatinem/rust-cache@v2
@@ -46,13 +48,37 @@ jobs:
       - name: Version check
         shell: pwsh
         run: |
-          rustc --version
-          cargo --version
+          rustc +nightly --version
+          cargo +nightly --version
           flutter --version
 
-      - name: Build Rust core and installer shell
+      - name: Apply runtime-sync std patch
+        shell: pwsh
+        run: |
+          $src = Join-Path (rustc +nightly --print sysroot) 'lib\rustlib\src\rust\library\std\src\sys\sync'
+          if (-not (Test-Path $src)) { throw "rust-src sync dir missing: $src" }
+          Copy-Item 'native\patches\windows7-runtime\mutex_windows7.rs' (Join-Path $src 'mutex\windows7.rs') -Force
+          Copy-Item 'native\patches\windows7-runtime\condvar_windows7.rs' (Join-Path $src 'condvar\windows7.rs') -Force
+          Write-Host "patched: $src"
+
+      - name: Build Rust core and installer shell (patched std)
         working-directory: native
-        run: cargo build --release --locked
+        run: cargo +nightly build --release --locked --target x86_64-pc-windows-msvc -Z build-std=std,panic_abort
+
+      - name: Verify patched runtime imports
+        shell: pwsh
+        run: |
+          $dumpbin = Get-ChildItem "${env:ProgramFiles}\Microsoft Visual Studio" -Recurse -Filter dumpbin.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $dumpbin) { throw 'dumpbin.exe not found' }
+          $badPattern = 'AcquireSRWLock|ReleaseSRWLock|TryAcquireSRWLock|SleepConditionVariable|WakeConditionVariable|WakeAllConditionVariable|InitializeConditionVariable'
+          foreach ($name in @('toolkit_native.dll', 'qw_setup.exe')) {
+            $exe = Join-Path 'native\target\x86_64-pc-windows-msvc\release' $name
+            if (-not (Test-Path $exe)) { throw "missing $exe" }
+            $imports = & $dumpbin.FullName /imports $exe
+            $bad = $imports | Select-String -Pattern $badPattern
+            if ($bad) { $bad; throw "static SRW/CondVar import found in $name" }
+            Write-Host "import check passed: $name"
+          }
 
       - name: Flutter pub get
         working-directory: app
@@ -66,9 +92,10 @@ jobs:
         shell: pwsh
         run: |
           $rel = "app\build\windows\x64\runner\Release"
-          Copy-Item "native\target\release\toolkit_native.dll" $rel -Force
-          if (Test-Path "native\target\release\qw_mcp.exe") {
-            Copy-Item "native\target\release\qw_mcp.exe" $rel -Force
+          $rustRel = "native\target\x86_64-pc-windows-msvc\release"
+          Copy-Item "$rustRel\toolkit_native.dll" $rel -Force
+          if (Test-Path "$rustRel\qw_mcp.exe") {
+            Copy-Item "$rustRel\qw_mcp.exe" $rel -Force
           }
           Copy-Item "installer\detect-render.ps1" $rel -Force
           if (Test-Path "$rel\system_toolbox.exe") {
@@ -95,7 +122,7 @@ jobs:
           if (Test-Path "payload-task4.zip") { Remove-Item "payload-task4.zip" -Force }
           Compress-Archive -Path "$rel\*" -DestinationPath "payload-task4.zip" -CompressionLevel Optimal
           $out = "QWGuard-Setup-task4.exe"
-          Copy-Item "native\target\release\qw_setup.exe" $out -Force
+          Copy-Item "native\target\x86_64-pc-windows-msvc\release\qw_setup.exe" $out -Force
           $payload = [IO.File]::ReadAllBytes("payload-task4.zip")
           $fs = [IO.File]::Open($out, "Append", "Write")
           $off = [uint64]$fs.Length
