@@ -351,6 +351,42 @@ fn hw_disks() -> Vec<Disk> {
 }
 
 /// 温度传感器枚举慢，5 秒刷一次；监控窗口要的是流畅，不是毫秒级温度。
+
+/// NVIDIA 显卡利用率/温度兜底。
+/// sysinfo 在 Windows 上经常读不到独显温度，4060 这类机器会显示成空。
+/// 直接问 nvidia-smi，2 秒缓存，避免监控窗每 1.6 秒起一个进程。
+#[cfg(windows)]
+fn nvidia_stats() -> (Option<f32>, Option<f32>) {
+    use std::sync::{Mutex, OnceLock};
+    static C: OnceLock<Mutex<(u64, Option<f32>, Option<f32>)>> = OnceLock::new();
+    let c = C.get_or_init(|| Mutex::new((0, None, None)));
+    let now = util::now_secs();
+    let mut g = c.lock().unwrap_or_else(|e| e.into_inner());
+    if g.0 != 0 && now.saturating_sub(g.0) < 2 {
+        return (g.1, g.2);
+    }
+    let mut load = None;
+    let mut temp = None;
+    if let Ok(o) = crate::proc::cmd("nvidia-smi")
+        .args([
+            "--query-gpu=utilization.gpu,temperature.gpu",
+            "--format=csv,noheader,nounits",
+        ])
+        .output()
+    {
+        if o.status.success() {
+            let text = String::from_utf8_lossy(&o.stdout);
+            if let Some(line) = text.lines().next() {
+                let mut it = line.split(',').map(|x| x.trim());
+                load = it.next().and_then(|x| x.parse::<f32>().ok());
+                temp = it.next().and_then(|x| x.parse::<f32>().ok());
+            }
+        }
+    }
+    *g = (now.max(1), load, temp);
+    (load, temp)
+}
+
 fn hw_temps() -> (Option<f32>, Option<f32>, Option<f32>) {
     let cache = HW_TEMPS.get_or_init(|| Mutex::new((0, None, None, None)));
     let now = util::now_secs();
@@ -372,6 +408,11 @@ fn hw_temps() -> (Option<f32>, Option<f32>, Option<f32>) {
             {
                 disk = Some(t);
             }
+        }
+        #[cfg(windows)]
+        if gpu.is_none() {
+            let (_, t) = nvidia_stats();
+            gpu = t;
         }
         *g = (now.max(1), cpu, gpu, disk);
     }
@@ -447,6 +488,10 @@ pub extern "C" fn get_hardware_metrics(buf: *mut u8, len: usize) -> i32 {
         drop(sys);
 
         let (cpu_temp, gpu_temp, _) = hw_temps();
+        #[cfg(windows)]
+        let (gpu_load, nv_temp) = nvidia_stats();
+        #[cfg(not(windows))]
+        let (gpu_load, nv_temp): (Option<f32>, Option<f32>) = (None, None);
         ok(
             buf,
             len,
@@ -460,7 +505,9 @@ pub extern "C" fn get_hardware_metrics(buf: *mut u8, len: usize) -> i32 {
                 "memory_total_gb": stat.mem_total_gb,
                 "memory_used_gb": used_gb,
                 "cpu_temp": cpu_temp,
-                "gpu_temp": gpu_temp,
+                "gpu_temp": gpu_temp.or(nv_temp),
+                "gpu_load": gpu_load,
+                "npu": serde_json::Value::Null,
                 "gpus": stat.gpus,
                 "recommended_gpu": stat.recommended_gpu,
             }),

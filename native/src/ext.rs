@@ -1180,9 +1180,8 @@ pub fn is_whitelisted(path: &str) -> bool {
 #[no_mangle]
 pub extern "C" fn whitelist_add(path: *const c_char, buf: *mut u8, len: usize) -> i32 {
     crate::ffi_guard!(buf, len, {
-        if let Err(e) = crate::security::require_admin("添加白名单") {
-            return fail(buf, len, -5, &e);
-        }
+        // 白名单是当前用户的配置文件，不是系统级操作；以前要求管理员，
+        // 普通权限下点「添加」只会在后台失败，界面上看起来就是没反应。
         let Some(p) = cstr(path) else {
             return fail(buf, len, -1, "参数为空");
         };
@@ -1210,9 +1209,6 @@ pub extern "C" fn whitelist_add(path: *const c_char, buf: *mut u8, len: usize) -
 #[no_mangle]
 pub extern "C" fn whitelist_remove(path: *const c_char, buf: *mut u8, len: usize) -> i32 {
     crate::ffi_guard!(buf, len, {
-        if let Err(e) = crate::security::require_admin("移除白名单") {
-            return fail(buf, len, -5, &e);
-        }
         let Some(p) = cstr(path) else {
             return fail(buf, len, -1, "参数为空");
         };
@@ -1490,7 +1486,9 @@ pub(crate) fn drives(kind: &str) -> Vec<PathBuf> {
             }
         }
     }
-    if out.is_empty() {
+    // 只有非 Windows 才退回根目录。Windows 上 U 盘没插时绝不能退回 "/"，
+    // 那会把 C:\ 当成 U 盘全盘扫一遍。
+    if out.is_empty() && !cfg!(windows) {
         let p = PathBuf::from("/");
         if p.exists() {
             out.push(p);
@@ -1878,7 +1876,15 @@ pub extern "C" fn scan_by_mode(
         let (roots, label): (Vec<PathBuf>, String) = match mode.as_str() {
             "quick" => (quick_dirs(), "快速扫描".to_string()),
             "full" => (drives("fixed"), "全盘扫描".to_string()),
-            "usb" => (drives("removable"), "U 盘扫描".to_string()),
+            "usb" => {
+                // 用户在 U 盘选择窗里指定了盘符就直接用它；没指定才枚举可移动盘。
+                let p = PathBuf::from(&path);
+                if !path.is_empty() && p.exists() {
+                    (vec![p], "U 盘扫描".to_string())
+                } else {
+                    (drives("removable"), "U 盘扫描".to_string())
+                }
+            }
             _ => {
                 let p = PathBuf::from(&path);
                 if !p.exists() {

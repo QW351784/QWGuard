@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'glass_shader.dart';
@@ -10,12 +12,12 @@ import 'state.dart';
 enum MatStyle { auto, mica, aero, glass, solid }
 
 MatStyle currentMatStyle() => switch (Ui.material.value) {
-      'mica' => MatStyle.mica,
-      'aero' => MatStyle.aero,
-      'glass' => MatStyle.glass,
-      'solid' => MatStyle.solid,
-      _ => MatStyle.auto,
-    };
+  'mica' => MatStyle.mica,
+  'aero' => MatStyle.aero,
+  'glass' => MatStyle.glass,
+  'solid' => MatStyle.solid,
+  _ => MatStyle.auto,
+};
 
 /// 苹果式连续曲率圆角（squircle）的路径
 ///
@@ -56,31 +58,91 @@ Path squirclePath(Rect r, double radius) {
   final path = Path()..moveTo(rt - pLen, t);
 
   void arc(double ex, double ey) {
-    path.arcToPoint(Offset(ex, ey), radius: Radius.circular(rr), clockwise: true);
+    path.arcToPoint(
+      Offset(ex, ey),
+      radius: Radius.circular(rr),
+      clockwise: true,
+    );
   }
 
   // 右上角
-  path.cubicTo(rt - pLen + aa, t, rt - pLen + aa + bb, t, rt - pLen + aa + bb + cc, t + dd);
+  path.cubicTo(
+    rt - pLen + aa,
+    t,
+    rt - pLen + aa + bb,
+    t,
+    rt - pLen + aa + bb + cc,
+    t + dd,
+  );
   arc(rt - pLen + aa + bb + cc + arcLen, t + dd + arcLen);
-  path.cubicTo(rt, t + dd + arcLen + cc, rt, t + dd + arcLen + bb + cc, rt, t + pLen);
+  path.cubicTo(
+    rt,
+    t + dd + arcLen + cc,
+    rt,
+    t + dd + arcLen + bb + cc,
+    rt,
+    t + pLen,
+  );
 
   // 右下角
   path.lineTo(rt, b - pLen);
-  path.cubicTo(rt, b - pLen + aa, rt, b - pLen + aa + bb, rt - dd, b - pLen + aa + bb + cc);
+  path.cubicTo(
+    rt,
+    b - pLen + aa,
+    rt,
+    b - pLen + aa + bb,
+    rt - dd,
+    b - pLen + aa + bb + cc,
+  );
   arc(rt - dd - arcLen, b - pLen + aa + bb + cc + arcLen);
-  path.cubicTo(rt - dd - arcLen - cc, b, rt - dd - arcLen - bb - cc, b, rt - pLen, b);
+  path.cubicTo(
+    rt - dd - arcLen - cc,
+    b,
+    rt - dd - arcLen - bb - cc,
+    b,
+    rt - pLen,
+    b,
+  );
 
   // 左下角
   path.lineTo(l + pLen, b);
-  path.cubicTo(l + pLen - aa, b, l + pLen - aa - bb, b, l + pLen - aa - bb - cc, b - dd);
+  path.cubicTo(
+    l + pLen - aa,
+    b,
+    l + pLen - aa - bb,
+    b,
+    l + pLen - aa - bb - cc,
+    b - dd,
+  );
   arc(l + pLen - aa - bb - cc - arcLen, b - dd - arcLen);
-  path.cubicTo(l, b - dd - arcLen - cc, l, b - dd - arcLen - bb - cc, l, b - pLen);
+  path.cubicTo(
+    l,
+    b - dd - arcLen - cc,
+    l,
+    b - dd - arcLen - bb - cc,
+    l,
+    b - pLen,
+  );
 
   // 左上角
   path.lineTo(l, t + pLen);
-  path.cubicTo(l, t + pLen - aa, l, t + pLen - aa - bb, l + dd, t + pLen - aa - bb - cc);
+  path.cubicTo(
+    l,
+    t + pLen - aa,
+    l,
+    t + pLen - aa - bb,
+    l + dd,
+    t + pLen - aa - bb - cc,
+  );
   arc(l + dd + arcLen, t + pLen - aa - bb - cc - arcLen);
-  path.cubicTo(l + dd + arcLen + cc, t, l + dd + arcLen + bb + cc, t, l + pLen, t);
+  path.cubicTo(
+    l + dd + arcLen + cc,
+    t,
+    l + dd + arcLen + bb + cc,
+    t,
+    l + pLen,
+    t,
+  );
 
   path.close();
   return path;
@@ -142,7 +204,9 @@ class AppTheme {
       colorSchemeSeed: seed,
       // 不能是 transparent：Scaffold、Dialog 的默认底色都从这里取，
       // 写成透明以后，凡是没自己画底色的页面（OOBE、安装向导）一律透出桌面。
-      scaffoldBackgroundColor: isDark ? const Color(0xFF14171D) : const Color(0xFFF4F7FB),
+      scaffoldBackgroundColor: isDark
+          ? const Color(0xFF14171D)
+          : const Color(0xFFF4F7FB),
       fontFamily: 'NotoSansSC',
       // 只挂一个 NotoSansSC 太单薄：这个子集字体不含 emoji、部分数学符号和生僻标点，
       // 遇到就走 .notdef（豆腐块）或者引擎的缺字形回退 —— 用户看到的就是文字下面
@@ -154,17 +218,16 @@ class AppTheme {
         'Noto Sans CJK SC',
         'Arial',
       ],
-      textTheme: _cleanTextTheme(ThemeData(brightness: b).textTheme.apply(
-            fontFamilyFallback: const [
-              'Microsoft YaHei',
-              'Segoe UI',
-              'Arial',
-            ],
-            bodyColor: isDark ? Colors.white : const Color(0xFF14171C),
-            displayColor: isDark ? Colors.white : const Color(0xFF14171C),
-            // 全局兜底：任何继承下来的下划线（含双线）统统清掉。
-            decoration: TextDecoration.none,
-          ), isDark),
+      textTheme: _cleanTextTheme(
+        ThemeData(brightness: b).textTheme.apply(
+          fontFamilyFallback: const ['Microsoft YaHei', 'Segoe UI', 'Arial'],
+          bodyColor: isDark ? Colors.white : const Color(0xFF14171C),
+          displayColor: isDark ? Colors.white : const Color(0xFF14171C),
+          // 全局兜底：任何继承下来的下划线（含双线）统统清掉。
+          decoration: TextDecoration.none,
+        ),
+        isDark,
+      ),
     );
   }
 
@@ -174,18 +237,18 @@ class AppTheme {
   /// 这里逐个 copyWith，把三件套一起压成 none / transparent / solid。
   static TextTheme _cleanTextTheme(TextTheme t, bool isDark) {
     TextStyle? f(TextStyle? s) => s?.copyWith(
-          decoration: TextDecoration.none,
-          decorationColor: Colors.transparent,
-          decorationStyle: TextDecorationStyle.solid,
-          // 柔边：极轻的同色阴影把字形外缘化开一点，不是投影。
-          shadows: [
-            Shadow(
-              color: Colors.black.withOpacity(isDark ? 0.45 : 0.10),
-              blurRadius: 3.0,
-              offset: const Offset(0, 1),
-            ),
-          ],
-        );
+      decoration: TextDecoration.none,
+      decorationColor: Colors.transparent,
+      decorationStyle: TextDecorationStyle.solid,
+      // 柔边：极轻的同色阴影把字形外缘化开一点，不是投影。
+      shadows: [
+        Shadow(
+          color: Colors.black.withOpacity(isDark ? 0.45 : 0.10),
+          blurRadius: 3.0,
+          offset: const Offset(0, 1),
+        ),
+      ],
+    );
     return TextTheme(
       displayLarge: f(t.displayLarge),
       displayMedium: f(t.displayMedium),
@@ -213,7 +276,9 @@ class AppTheme {
     // 之前这里还按「底下有 Mica」的假设只叠 0.30 透明度，结果窗口底色一透到底，
     // 整窗看起来就是透明的。auto 必须自己画不透明底。
     if (s == MatStyle.auto) {
-      return BoxDecoration(color: isDark ? const Color(0xFF14171D) : const Color(0xFFF4F7FB));
+      return BoxDecoration(
+        color: isDark ? const Color(0xFF14171D) : const Color(0xFFF4F7FB),
+      );
     }
 
     // mica：真的有系统 Mica 在下面，这里只叠一层很淡的色调
@@ -259,7 +324,9 @@ class AppTheme {
     }
 
     if (s == MatStyle.solid) {
-      return BoxDecoration(color: isDark ? const Color(0xFF15181F) : const Color(0xFFF6F8FC));
+      return BoxDecoration(
+        color: isDark ? const Color(0xFF15181F) : const Color(0xFFF6F8FC),
+      );
     }
 
     // 液态玻璃：原来那套不透明渐变，给玻璃控件当折射底
@@ -292,6 +359,7 @@ class LiquidGlass extends StatelessWidget {
   final double radius;
   final bool forceGlass;
   final VoidCallback? onTap;
+
   /// 覆盖默认填充用的渐变（按钮这类需要品牌色，但又要保留玻璃模糊与折射）
   final Gradient? gradient;
 
@@ -329,7 +397,13 @@ class LiquidGlass extends StatelessWidget {
     final glass = (glassLike || autoLike) && (forceGlass || Ui.glass.value);
     // auto 的模糊由窗口 Mica/Acrylic 提供，卡片不再各自 BackdropFilter；
     // 但安装/卸载向导是 forceGlass（全局材质可能是 auto），那边必须出玻璃。
-    final blurOn = !solidLike && (!autoLike || forceGlass) && Ui.realtimeBlur.value;
+    // 云母档不再叠 BackdropFilter：DWM 已经做了整窗 Mica，
+    // 再给每张卡做一次模糊就是重复合成，用户看到的是「玻璃和云母打两层」。
+    final blurOn =
+        !solidLike &&
+        !micaLike &&
+        (!autoLike || forceGlass) &&
+        Ui.realtimeBlur.value;
 
     // iPhone 式 R 角：四角统一走 squirclePath。
     // 不用 ContinuousRectangleBorder —— 它在大半径下角部偏方，
@@ -345,7 +419,11 @@ class LiquidGlass extends StatelessWidget {
     if (solidLike) {
       fill = isDark ? const Color(0xFF1B2029) : Colors.white;
       shadows = [
-        BoxShadow(color: Colors.black.withOpacity(isDark ? 0.30 : 0.08), blurRadius: 18, offset: const Offset(0, 6)),
+        BoxShadow(
+          color: Colors.black.withOpacity(isDark ? 0.30 : 0.08),
+          blurRadius: 18,
+          offset: const Offset(0, 6),
+        ),
       ];
     } else if (autoLike) {
       // 智能搭配：半透明玻璃面（能透出窗口的 Mica/Acrylic），顶部一道冷白高光，
@@ -354,12 +432,22 @@ class LiquidGlass extends StatelessWidget {
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
         colors: isDark
-            ? [Colors.white.withOpacity(0.10), const Color(0xFF1A2230).withOpacity(0.46)]
-            : [Colors.white.withOpacity(0.72), const Color(0xFFE8F1FF).withOpacity(0.42)],
+            ? [
+                Colors.white.withOpacity(0.10),
+                const Color(0xFF1A2230).withOpacity(0.46),
+              ]
+            : [
+                Colors.white.withOpacity(0.72),
+                const Color(0xFFE8F1FF).withOpacity(0.42),
+              ],
         stops: const [0.0, 1.0],
       );
       shadows = [
-        BoxShadow(color: Colors.black.withOpacity(isDark ? 0.28 : 0.07), blurRadius: 16, offset: const Offset(0, 5)),
+        BoxShadow(
+          color: Colors.black.withOpacity(isDark ? 0.28 : 0.07),
+          blurRadius: 16,
+          offset: const Offset(0, 5),
+        ),
       ];
     } else if (aeroLike) {
       // Win7 Aero：顶部一道强白高光，中段蓝色雾面，底部收暗
@@ -367,13 +455,29 @@ class LiquidGlass extends StatelessWidget {
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
         colors: isDark
-            ? [Colors.white.withOpacity(0.16), const Color(0xFF0E2440).withOpacity(0.34), Colors.white.withOpacity(0.05)]
-            : [Colors.white.withOpacity(0.94), const Color(0xFFD6EAFF).withOpacity(0.54), Colors.white.withOpacity(0.66)],
+            ? [
+                Colors.white.withOpacity(0.16),
+                const Color(0xFF0E2440).withOpacity(0.34),
+                Colors.white.withOpacity(0.05),
+              ]
+            : [
+                Colors.white.withOpacity(0.94),
+                const Color(0xFFD6EAFF).withOpacity(0.54),
+                Colors.white.withOpacity(0.66),
+              ],
         stops: const [0.0, 0.52, 1.0],
       );
       shadows = [
-        BoxShadow(color: Colors.black.withOpacity(isDark ? 0.34 : 0.10), blurRadius: 26, offset: const Offset(0, 10)),
-        BoxShadow(color: Colors.white.withOpacity(isDark ? 0.10 : 0.85), blurRadius: 10, offset: const Offset(0, -4)),
+        BoxShadow(
+          color: Colors.black.withOpacity(isDark ? 0.34 : 0.10),
+          blurRadius: 26,
+          offset: const Offset(0, 10),
+        ),
+        BoxShadow(
+          color: Colors.white.withOpacity(isDark ? 0.10 : 0.85),
+          blurRadius: 10,
+          offset: const Offset(0, -4),
+        ),
       ];
     } else if (micaLike) {
       // 云母：中性偏冷的半透明面，不折射、不抢背景
@@ -381,14 +485,26 @@ class LiquidGlass extends StatelessWidget {
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
         colors: isDark
-            ? [const Color(0xFF232933).withOpacity(0.74), const Color(0xFF1A1F28).withOpacity(0.66)]
-            : [Colors.white.withOpacity(0.80), const Color(0xFFF1F5FB).withOpacity(0.66)],
+            ? [
+                const Color(0xFF232933).withOpacity(0.74),
+                const Color(0xFF1A1F28).withOpacity(0.66),
+              ]
+            : [
+                Colors.white.withOpacity(0.80),
+                const Color(0xFFF1F5FB).withOpacity(0.66),
+              ],
       );
       shadows = [
-        BoxShadow(color: Colors.black.withOpacity(isDark ? 0.22 : 0.06), blurRadius: 16, offset: const Offset(0, 5)),
+        BoxShadow(
+          color: Colors.black.withOpacity(isDark ? 0.22 : 0.06),
+          blurRadius: 16,
+          offset: const Offset(0, 5),
+        ),
       ];
     } else {
-      fill = glass ? null : (isDark ? const Color(0xFF1B2029) : Colors.white.withOpacity(0.92));
+      fill = glass
+          ? null
+          : (isDark ? const Color(0xFF1B2029) : Colors.white.withOpacity(0.92));
       // 玻璃档的填充必须够透，否则 BackdropFilter 模糊了背景也透不出来 —
       // 之前是 0.92 / 0.55 / 0.60 三层白，叠完等于一张白纸，所以才「质感差」。
       // 现在压到 0.62 / 0.24 / 0.30，背景的彩色光斑能透上来，
@@ -401,8 +517,16 @@ class LiquidGlass extends StatelessWidget {
               // 面填得越白越像塑料。0.34/0.14 让模糊后的背景能透上来，
               // 亮部交给下面 _Refraction 的边缘反射去做。
               colors: isDark
-                  ? [Colors.white.withOpacity(0.34), Colors.white.withOpacity(0.14), const Color(0xFF3A5E96).withOpacity(0.24)]
-                  : [Colors.white.withOpacity(0.62), Colors.white.withOpacity(0.28), const Color(0xFFE8F2FF).withOpacity(0.42)],
+                  ? [
+                      Colors.white.withOpacity(0.34),
+                      Colors.white.withOpacity(0.14),
+                      const Color(0xFF3A5E96).withOpacity(0.24),
+                    ]
+                  : [
+                      Colors.white.withOpacity(0.62),
+                      Colors.white.withOpacity(0.28),
+                      const Color(0xFFE8F2FF).withOpacity(0.42),
+                    ],
               stops: const [0.0, 0.55, 1.0],
             )
           : null;
@@ -413,17 +537,47 @@ class LiquidGlass extends StatelessWidget {
       // 以前是「一层彩色大阴影」，玻璃才会显得像塑料板浮在半空。
       shadows = glass
           ? (isDark
-              ? [
-                  BoxShadow(color: Colors.black.withOpacity(0.20), blurRadius: 3, offset: const Offset(0, 1)),
-                  BoxShadow(color: Colors.black.withOpacity(0.15), blurRadius: 14, offset: const Offset(0, 6)),
-                  BoxShadow(color: Colors.black.withOpacity(0.12), blurRadius: 38, offset: const Offset(0, 16)),
-                ]
-              : [
-                  BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 3, offset: const Offset(0, 1)),
-                  BoxShadow(color: Colors.black.withOpacity(0.06), blurRadius: 14, offset: const Offset(0, 6)),
-                  BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 38, offset: const Offset(0, 16)),
-                ])
-          : [BoxShadow(color: Colors.black.withOpacity(isDark ? 0.30 : 0.08), blurRadius: 18, offset: const Offset(0, 6))];
+                ? [
+                    BoxShadow(
+                      color: Colors.black.withOpacity(0.20),
+                      blurRadius: 3,
+                      offset: const Offset(0, 1),
+                    ),
+                    BoxShadow(
+                      color: Colors.black.withOpacity(0.15),
+                      blurRadius: 14,
+                      offset: const Offset(0, 6),
+                    ),
+                    BoxShadow(
+                      color: Colors.black.withOpacity(0.12),
+                      blurRadius: 38,
+                      offset: const Offset(0, 16),
+                    ),
+                  ]
+                : [
+                    BoxShadow(
+                      color: Colors.black.withOpacity(0.05),
+                      blurRadius: 3,
+                      offset: const Offset(0, 1),
+                    ),
+                    BoxShadow(
+                      color: Colors.black.withOpacity(0.06),
+                      blurRadius: 14,
+                      offset: const Offset(0, 6),
+                    ),
+                    BoxShadow(
+                      color: Colors.black.withOpacity(0.05),
+                      blurRadius: 38,
+                      offset: const Offset(0, 16),
+                    ),
+                  ])
+          : [
+              BoxShadow(
+                color: Colors.black.withOpacity(isDark ? 0.30 : 0.08),
+                blurRadius: 18,
+                offset: const Offset(0, 6),
+              ),
+            ];
     }
 
     final tint = gradient;
@@ -449,58 +603,90 @@ class LiquidGlass extends StatelessWidget {
       ),
     );
 
-    if (blurOn) {
-      // 液态玻璃档改走 ImageFilter.shader：中心清晰、边缘 SDF 折射 + 色散。
-      // Aero/云母仍用传统 blur（它们本来就是雾面材质）。
-      final shaderFilter = glass
-          ? GlassShader.filter(
-              radius: radius,
-              devicePixelRatio: MediaQuery.of(context).devicePixelRatio,
-            )
-          : null;
-      final double sigma = aeroLike
-          ? (isDark ? 22 : 28)
-          : micaLike
-              ? (isDark ? 10 : 14)
-              : (isDark ? 4 : 5);
-      box = ClipPath(
-        clipper: clipper,
-        child: BackdropFilter(
-          filter: shaderFilter ??
-              ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
-          child: box,
-        ),
-      );
-    }
-
     // 折射和光追都只挂在液态玻璃档；云母 / Aero / 纯色不做
     final wantRefraction = glass && Ui.refraction.value;
     final wantRay = glass && Ui.isOn('raytrace');
-    if (wantRefraction || wantRay) {
-      box = Stack(
-        children: [
-          box,
-          if (wantRefraction)
-            Positioned.fill(
-              child: IgnorePointer(
-                child: ClipPath(clipper: clipper, child: _Refraction(radius: radius)),
+    final heavy = blurOn || wantRefraction || wantRay;
+
+    // 关键性能闸门：只有“大块玻璃”才允许 BackdropFilter / 折射 / 光追。
+    // 设置页一行一个 LiquidGlass 的做法会让几十个小卡片各开一层全屏采样，
+    // 这是 Win11 上 GPU 高占用最直接的原因。小卡片保留渐变 + 描边，
+    // 肉眼几乎看不出差别，但一屏能少掉几十个 painter。
+    Widget decorated = box;
+    if (heavy) {
+      decorated = LayoutBuilder(
+        builder: (context, constraints) {
+          // 宽度必须够大；高度在 Column 里通常是 unbounded，不能因此误判成小卡片。
+          // 有明确高度时再要求 >=130，避免设置页那种一行一个的短条也挂重特效。
+          final wide =
+              constraints.hasBoundedWidth && constraints.maxWidth >= 300;
+          final tallEnough =
+              !constraints.hasBoundedHeight || constraints.maxHeight >= 130;
+          final big = wide && tallEnough;
+          var b = box;
+          if (blurOn && big) {
+            // 液态玻璃档改走 ImageFilter.shader：中心清晰、边缘 SDF 折射 + 色散。
+            // Aero/云母仍用传统 blur（它们本来就是雾面材质）。
+            final shaderFilter = glass
+                ? GlassShader.filter(
+                    radius: radius,
+                    devicePixelRatio: MediaQuery.of(context).devicePixelRatio,
+                  )
+                : null;
+            final double sigma = aeroLike
+                ? (isDark ? 22 : 28)
+                : micaLike
+                ? (isDark ? 10 : 14)
+                : (isDark ? 4 : 5);
+            b = ClipPath(
+              clipper: clipper,
+              child: BackdropFilter(
+                filter:
+                    shaderFilter ??
+                    ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+                child: b,
               ),
-            ),
-          if (wantRay)
-            Positioned.fill(
-              child: ClipPath(clipper: clipper, child: _RayTrace(radius: radius)),
-            ),
-        ],
+            );
+          }
+          if (big && (wantRefraction || wantRay)) {
+            b = Stack(
+              children: [
+                b,
+                if (wantRefraction)
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: ClipPath(
+                        clipper: clipper,
+                        child: _Refraction(radius: radius),
+                      ),
+                    ),
+                  ),
+                if (wantRay)
+                  Positioned.fill(
+                    child: ClipPath(
+                      clipper: clipper,
+                      child: _RayTrace(radius: radius),
+                    ),
+                  ),
+              ],
+            );
+          }
+          return b;
+        },
       );
     }
 
     if (onTap != null) {
       return Material(
         color: Colors.transparent,
-        child: InkWell(borderRadius: BorderRadius.circular(radius), onTap: onTap, child: box),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(radius),
+          onTap: onTap,
+          child: decorated,
+        ),
       );
     }
-    return box;
+    return decorated;
   }
 }
 
@@ -511,7 +697,13 @@ class LiquidButton extends StatefulWidget {
   final VoidCallback? onTap;
   final bool primary;
 
-  const LiquidButton({super.key, required this.text, this.icon, this.onTap, this.primary = true});
+  const LiquidButton({
+    super.key,
+    required this.text,
+    this.icon,
+    this.onTap,
+    this.primary = true,
+  });
 
   @override
   State<LiquidButton> createState() => _LiquidButtonState();
@@ -527,7 +719,9 @@ class _LiquidButtonState extends State<LiquidButton> {
     final primary = Theme.of(context).colorScheme.primary;
 
     return GestureDetector(
-      onTapDown: (enabled && Ui.isOn('buttonPress')) ? (_) => setState(() => _scale = 0.94) : null,
+      onTapDown: (enabled && Ui.isOn('buttonPress'))
+          ? (_) => setState(() => _scale = 0.94)
+          : null,
       onTapUp: enabled
           ? (_) {
               setState(() => _scale = 1.0);
@@ -544,11 +738,16 @@ class _LiquidButtonState extends State<LiquidButton> {
         child: Stack(
           clipBehavior: Clip.none,
           children: [
-            Positioned.fill(
-              child: IgnorePointer(
-                child: CustomPaint(painter: _ButtonGlowPainter(color: primary)),
+            // 只有主按钮才画呼吸辉光：设置页/弹窗里大量次按钮如果每个都
+            // 每帧跑 MaskFilter.blur，GPU 会被这些看不见的小光斑拖死。
+            if (widget.primary)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: CustomPaint(
+                    painter: _ButtonGlowPainter(color: primary),
+                  ),
+                ),
               ),
-            ),
             LiquidGlass(
               radius: 999,
               padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 13),
@@ -574,7 +773,13 @@ class _LiquidButtonState extends State<LiquidButton> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   if (widget.icon != null) ...[
-                    Icon(widget.icon, size: 18, color: widget.primary ? Colors.white : (isDark ? Colors.white : Colors.black87)),
+                    Icon(
+                      widget.icon,
+                      size: 18,
+                      color: widget.primary
+                          ? Colors.white
+                          : (isDark ? Colors.white : Colors.black87),
+                    ),
                     const SizedBox(width: 8),
                   ],
                   Text(
@@ -584,7 +789,11 @@ class _LiquidButtonState extends State<LiquidButton> {
                       fontWeight: FontWeight.w600,
                       color: widget.primary
                           ? Colors.white.withOpacity(enabled ? 1 : 0.6)
-                          : (isDark ? Colors.white.withOpacity(enabled ? 1 : 0.5) : Colors.black87.withOpacity(enabled ? 1 : 0.4)),
+                          : (isDark
+                                ? Colors.white.withOpacity(enabled ? 1 : 0.5)
+                                : Colors.black87.withOpacity(
+                                    enabled ? 1 : 0.4,
+                                  )),
                     ),
                   ),
                 ],
@@ -600,7 +809,7 @@ class _LiquidButtonState extends State<LiquidButton> {
 /// 按钮背后的呼吸辉光：只重绘，不重建按钮。
 class _ButtonGlowPainter extends CustomPainter {
   _ButtonGlowPainter({required this.color})
-      : super(repaint: Listenable.merge([Ui.tick, Ui.on('glow')]));
+    : super(repaint: Listenable.merge([Ui.tick, Ui.on('glow')]));
   final Color color;
 
   @override
@@ -651,14 +860,15 @@ class LiquidBlob extends StatelessWidget {
 /// 粒子层：关闭时不渲染
 class ParticleLayer extends StatefulWidget {
   final int count;
-  const ParticleLayer({super.key, this.count = 18});
+  const ParticleLayer({super.key, this.count = 14});
   @override
   State<ParticleLayer> createState() => _ParticleLayerState();
 }
 
 /// 鸿蒙 7「沉浸光感」粒子：平时屏幕是干净的，点按/拖动才从指尖喷一簇光，
 /// 900ms 内向外飘散、变淡、熄灭。没有粒子时控制器停着，零重绘。
-class _ParticleLayerState extends State<ParticleLayer> with SingleTickerProviderStateMixin {
+class _ParticleLayerState extends State<ParticleLayer>
+    with SingleTickerProviderStateMixin {
   late final AnimationController _c = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 900),
@@ -722,21 +932,33 @@ class _BurstPainter extends CustomPainter {
       final p = ((t - delay) / (1 - delay)).clamp(0.0, 1.0);
       if (p <= 0) continue;
       final a = rnd.nextDouble() * math.pi * 2;
-      final dist = (26 + rnd.nextDouble() * 74) * (1 - math.pow(1 - p, 3).toDouble());
-      final drift = Offset(math.cos(a) * dist, math.sin(a) * dist * 0.72 - 26 * p * p);
+      final dist =
+          (26 + rnd.nextDouble() * 74) * (1 - math.pow(1 - p, 3).toDouble());
+      final drift = Offset(
+        math.cos(a) * dist,
+        math.sin(a) * dist * 0.72 - 26 * p * p,
+      );
       final pos = origin + drift;
       final fade = (1 - p) * (1 - p);
       final r = (1.4 + rnd.nextDouble() * 2.2) * (0.6 + 0.4 * (1 - p));
       final col = i.isEven ? const Color(0xFF8FD8FF) : const Color(0xFFFFE7C2);
-      final glow = Paint()
-        ..blendMode = BlendMode.plus
-        ..shader = RadialGradient(
-          colors: [col.withOpacity((dark ? 0.55 : 0.42) * fade), col.withOpacity(0)],
-        ).createShader(Rect.fromCircle(center: pos, radius: r * 3.6));
-      canvas.drawCircle(pos, r * 3.6, glow);
-      canvas.drawCircle(pos, r, Paint()
-        ..blendMode = BlendMode.plus
-        ..color = Colors.white.withOpacity(0.65 * fade));
+      // 原来每颗粒子每帧都 new 一个 RadialGradient + shader，
+      // 14 颗就是 14 个 shader，Win11 核显上直接掉帧。
+      // 改成两层实心圆：外层柔光、内层白芯，视觉差异很小，开销低一个量级。
+      canvas.drawCircle(
+        pos,
+        r * 2.4,
+        Paint()
+          ..blendMode = BlendMode.plus
+          ..color = col.withOpacity((dark ? 0.18 : 0.13) * fade),
+      );
+      canvas.drawCircle(
+        pos,
+        r,
+        Paint()
+          ..blendMode = BlendMode.plus
+          ..color = Colors.white.withOpacity(0.60 * fade),
+      );
     }
   }
 
@@ -751,7 +973,12 @@ class PageTitle extends StatelessWidget {
   final String subtitle;
   final Widget? trailing;
 
-  const PageTitle({super.key, required this.title, required this.subtitle, this.trailing});
+  const PageTitle({
+    super.key,
+    required this.title,
+    required this.subtitle,
+    this.trailing,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -763,9 +990,24 @@ class PageTitle extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(title, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700, height: 1.2)),
+              Text(
+                title,
+                style: const TextStyle(
+                  fontSize: 24,
+                  fontWeight: FontWeight.w700,
+                  height: 1.2,
+                ),
+              ),
               const SizedBox(height: 6),
-              Text(subtitle, style: TextStyle(fontSize: 13, color: isDark ? Colors.white.withOpacity(0.55) : Colors.black.withOpacity(0.50))),
+              Text(
+                subtitle,
+                style: TextStyle(
+                  fontSize: 13,
+                  color: isDark
+                      ? Colors.white.withOpacity(0.55)
+                      : Colors.black.withOpacity(0.50),
+                ),
+              ),
             ],
           ),
         ),
@@ -774,7 +1016,6 @@ class PageTitle extends StatelessWidget {
     );
   }
 }
-
 
 /// 光影折射：边缘色散 + 沿边扫过的高光带（视觉模拟，非采样背景）
 /// 折射层：色散 + 扫光 + 高光，全部跟着鼠标走（实时动态）
@@ -787,8 +1028,16 @@ class _Refraction extends StatefulWidget {
 }
 
 class _RefractionState extends State<_Refraction> {
-  /// 指针在卡片内的局部坐标；移出卡片置空，回退到静态高光
-  Offset? _pos;
+  /// 指针在卡片内的局部坐标；移出卡片置空，回退到静态高光。
+  /// 用 ValueNotifier 而不是 setState：鼠标移动时只重绘这一层，
+  /// 不再重建整张卡片和它的文字/图标子树。
+  final ValueNotifier<Offset?> _pos = ValueNotifier<Offset?>(null);
+
+  @override
+  void dispose() {
+    _pos.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -796,10 +1045,10 @@ class _RefractionState extends State<_Refraction> {
     return MouseRegion(
       onHover: (e) {
         if (!Ui.isOn('refraction')) return;
-        setState(() => _pos = e.localPosition);
+        _pos.value = e.localPosition;
       },
       onExit: (_) {
-        if (_pos != null) setState(() => _pos = null);
+        if (_pos.value != null) _pos.value = null;
       },
       child: RepaintBoundary(
         child: CustomPaint(
@@ -820,14 +1069,14 @@ class _RefractionPainter extends CustomPainter {
   final double radius;
   final bool dark;
   final bool sweep;
-  final Offset? pointer;
+  final ValueListenable<Offset?> pointer;
 
   _RefractionPainter({
     required this.radius,
     required this.dark,
     required this.sweep,
-    this.pointer,
-  });
+    required this.pointer,
+  }) : super(repaint: pointer);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -842,7 +1091,8 @@ class _RefractionPainter extends CustomPainter {
     );
 
     // 指针位置归一化到 -1..1；没有指针就退回左上角那套静态效果
-    final p = pointer ?? Offset(size.width * 0.16, size.height * 0.10);
+    final pointerPos = pointer.value;
+    final p = pointerPos ?? Offset(size.width * 0.16, size.height * 0.10);
     final nx = size.width == 0 ? 0.0 : (p.dx / size.width - 0.5) * 2.0;
     final ny = size.height == 0 ? 0.0 : (p.dy / size.height - 0.5) * 2.0;
 
@@ -914,7 +1164,10 @@ class _RefractionPainter extends CustomPainter {
     // 这里原来用 RRect（普通圆弧），跟外层的 squircle 对不上，
     // 四个角会出现「圆弧盖在 squircle 上」的错位毛刺 —— 也换成 squirclePath。
     canvas.drawPath(
-      squirclePath((Offset.zero & size).deflate(0.8), math.max(radius - 0.8, 1.0)),
+      squirclePath(
+        (Offset.zero & size).deflate(0.8),
+        math.max(radius - 0.8, 1.0),
+      ),
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.2
@@ -943,16 +1196,30 @@ class _RefractionPainter extends CustomPainter {
     // 用 Path 做差集，形状仍然跟外层同一条 squircle，四角不会错位。
     final band = Path.combine(
       PathOperation.difference,
-      squirclePath((Offset.zero & size).deflate(1.0), math.max(radius - 1.0, 1.0)),
-      squirclePath((Offset.zero & size).deflate(11.0), math.max(radius - 11.0, 1.0)),
+      squirclePath(
+        (Offset.zero & size).deflate(1.0),
+        math.max(radius - 1.0, 1.0),
+      ),
+      squirclePath(
+        (Offset.zero & size).deflate(11.0),
+        math.max(radius - 11.0, 1.0),
+      ),
     );
     final bandPaint = Paint()
       ..shader = LinearGradient(
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
         colors: dark
-            ? [Colors.white.withOpacity(0.13), Colors.white.withOpacity(0.02), Colors.white.withOpacity(0.10)]
-            : [Colors.white.withOpacity(0.30), Colors.white.withOpacity(0.04), Colors.white.withOpacity(0.16)],
+            ? [
+                Colors.white.withOpacity(0.13),
+                Colors.white.withOpacity(0.02),
+                Colors.white.withOpacity(0.10),
+              ]
+            : [
+                Colors.white.withOpacity(0.30),
+                Colors.white.withOpacity(0.04),
+                Colors.white.withOpacity(0.16),
+              ],
         stops: const [0.0, 0.52, 1.0],
       ).createShader(Offset.zero & size);
     canvas.drawPath(band, bandPaint);
@@ -963,7 +1230,7 @@ class _RefractionPainter extends CustomPainter {
     //    780 宽的卡片上等于画一个直径 800 的实心圆，透出来就是一块灰斑 ——
     //    截图里「安装选项左上那个圆」「开始安装右下那个圆」就是它。
     //    真玻璃的亮来自边缘反射，不是中间一团光。
-    if (pointer != null) {
+    if (pointerPos != null) {
       final r = math.min(size.width, size.height) * 0.40;
       final glow = Paint()
         ..shader = RadialGradient(
@@ -972,17 +1239,17 @@ class _RefractionPainter extends CustomPainter {
             Colors.white.withOpacity(0.0),
           ],
           stops: const [0.0, 1.0],
-        ).createShader(Rect.fromCircle(center: pointer!, radius: r));
+        ).createShader(Rect.fromCircle(center: pointerPos, radius: r));
       canvas.save();
       canvas.clipPath(path);
-      canvas.drawCircle(pointer!, r, glow);
+      canvas.drawCircle(pointerPos, r, glow);
       canvas.restore();
     }
   }
 
   @override
   bool shouldRepaint(covariant _RefractionPainter old) =>
-      old.dark != dark || old.sweep != sweep || old.pointer != pointer;
+      old.dark != dark || old.sweep != sweep || old.radius != radius;
 }
 
 /// 呼吸型动态光效
@@ -991,43 +1258,26 @@ class _RefractionPainter extends CustomPainter {
 /// - 安装 / 卸载：`forceOn: true` 强制开启，那边没有开关
 /// 光追反射层：光线打到玻璃表面后的镜面反射、多次内反射、焦散聚光、
 /// 表面微观起伏高光。纯 Canvas 近似，不吃 GPU 光追硬件。
-class _RayTrace extends StatefulWidget {
+class _RayTrace extends StatelessWidget {
   final double radius;
   const _RayTrace({required this.radius});
-
-  @override
-  State<_RayTrace> createState() => _RayTraceState();
-}
-
-class _RayTraceState extends State<_RayTrace> with SingleTickerProviderStateMixin {
-  // 9 秒一轮：玻璃上的高光移动必须慢，快了就成了「KTV 灯球」。
-  late final AnimationController _c = AnimationController(
-    vsync: this,
-    duration: const Duration(seconds: 9),
-  )..repeat();
-
-  @override
-  void dispose() {
-    _c.dispose();
-    super.dispose();
-  }
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     // 只有大块玻璃才开光追：设置页那种列表每行都是一个 LiquidGlass，
-    // 几十个 painter 一起跑会拖帧，小块直接不挂
+    // 几十个 painter 一起跑会拖帧，小块直接不挂。
     return LayoutBuilder(
       builder: (ctx, c) {
-        if (c.maxWidth < 420 || c.maxHeight < 200) return const SizedBox.shrink();
+        if (c.maxWidth < 420 || c.maxHeight < 200)
+          return const SizedBox.shrink();
         return IgnorePointer(
           child: RepaintBoundary(
-            child: AnimatedBuilder(
-              animation: _c,
-              builder: (_, __) => CustomPaint(
-                painter: _RayTracePainter(radius: widget.radius, dark: isDark, t: _c.value),
-                size: Size.infinite,
-              ),
+            // 全部大卡片共用 Ui.tick 一个时钟，不再每张卡各开一个
+            // AnimationController + vsync。
+            child: CustomPaint(
+              painter: _RayTracePainter(radius: radius, dark: isDark),
+              size: Size.infinite,
             ),
           ),
         );
@@ -1039,13 +1289,14 @@ class _RayTraceState extends State<_RayTrace> with SingleTickerProviderStateMixi
 class _RayTracePainter extends CustomPainter {
   final double radius;
   final bool dark;
-  final double t;
 
-  _RayTracePainter({required this.radius, required this.dark, this.t = 0});
+  _RayTracePainter({required this.radius, required this.dark})
+    : super(repaint: Ui.tick);
 
   @override
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
+    final t = (Ui.tick.value / 9) % 1.0;
     // 这里只留一道边缘反射。
     //
     // 原来有 5 层：多次内反射的直线、扫过去的高光带、
@@ -1084,16 +1335,19 @@ class _RayTracePainter extends CustomPainter {
       ..close();
     final beamPaint = Paint()
       ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 22)
-      ..shader = LinearGradient(
-        begin: Alignment.centerLeft,
-        end: Alignment.centerRight,
-        colors: [
-          Colors.white.withOpacity(0.0),
-          Colors.white.withOpacity(dark ? 0.05 : 0.11),
-          Colors.white.withOpacity(0.0),
-        ],
-        stops: const [0.0, 0.5, 1.0],
-      ).createShader(Rect.fromLTWH(beamX, 0, size.width * 0.13 + skew, size.height));
+      ..shader =
+          LinearGradient(
+            begin: Alignment.centerLeft,
+            end: Alignment.centerRight,
+            colors: [
+              Colors.white.withOpacity(0.0),
+              Colors.white.withOpacity(dark ? 0.05 : 0.11),
+              Colors.white.withOpacity(0.0),
+            ],
+            stops: const [0.0, 0.5, 1.0],
+          ).createShader(
+            Rect.fromLTWH(beamX, 0, size.width * 0.13 + skew, size.height),
+          );
     canvas.drawPath(beam, beamPaint);
 
     // 焦散：底部一道很淡的弧形聚光，位置固定在右下（模拟主光来自左上）
@@ -1120,7 +1374,7 @@ class _RayTracePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _RayTracePainter old) =>
-      old.dark != dark || old.radius != radius || old.t != t;
+      old.dark != dark || old.radius != radius;
 }
 
 /// 水纹层：指针按下 / 划过时在玻璃上溅起同心水波，越往外越淡
@@ -1141,12 +1395,36 @@ class WaterRipple extends StatefulWidget {
 
 class _WaterRippleState extends State<WaterRipple> {
   final List<_Ripple> _rs = [];
+  final ValueNotifier<int> _frame = ValueNotifier<int>(0);
+  Timer? _timer;
   Offset? _last;
 
   void _spawn(Offset p, double strength) {
     final now = DateTime.now().microsecondsSinceEpoch;
     _rs.add(_Ripple(p, now, strength));
     if (_rs.length > widget.maxRipples) _rs.removeAt(0);
+    _ensureTimer();
+  }
+
+  /// 只有真的有水纹时才起 30fps 定时器；波纹散完就停，
+  /// 不再让全局 Ui.tick 为了一个没波纹的水纹层常驻。
+  void _ensureTimer() {
+    if (_timer != null) return;
+    _timer = Timer.periodic(const Duration(milliseconds: 33), (_) {
+      if (_rs.isEmpty) {
+        _timer?.cancel();
+        _timer = null;
+        return;
+      }
+      _frame.value++;
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _frame.dispose();
+    super.dispose();
   }
 
   @override
@@ -1174,7 +1452,7 @@ class _WaterRippleState extends State<WaterRipple> {
         child: RepaintBoundary(
           child: SizedBox.expand(
             child: CustomPaint(
-              painter: _RipplePainter(rs: _rs, dark: isDark),
+              painter: _RipplePainter(rs: _rs, dark: isDark, frame: _frame),
               size: Size.infinite,
             ),
           ),
@@ -1187,8 +1465,10 @@ class _WaterRippleState extends State<WaterRipple> {
 class _RipplePainter extends CustomPainter {
   final List<_Ripple> rs;
   final bool dark;
+  final ValueListenable<int> frame;
 
-  _RipplePainter({required this.rs, required this.dark}) : super(repaint: Ui.tick);
+  _RipplePainter({required this.rs, required this.dark, required this.frame})
+    : super(repaint: frame);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1205,7 +1485,8 @@ class _RipplePainter extends CustomPainter {
         final pk = (p - k * 0.14).clamp(0.0, 1.0).toDouble();
         if (pk <= 0) continue;
         final radius = 6 + pk * base * 0.62;
-        final alpha = (1.0 - pk) * (1.0 - pk) * (dark ? 0.34 : 0.62) * r.strength;
+        final alpha =
+            (1.0 - pk) * (1.0 - pk) * (dark ? 0.34 : 0.62) * r.strength;
         if (alpha <= 0.004) continue;
         canvas.drawCircle(
           r.pos,
@@ -1213,7 +1494,8 @@ class _RipplePainter extends CustomPainter {
           Paint()
             ..style = PaintingStyle.stroke
             ..strokeWidth = (1.8 - k * 0.7) * (1.0 - pk * 0.4)
-            ..color = (dark ? const Color(0xFF9BE7FF) : Colors.white).withOpacity(alpha)
+            ..color = (dark ? const Color(0xFF9BE7FF) : Colors.white)
+                .withOpacity(alpha)
             ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.3),
         );
       }
@@ -1249,24 +1531,51 @@ class BreathingGlow extends StatefulWidget {
   State<BreathingGlow> createState() => _BreathingGlowState();
 }
 
-class _BreathingGlowState extends State<BreathingGlow> {
+class _BreathingGlowState extends State<BreathingGlow>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 6500),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    Ui.idle.addListener(_sync);
+    _sync();
+  }
+
+  @override
+  void dispose() {
+    Ui.idle.removeListener(_sync);
+    _c.dispose();
+    super.dispose();
+  }
+
+  void _sync() {
+    if (!mounted) return;
+    final on = (widget.forceOn || Ui.isOn('breathing')) && !Ui.idle.value;
+    if (on) {
+      if (!_c.isAnimating) _c.repeat();
+    } else {
+      _c.stop();
+    }
+    setState(() {});
+  }
+
   @override
   Widget build(BuildContext context) {
-    if (!widget.forceOn && !Ui.isOn('breathing')) {
+    if ((!widget.forceOn && !Ui.isOn('breathing')) || Ui.idle.value) {
       return const SizedBox.shrink();
     }
     // RepaintBoundary 包住：呼吸光每帧自己重绘，不能把整页带着一起重绘。
-    // 之前缺这层，两个光斑每帧驱动整个 Stack 重新布局 + 重绘 ——
-    // 这是「动画发涩、玻璃显得糙」的直接原因。
     return IgnorePointer(
       child: RepaintBoundary(
         child: AnimatedBuilder(
-          animation: Ui.tick,
+          animation: _c,
           builder: (_, __) {
-            // 6.5 秒一个来回，幅度收到 0.94→1.06、透明度 0.10→0.24。
-            // 之前是 4.6 秒、0.88→1.10、0.16→0.40 —— 更像手电筒在闪，
-            // 不像玻璃内部的光在慢慢呼吸。
-            final raw = (Ui.tick.value / 6.5) % 1;
+            // 6.5 秒一个来回，幅度 0.94→1.06、透明度 0.10→0.24。
+            final raw = _c.value;
             final half = raw <= 0.5 ? raw * 2 : (1.0 - raw) * 2;
             final t = Curves.easeInOutSine.transform(half);
             final scale = 0.94 + 0.12 * t;
@@ -1299,37 +1608,71 @@ class _BreathingGlowState extends State<BreathingGlow> {
   }
 }
 
-
-/// 背景光斑：开启「光斑漂浮」时缓慢正弦漂移，关闭则完全静止
-class FloatingBlob extends StatefulWidget {
+/// 背景光斑：开启「光斑漂浮」时缓慢正弦漂移，关闭则完全静止。
+/// 用 CustomPainter 直接画，不再每帧重建 Transform + Container，
+/// 也不给每个光斑单独开合成层。
+class FloatingBlob extends StatelessWidget {
   final Color color;
   final double size;
   final double phase;
-  const FloatingBlob({super.key, required this.color, required this.size, this.phase = 0});
-
-  @override
-  State<FloatingBlob> createState() => _FloatingBlobState();
-}
-
-class _FloatingBlobState extends State<FloatingBlob> {
+  const FloatingBlob({
+    super.key,
+    required this.color,
+    required this.size,
+    this.phase = 0,
+  });
 
   @override
   Widget build(BuildContext context) {
-    if (!Ui.isOn('blobs')) {
-      return LiquidBlob(color: widget.color, size: widget.size);
-    }
-    return AnimatedBuilder(
-      animation: Ui.tick,
-      builder: (_, child) {
-        final t = (Ui.tick.value / 20) * math.pi * 2 + widget.phase;
-        return Transform.translate(
-          offset: Offset(math.sin(t) * 22, math.cos(t * 1.2) * 16),
-          child: child,
-        );
-      },
-      child: LiquidBlob(color: widget.color, size: widget.size),
+    final animate = Ui.isOn('blobs');
+    return IgnorePointer(
+      child: RepaintBoundary(
+        child: CustomPaint(
+          size: Size(size, size),
+          painter: _BlobPainter(
+            color: color,
+            size: size,
+            phase: phase,
+            animate: animate,
+          ),
+        ),
+      ),
     );
   }
+}
+
+class _BlobPainter extends CustomPainter {
+  final Color color;
+  final double size;
+  final double phase;
+  final bool animate;
+
+  _BlobPainter({
+    required this.color,
+    required this.size,
+    required this.phase,
+    required this.animate,
+  }) : super(repaint: animate ? Ui.tick : null);
+
+  @override
+  void paint(Canvas canvas, Size canvasSize) {
+    final t = animate ? (Ui.tick.value / 20) * math.pi * 2 + phase : 0.0;
+    final offset = animate
+        ? Offset(math.sin(t) * 22, math.cos(t * 1.2) * 16)
+        : Offset.zero;
+    final center = Offset(size / 2, size / 2) + offset;
+    final radius = size / 2;
+    final shader = RadialGradient(colors: [color, color.withOpacity(0.0)])
+        .createShader(Rect.fromCircle(center: center, radius: radius));
+    canvas.drawCircle(center, radius, Paint()..shader = shader);
+  }
+
+  @override
+  bool shouldRepaint(covariant _BlobPainter old) =>
+      old.color != color ||
+      old.size != size ||
+      old.phase != phase ||
+      old.animate != animate;
 }
 
 /// 背景动态流光：三条缓慢漂移的彩色光带，跟随动态取色的 seed。
@@ -1350,37 +1693,68 @@ class _AuroraPainter extends CustomPainter {
   _AuroraPainter({required this.dark}) : super(repaint: Ui.tick);
   final bool dark;
 
-  @override
-  void paint(Canvas canvas, Size size) {
-    final t = Ui.tick.value;
+  Size? _cachedSize;
+  bool? _cachedDark;
+  Color? _cachedSeed;
+  List<Shader>? _shaders;
+
+  List<Shader> _buildShaders(Size size) {
     final base = AppTheme.seed;
     final colors = [
       base,
       Color.lerp(base, const Color(0xFFFF4FD8), 0.55)!,
       Color.lerp(base, const Color(0xFF53FFD0), 0.50)!,
     ];
+    final rect = Rect.fromLTWH(0, 0, size.width * 1.5, size.height * 0.30);
+    return [
+      for (var i = 0; i < 3; i++)
+        LinearGradient(
+          begin: Alignment.centerLeft,
+          end: Alignment.centerRight,
+          colors: [
+            Colors.transparent,
+            colors[i].withOpacity(dark ? 0.11 : 0.065),
+            Colors.transparent,
+          ],
+          stops: const [0.0, 0.52, 1.0],
+        ).createShader(rect),
+    ];
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    // shader 只在尺寸/主题/种子变化时创建一次：
+    // 原来每帧 3 条光带各 new 一个 LinearGradient shader，
+    // 这是空闲 GPU 一直被拉高的隐形大头。
+    if (_shaders == null ||
+        _cachedSize != size ||
+        _cachedDark != dark ||
+        _cachedSeed != AppTheme.seed) {
+      _cachedSize = size;
+      _cachedDark = dark;
+      _cachedSeed = AppTheme.seed;
+      _shaders = _buildShaders(size);
+    }
+    final shaders = _shaders!;
+    final t = Ui.tick.value;
+    final w = size.width;
+    final h = size.height;
+    final bandW = w * 1.5;
+    final bandH = h * 0.30;
     for (var i = 0; i < 3; i++) {
       final phase = t * (0.10 + i * 0.035) + i * 2.3;
-      final y = size.height * (0.12 + i * 0.26) + math.sin(phase) * size.height * 0.12;
-      final rect = Rect.fromLTWH(-size.width * 0.25, y, size.width * 1.5, size.height * 0.30);
-      final shader = LinearGradient(
-        begin: Alignment.centerLeft,
-        end: Alignment.centerRight,
-        colors: [
-          Colors.transparent,
-          colors[i].withOpacity(dark ? 0.11 : 0.065),
-          Colors.transparent,
-        ],
-        stops: const [0.0, 0.52, 1.0],
-      ).createShader(rect);
-      final paint = Paint()
-        ..shader = shader
-        ..blendMode = BlendMode.plus;
+      final y = h * (0.12 + i * 0.26) + math.sin(phase) * h * 0.12;
+      final x = -w * 0.25 + math.sin(phase * 0.7) * w * 0.07;
       canvas.save();
-      canvas.translate(math.sin(phase * 0.7) * size.width * 0.07, 0);
+      canvas.translate(x, y);
       canvas.drawRRect(
-        RRect.fromRectAndRadius(rect, Radius.circular(size.height * 0.18)),
-        paint,
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(0, 0, bandW, bandH),
+          Radius.circular(h * 0.18),
+        ),
+        Paint()
+          ..shader = shaders[i]
+          ..blendMode = BlendMode.plus,
       );
       canvas.restore();
     }
@@ -1417,15 +1791,15 @@ class QDialog extends StatelessWidget {
   });
 
   Widget _okButton(BuildContext context) => LiquidButton(
-        text: okText,
-        onTap: () {
-          if (onOk != null) {
-            onOk!();
-          } else {
-            Navigator.of(context).pop(true);
-          }
-        },
-      );
+    text: okText,
+    onTap: () {
+      if (onOk != null) {
+        onOk!();
+      } else {
+        Navigator.of(context).pop(true);
+      }
+    },
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -1440,20 +1814,34 @@ class QDialog extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(children: [
-                Icon(icon, size: 22, color: const Color(0xFF2F7BFF)),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(title,
-                      style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
-                ),
-              ]),
+              Row(
+                children: [
+                  Icon(icon, size: 22, color: const Color(0xFF2F7BFF)),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      title,
+                      style: const TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
               const SizedBox(height: 12),
-              Text(body,
-                  style: TextStyle(
-                      fontSize: 12.5,
-                      height: 1.65,
-                      color: isDark ? Colors.white70 : Colors.black87)),
+              Text(
+                body,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  height: 1.65,
+                  // 截图里“退出后实时防护...”回退成了宋体。这里显式指定
+                  // 跟界面一致的 Noto Sans SC，禁止中文走衬线回退。
+                  fontFamily: 'NotoSansSC',
+                  fontFamilyFallback: const ['Microsoft YaHei', 'Segoe UI'],
+                  color: isDark ? Colors.white70 : Colors.black87,
+                ),
+              ),
               if (child != null) child!,
               const SizedBox(height: 20),
               Row(

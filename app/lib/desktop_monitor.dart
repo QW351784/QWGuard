@@ -1,8 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
-import 'package:desktop_multi_window/desktop_multi_window.dart';
 import 'package:flutter/material.dart';
+import 'package:window_manager/window_manager.dart';
 
 import 'api.dart';
 import 'bridge.dart';
@@ -10,17 +11,22 @@ import 'state.dart';
 
 /// 打开桌面级监控窗口（独立 Flutter 引擎窗口）
 /// 失败时返回 false，由调用方退回应用内浮层
+/// 桌面级监控窗：独立进程 + 独立 Win32 窗口。
+///
+/// 之前用 desktop_multi_window 在主进程里再起一个 Flutter 引擎，
+/// 创建窗口时会把主窗口的消息循环一起拖住，表现就是「一打开整个软件卡死」。
+/// 现在改成拉自己的第二个进程，主进程只负责记 pid / 关闭时收尸。
+String get _monitorPidPath =>
+    '${Directory.systemTemp.path}${Platform.pathSeparator}qw_monitor.pid';
+
 Future<bool> openDesktopMonitor() async {
   try {
-    final window = await DesktopMultiWindow.createWindow(
-      jsonEncode({'route': 'monitor', 'title': 'QW Monitor'}),
-    );
-    await window.setFrame(const Offset(120, 120) & const Size(300, 200));
-    await window.setTitle('QW 监控');
-    await window.show();
-    // 交给 Rust 把该窗口设为 TOPMOST（失败不影响窗口本身）
-    await Future.delayed(const Duration(milliseconds: 600));
-    Api.setTopmost('QW 监控');
+    // 已经有监控窗就先杀掉旧进程，避免点两次开两个
+    await closeDesktopMonitor();
+    final p = await Process.start(Platform.resolvedExecutable, const [
+      '--monitor',
+    ], mode: ProcessStartMode.detached);
+    await File(_monitorPidPath).writeAsString('${p.pid}');
     return true;
   } catch (_) {
     return false;
@@ -29,17 +35,46 @@ Future<bool> openDesktopMonitor() async {
 
 Future<void> closeDesktopMonitor() async {
   try {
-    final ids = await DesktopMultiWindow.getAllSubWindowIds();
-    for (final id in ids) {
-      await DesktopMultiWindow.invokeMethod(id, 'close');
+    final f = File(_monitorPidPath);
+    if (!await f.exists()) return;
+    final pid = int.tryParse((await f.readAsString()).trim());
+    if (pid != null) {
+      Process.killPid(pid);
     }
+    await f.delete();
   } catch (_) {}
+}
+
+/// 监控进程入口：独立窗口，置顶，可拖到桌面任意位置。
+Future<void> runMonitorWindow() async {
+  await windowManager.ensureInitialized();
+  const opts = WindowOptions(
+    size: Size(320, 230),
+    minimumSize: Size(260, 170),
+    maximumSize: Size(420, 320),
+    alwaysOnTop: true,
+    backgroundColor: Color(0xFF10141B),
+    titleBarStyle: TitleBarStyle.hidden,
+    title: 'QW 监控',
+  );
+  await windowManager.waitUntilReadyToShow(opts, () async {
+    await windowManager.show();
+    await windowManager.setAlwaysOnTop(true);
+    await windowManager.setResizable(false);
+    await windowManager.setSkipTaskbar(true);
+  });
+  runApp(const DesktopMonitorApp(windowId: 0, standalone: true));
 }
 
 /// 子窗口内容：精简版监控面板
 class DesktopMonitorApp extends StatefulWidget {
   final int windowId;
-  const DesktopMonitorApp({super.key, required this.windowId});
+  final bool standalone;
+  const DesktopMonitorApp({
+    super.key,
+    required this.windowId,
+    this.standalone = false,
+  });
 
   @override
   State<DesktopMonitorApp> createState() => _DesktopMonitorAppState();
@@ -96,45 +131,124 @@ class _DesktopMonitorAppState extends State<DesktopMonitorApp> {
         fontFamily: 'NotoSansSC',
       ),
       home: Scaffold(
-        backgroundColor: isDark ? const Color(0xFF10141B) : const Color(0xFFF4F8FF),
+        backgroundColor: isDark
+            ? const Color(0xFF10141B)
+            : const Color(0xFFF4F8FF),
         body: Padding(
           padding: const EdgeInsets.all(12),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(children: [
-                const Icon(Icons.monitor_heart_rounded, size: 14, color: Color(0xFF2F7BFF)),
-                const SizedBox(width: 6),
-                const Expanded(
-                  child: Text('QW Monitor', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Colors.white)),
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onPanStart: widget.standalone
+                    ? (_) => windowManager.startDragging()
+                    : null,
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.monitor_heart_rounded,
+                      size: 14,
+                      color: Color(0xFF2F7BFF),
+                    ),
+                    const SizedBox(width: 6),
+                    const Expanded(
+                      child: Text(
+                        'QW 监控',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                    InkWell(
+                      onTap: () async {
+                        if (widget.standalone) {
+                          try {
+                            await windowManager.destroy();
+                          } catch (_) {}
+                          exit(0);
+                        }
+                      },
+                      child: const Icon(
+                        Icons.close_rounded,
+                        size: 14,
+                        color: Colors.white54,
+                      ),
+                    ),
+                  ],
                 ),
-                InkWell(
-                  onTap: () async {
-                    try {
-                      await DesktopMultiWindow.invokeMethod(widget.windowId, 'close');
-                    } catch (_) {}
-                  },
-                  child: const Icon(Icons.close_rounded, size: 14, color: Colors.white54),
-                ),
-              ]),
+              ),
               const SizedBox(height: 6),
               if (d == null)
-                const Text('读取中…', style: TextStyle(fontSize: 11, color: Colors.white54))
+                const Text(
+                  '读取中…',
+                  style: TextStyle(fontSize: 11, color: Colors.white54),
+                )
               else ...[
-                if (m.contains('cpu')) _row('CPU', '${d['cpu_load']}%', d['cpu_temp'] != null ? '${d['cpu_temp']}℃' : null),
-                if (m.contains('mem'))
-                  _row('MEM', '${d['mem_used_gb']}/${d['mem_total_gb']} GB', null),
-                if (m.contains('gpu')) _row('GPU', _gpuShort(d), d['gpu_temp'] != null ? '${d['gpu_temp']}℃' : null),
-                if (m.contains('npu') && d['npu'] != null) _row('NPU', '${d['npu']}', null),
-                if (m.contains('temp') && d['cpu_temp'] != null) _row('TEMP', '${d['cpu_temp']}℃', null),
+                if (m.contains('cpu'))
+                  _row(
+                    'CPU',
+                    '${_num(d['cpu_load'])}%',
+                    d['cpu_temp'] != null ? '${_num(d['cpu_temp'])}℃' : null,
+                  ),
+                if (m.contains('mem')) _row('内存', _mem(d), _memPct(d)),
+                if (m.contains('gpu'))
+                  _row(
+                    'GPU',
+                    '${_gpuShort(d)} ${_gpuLoad(d)}',
+                    d['gpu_temp'] != null ? '${_num(d['gpu_temp'])}℃' : null,
+                  ),
+                if (m.contains('temp')) _row('温度', _temps(d), null),
+                if (m.contains('npu') && d['npu'] != null)
+                  _row('NPU', '${d['npu']}', null),
               ],
               const Spacer(),
-              const Text('拖动窗口可移动 · 关闭点右上角', style: TextStyle(fontSize: 9, color: Colors.white30)),
+              const Text(
+                '拖动窗口可移动 · 关闭点右上角',
+                style: TextStyle(fontSize: 9, color: Colors.white30),
+              ),
             ],
           ),
         ),
       ),
     );
+  }
+
+  static String _num(dynamic v) {
+    final n = (v as num?)?.toDouble();
+    if (n == null) return '--';
+    return n.toStringAsFixed(n == n.roundToDouble() ? 0 : 1);
+  }
+
+  static String _mem(Map<String, dynamic> d) {
+    final used = (d['mem_used_gb'] ?? d['memory_used_gb']) as num?;
+    final total = (d['mem_total_gb'] ?? d['memory_total_gb']) as num?;
+    if (used == null || total == null) return '--';
+    return '${used.toStringAsFixed(1)}/${total.toStringAsFixed(1)} GB';
+  }
+
+  static String? _memPct(Map<String, dynamic> d) {
+    final used = (d['mem_used_gb'] ?? d['memory_used_gb']) as num?;
+    final total = (d['mem_total_gb'] ?? d['memory_total_gb']) as num?;
+    if (used == null || total == null || total <= 0) return null;
+    return '${(used / total * 100).round()}%';
+  }
+
+  static String _temps(Map<String, dynamic> d) {
+    final cpu = d['cpu_temp'];
+    final gpu = d['gpu_temp'];
+    if (cpu == null && gpu == null) return '未检测到';
+    final parts = <String>[];
+    if (cpu != null) parts.add('CPU ${_num(cpu)}℃');
+    if (gpu != null) parts.add('GPU ${_num(gpu)}℃');
+    return parts.join(' · ');
+  }
+
+  static String _gpuLoad(Map<String, dynamic> d) {
+    final load = (d['gpu_load'] as num?)?.toDouble();
+    return load == null ? '' : '${load.round()}%';
   }
 
   String _gpuShort(Map<String, dynamic> d) {
@@ -149,13 +263,38 @@ class _DesktopMonitorAppState extends State<DesktopMonitorApp> {
   Widget _row(String label, String value, String? extra) {
     return Padding(
       padding: const EdgeInsets.only(top: 4),
-      child: Row(children: [
-        SizedBox(width: 38, child: Text(label, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: Colors.white70))),
-        Expanded(
-          child: Text(value, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: Colors.white)),
-        ),
-        if (extra != null) Text(extra, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Color(0xFF5AA2FF))),
-      ]),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 38,
+            child: Text(
+              label,
+              style: const TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w700,
+                color: Colors.white70,
+              ),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 11, color: Colors.white),
+            ),
+          ),
+          if (extra != null)
+            Text(
+              extra,
+              style: const TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                color: Color(0xFF5AA2FF),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }
