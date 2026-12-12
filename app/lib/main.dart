@@ -42,9 +42,12 @@ Future<void> _preferHighPerformanceGpu() async {
     await Process.run('reg', [
       'add',
       r'HKCU\SOFTWARE\Microsoft\DirectX\UserGpuPreferences',
-      '/v', exe,
-      '/t', 'REG_SZ',
-      '/d', 'GpuPreference=2;',
+      '/v',
+      exe,
+      '/t',
+      'REG_SZ',
+      '/d',
+      'GpuPreference=2;',
       '/f',
     ]);
   } catch (_) {}
@@ -90,10 +93,12 @@ String _argValue(List<String> args, String prefix) {
 Future<Color?> _readSystemAccent() async {
   if (!Platform.isWindows) return null;
   try {
-    final r = await Process.run(
-      'reg',
-      ['query', r'HKCU\Software\Microsoft\Windows\DWM', '/v', 'ColorizationColor'],
-    );
+    final r = await Process.run('reg', [
+      'query',
+      r'HKCU\Software\Microsoft\Windows\DWM',
+      '/v',
+      'ColorizationColor',
+    ]);
     if (r.exitCode != 0) return null;
     final m = RegExp(r'0x[0-9a-fA-F]{8}').firstMatch(r.stdout.toString());
     if (m == null) return null;
@@ -126,12 +131,14 @@ Future<void> main(List<String> args) async {
       orElse: () => '',
     );
     await _setupWindow(silent: silent);
-    runApp(SetupApp(
-      uninstall: args.contains('--uninstall'),
-      silent: silent,
-      initialDir: dirArg.isEmpty ? null : dirArg.substring('--dir='.length),
-      assetTime: _argValue(args, '--asset-time='),
-    ));
+    runApp(
+      SetupApp(
+        uninstall: args.contains('--uninstall'),
+        silent: silent,
+        initialDir: dirArg.isEmpty ? null : dirArg.substring('--dir='.length),
+        assetTime: _argValue(args, '--asset-time='),
+      ),
+    );
     return;
   }
 
@@ -152,12 +159,14 @@ Future<void> main(List<String> args) async {
         orElse: () => '',
       );
       await _setupWindow(silent: silent);
-      runApp(SetupApp(
-        uninstall: false,
-        silent: silent,
-        initialDir: dirArg.isEmpty ? null : dirArg.substring('--dir='.length),
-        assetTime: _argValue(args, '--asset-time='),
-      ));
+      runApp(
+        SetupApp(
+          uninstall: false,
+          silent: silent,
+          initialDir: dirArg.isEmpty ? null : dirArg.substring('--dir='.length),
+          assetTime: _argValue(args, '--asset-time='),
+        ),
+      );
       return;
     }
     if (exeName.contains('uninstall')) {
@@ -177,8 +186,20 @@ Future<void> main(List<String> args) async {
   I18n.lang = await AppSettings.lang();
 
   final sp = await SharedPreferences.getInstance();
+  // 1.2.0 的性能版把默认值统一成「全开」：
+  // 老版本可能把 blur/粒子等写成 false 存在本地，直接读会看起来像“动画没全启”。
+  // 这里只做一次迁移，之后用户在设置里关掉什么就尊重什么。
+  final allOnMigrated = sp.getBool('anim_all_on_v2') ?? false;
   for (final a in Ui.anims) {
-    Ui.on(a.key).value = sp.getBool('anim_${a.key}') ?? a.defaultOn;
+    Ui.on(a.key).value = allOnMigrated
+        ? (sp.getBool('anim_${a.key}') ?? a.defaultOn)
+        : true;
+  }
+  if (!allOnMigrated) {
+    for (final a in Ui.anims) {
+      await sp.setBool('anim_${a.key}', true);
+    }
+    await sp.setBool('anim_all_on_v2', true);
   }
   Ui.floating.value = sp.getBool('ui_floating') ?? false;
   Ui.material.value = sp.getString('ui_material') ?? 'auto';
@@ -243,19 +264,21 @@ Future<void> _autoUpdateCheck() async {
     final url = d['download_url']?.toString() ?? '';
     // 版本更高，或同版本但 Release/资产是重新发布的，都走升级
     if (!await UpdateUtil.shouldUpdate(d) || url.isEmpty) return;
-    final dst = '${Directory.systemTemp.path}${Platform.pathSeparator}'
+    final dst =
+        '${Directory.systemTemp.path}${Platform.pathSeparator}'
         'QWGuard-update-${DateTime.now().millisecondsSinceEpoch}.exe';
     final dl = Api.downloadUpdate(url, dst);
     if (dl['success'] != true) return;
     final installDir = File(Platform.resolvedExecutable).parent.path;
-    final assetTime = d['download_updated_at']?.toString() ??
+    final assetTime =
+        d['download_updated_at']?.toString() ??
         d['published_at']?.toString() ??
         '';
-    await Process.start(
-      dst,
-      ['--silent', '--dir=$installDir', '--asset-time=$assetTime'],
-      mode: ProcessStartMode.detached,
-    );
+    await Process.start(dst, [
+      '--silent',
+      '--dir=$installDir',
+      '--asset-time=$assetTime',
+    ], mode: ProcessStartMode.detached);
     // 给安装器留出解包时间，然后退出主程序，避免它占着要替换的 exe/dll。
     await Future.delayed(const Duration(seconds: 3));
     exit(0);
@@ -268,7 +291,8 @@ class ToolboxApp extends StatefulWidget {
   final ThemeOption initialTheme;
   const ToolboxApp({super.key, required this.initialTheme});
 
-  static _ToolboxAppState? of(BuildContext context) => context.findAncestorStateOfType<_ToolboxAppState>();
+  static _ToolboxAppState? of(BuildContext context) =>
+      context.findAncestorStateOfType<_ToolboxAppState>();
 
   @override
   State<ToolboxApp> createState() => _ToolboxAppState();
@@ -289,11 +313,11 @@ class _ToolboxAppState extends State<ToolboxApp> with WidgetsBindingObserver {
   }
 
   ThemeMode get _mode => switch (_theme) {
-        ThemeOption.light => ThemeMode.light,
-        ThemeOption.dark => ThemeMode.dark,
-        ThemeOption.system => ThemeMode.system,
-        ThemeOption.smart => _isDayTime ? ThemeMode.light : ThemeMode.dark,
-      };
+    ThemeOption.light => ThemeMode.light,
+    ThemeOption.dark => ThemeMode.dark,
+    ThemeOption.system => ThemeMode.system,
+    ThemeOption.smart => _isDayTime ? ThemeMode.light : ThemeMode.dark,
+  };
 
   @override
   void initState() {
@@ -322,7 +346,9 @@ class _ToolboxAppState extends State<ToolboxApp> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // 睡眠唤醒后 Timer 可能被延后，恢复时立刻按当前时间重算一次
-    if (state == AppLifecycleState.resumed && _theme == ThemeOption.smart && mounted) {
+    if (state == AppLifecycleState.resumed &&
+        _theme == ThemeOption.smart &&
+        mounted) {
       setState(() {});
     }
   }
@@ -381,6 +407,10 @@ class Shell extends StatefulWidget {
 class _ShellState extends State<Shell>
     with WindowListener, TrayListener, TickerProviderStateMixin {
   int _index = 0;
+
+  /// 只构建访问过的页面：六个页面全量建出来会多出大量玻璃卡片和 ClipPath，
+  /// 首屏内存和首次布局时间都会白涨。访问过的页面继续保留状态。
+  final Set<int> _visited = {0};
   bool _oobe = true;
   Timer? _tickerTimer;
 
@@ -481,15 +511,16 @@ class _ShellState extends State<Shell>
   }
 
   /// 按需启停全局时钟。
-  /// 之前是一个常驻的 16ms Timer：哪怕所有按帧动画都关着，它也每秒唤醒 60 次，
-  /// 白白把事件循环叫醒、顺带把整窗推着重绘。现在只有真开着按帧动画时才启动，
-  /// 其余时候彻底停摆 —— 静止时应当一帧都不出。
+  /// 环境动画（流光、光斑、呼吸辉光、光追）统一 30fps：
+  /// 这些效果本身是 6~20 秒的慢周期，30fps 肉眼看不出差别，
+  /// 但整窗重绘次数直接减半，Win11 核显/独显的占用都会明显下来。
+  /// 页面切换、按钮回弹仍由各自的 AnimationController 跑 60fps。
   void _syncTicker() {
     // 窗口失焦/最小化时直接停掉全局时钟：用户在别的程序里干活，
-    // 管家不该还在后台每 16ms 重绘呼吸光/光斑。
+    // 管家不该还在后台每 33ms 重绘呼吸光/光斑。
     final need = Ui.perFrameActive && !_animPaused;
     if (need && _tickerTimer == null) {
-      _tickerTimer = Timer.periodic(const Duration(milliseconds: 16), (_) {
+      _tickerTimer = Timer.periodic(const Duration(milliseconds: 33), (_) {
         if (!Ui.tick.hasListeners) return;
         Ui.tick.value = _clock.elapsedMicroseconds / 1000000.0;
       });
@@ -501,7 +532,10 @@ class _ShellState extends State<Shell>
 
   void _switchPage(int i) {
     if (i == _index) return;
-    setState(() => _index = i);
+    setState(() {
+      _index = i;
+      _visited.add(i);
+    });
     _pageAnim.duration = Ui.dur('pageTransition', 320);
     _pageAnim.forward(from: 0);
   }
@@ -578,11 +612,15 @@ class _ShellState extends State<Shell>
     try {
       await trayManager.setIcon('assets/tray.ico');
       await trayManager.setToolTip('QW 安全电脑管家');
-      await trayManager.setContextMenu(Menu(items: [
-        MenuItem(key: 'show', label: '打开主界面'),
-        MenuItem.separator(),
-        MenuItem(key: 'exit', label: '退出 QW 安全电脑管家'),
-      ]));
+      await trayManager.setContextMenu(
+        Menu(
+          items: [
+            MenuItem(key: 'show', label: '打开主界面'),
+            MenuItem.separator(),
+            MenuItem(key: 'exit', label: '退出 QW 安全电脑管家'),
+          ],
+        ),
+      );
       _trayReady = true;
     } catch (_) {}
   }
@@ -632,7 +670,9 @@ class _ShellState extends State<Shell>
 
     final st = Api.passwordState();
     final needPwd =
-        st['success'] == true && st['data'] is Map && st['data']['enabled'] == true;
+        st['success'] == true &&
+        st['data'] is Map &&
+        st['data']['enabled'] == true;
     if (needPwd) {
       final ok = await _askPassword('退出软件');
       if (!ok) return;
@@ -696,7 +736,10 @@ class _ShellState extends State<Shell>
               controller: ctrl,
               obscureText: true,
               autofocus: true,
-              decoration: const InputDecoration(hintText: '输入密码', isDense: true),
+              decoration: const InputDecoration(
+                hintText: '输入密码',
+                isDense: true,
+              ),
             ),
           ),
           onOk: () {
@@ -717,14 +760,17 @@ class _ShellState extends State<Shell>
   /// 启动自检：系统版本过低 / 只是被单独提取出来，都明说，不给白屏
   Future<void> _envCheck() async {
     final os = Api.osVersion();
-    if (os['success'] == true && os['data'] is Map && os['data']['supported'] == false) {
+    if (os['success'] == true &&
+        os['data'] is Map &&
+        os['data']['supported'] == false) {
       if (!mounted) return;
       await showDialog(
         context: context,
         builder: (_) => QDialog(
           icon: Icons.error_outline_rounded,
           title: '系统版本过低',
-          body: "${os['data']['label']}（内部版本 ${os['data']['build']}）。\n\n${os['data']['tip']}",
+          body:
+              "${os['data']['label']}（内部版本 ${os['data']['build']}）。\n\n${os['data']['tip']}",
           okText: '知道了',
         ),
       );
@@ -734,7 +780,9 @@ class _ShellState extends State<Shell>
     final env = Api.envCheck();
     // 只有「真的缺文件」才拦。没有安装记录（免安装解压版）不算错误，
     // 以前拿 installed==false 就弹框退出，导致 portable 包根本打不开。
-    if (env['success'] == true && env['data'] is Map && env['data']['ok'] == false) {
+    if (env['success'] == true &&
+        env['data'] is Map &&
+        env['data']['ok'] == false) {
       final issues = (env['data']['issues'] as List?)?.join('、') ?? '未知';
       if (!mounted) return;
       await showDialog(
@@ -743,7 +791,8 @@ class _ShellState extends State<Shell>
         builder: (_) => QDialog(
           icon: Icons.folder_off_rounded,
           title: '缺少必要文件',
-          body: '程序目录里少了运行所需的文件，无法启动。\n'
+          body:
+              '程序目录里少了运行所需的文件，无法启动。\n'
               '缺的东西：$issues\n\n'
               '请重新解压完整压缩包，或运行安装包重新安装。',
           okText: '确定',
@@ -756,7 +805,10 @@ class _ShellState extends State<Shell>
 
   Future<void> _guard() async {
     final st = Api.passwordState();
-    if (st['success'] != true || st['data'] is! Map || st['data']['enabled'] != true) return;
+    if (st['success'] != true ||
+        st['data'] is! Map ||
+        st['data']['enabled'] != true)
+      return;
     await _askPassword('打开软件');
   }
 
@@ -786,7 +838,9 @@ class _ShellState extends State<Shell>
   String? _lastEffect;
 
   /// 按材质档切窗口本体特效：
-  /// 混搭 / 云母 / 液态玻璃 → 系统 Mica；Aero → Acrylic（最接近 Win7 雾面玻璃）；纯色 → Solid
+  /// 云母 → Mica；Aero → Acrylic；智能混搭 / 液态玻璃 / 纯色 → Solid。
+  /// 智能混搭和液态玻璃的页面背景本身就是不透明渐变，再让 DWM 合成一层
+  /// Mica 只会白吃一次全窗合成，用户看不到任何差别，GPU 却一直多干活。
   Future<void> _applyMaterial() async {
     if (!Platform.isWindows) return;
     if (!mounted) return;
@@ -796,15 +850,10 @@ class _ShellState extends State<Shell>
       if (_lastEffect == key) return;
       switch (currentMatStyle()) {
         case MatStyle.auto:
-          // 智能搭配：窗口走系统级云母（Win11 Mica / Win10 Acrylic），
-          // 卡片只贴半透明玻璃面，模糊由 DWM 提供，Flutter 侧不再逐卡 BackdropFilter。
-          try {
-            await Window.setEffect(effect: WindowEffect.mica, dark: dark);
-          } catch (_) {
-            await Window.setEffect(effect: WindowEffect.acrylic, dark: dark);
-          }
-        case MatStyle.mica:
         case MatStyle.glass:
+        case MatStyle.solid:
+          await Window.setEffect(effect: WindowEffect.solid);
+        case MatStyle.mica:
           // Win11 用 Mica；Win10 上 Mica 不生效，退回 Acrylic
           try {
             await Window.setEffect(effect: WindowEffect.mica, dark: dark);
@@ -814,8 +863,6 @@ class _ShellState extends State<Shell>
         case MatStyle.aero:
           // 原生 Aero 玻璃，Win7/Vista 那种
           await Window.setEffect(effect: WindowEffect.aero, dark: dark);
-        case MatStyle.solid:
-          await Window.setEffect(effect: WindowEffect.solid);
       }
       _lastEffect = key;
       // Mica / Acrylic 的实现会重设窗口样式，把我们之前设的无边框覆盖掉，
@@ -855,23 +902,43 @@ class _ShellState extends State<Shell>
     }
 
     final content = Stack(
-        children: [
-          Positioned.fill(child: RepaintBoundary(child: DecoratedBox(decoration: AppTheme.background(brightness)))),
-          Positioned.fill(
-            child: ValueListenableBuilder<bool>(
-              valueListenable: Ui.on('aurora'),
-              builder: (_, on, __) => on
-                  ? const IgnorePointer(child: AuroraFlow())
-                  : const SizedBox.shrink(),
-            ),
+      children: [
+        Positioned.fill(
+          child: RepaintBoundary(
+            child: DecoratedBox(decoration: AppTheme.background(brightness)),
           ),
-          Positioned.fill(child: ParticleLayer()),
-          Positioned(top: -120, left: -100, child: FloatingBlob(color: AppTheme.blobTop(brightness), size: 320, phase: 0.4)),
-          Positioned(bottom: -160, right: -130, child: FloatingBlob(color: AppTheme.blobBottom(brightness), size: 400, phase: 2.1)),
+        ),
+        Positioned.fill(
+          child: ValueListenableBuilder<bool>(
+            valueListenable: Ui.on('aurora'),
+            builder: (_, on, __) => on
+                ? const IgnorePointer(child: AuroraFlow())
+                : const SizedBox.shrink(),
+          ),
+        ),
+        Positioned.fill(child: ParticleLayer()),
+        Positioned(
+          top: -120,
+          left: -100,
+          child: FloatingBlob(
+            color: AppTheme.blobTop(brightness),
+            size: 320,
+            phase: 0.4,
+          ),
+        ),
+        Positioned(
+          bottom: -160,
+          right: -130,
+          child: FloatingBlob(
+            color: AppTheme.blobBottom(brightness),
+            size: 400,
+            phase: 2.1,
+          ),
+        ),
 
-          Positioned.fill(
-            child: RepaintBoundary(
-              child: Padding(
+        Positioned.fill(
+          child: RepaintBoundary(
+            child: Padding(
               padding: const EdgeInsets.fromLTRB(18, 54, 18, 96),
               child: ClipPath(
                 // 同心圆角：外框 24，内边距 18，内层就该是 24-18=6。
@@ -881,8 +948,11 @@ class _ShellState extends State<Shell>
                 child: Container(
                   decoration: BoxDecoration(
                     color: brightness == Brightness.dark
-                        ? const Color(0xFF11151D).withOpacity(Ui.glass.value ? 0.34 : 0.92)
-                        : Colors.white.withOpacity(Ui.glass.value ? 0.42 : 0.94),
+                        ? const Color(0xFF11151D)
+                              .withOpacity(Ui.glass.value ? 0.34 : 0.92)
+                        : Colors.white.withOpacity(
+                            Ui.glass.value ? 0.42 : 0.94,
+                          ),
                   ),
                   // 用 IndexedStack 而不是 AnimatedSwitcher：切页时旧页不再被销毁，
                   // 扫描进度、清理进度、已读到的硬件信息都留在原页面。
@@ -890,18 +960,11 @@ class _ShellState extends State<Shell>
                   // 把页面 dispose 掉了。
                   child: AnimatedBuilder(
                     animation: _pageAnim,
-                    child: IndexedStack(
-                      index: _index,
-                      children: const [
-                        HardwarePage(),
-                        CleanPage(),
-                        ScanPage(),
-                        ToolsPage(),
-                        QuarantinePage(),
-                        SettingsPage(),
-                      ],
-                    ),
+                    child: _LazyPageStack(index: _index, visited: _visited),
                     builder: (_, child) {
+                      // 动画结束后直接返回 child，不再保留 Opacity / Transform
+                      // 两层合成层；否则静态页面每帧都要多走一次离屏合成。
+                      if (_pageAnim.isCompleted) return child!;
                       final v = Curves.easeOutCubic.transform(_pageAnim.value);
                       return Opacity(
                         opacity: 0.72 + 0.28 * v,
@@ -918,52 +981,61 @@ class _ShellState extends State<Shell>
                 ),
               ),
             ),
+          ),
+        ),
+
+        // 悬浮液态玻璃 Dock
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 22,
+          child: Center(
+            child: RepaintBoundary(
+              child: _Dock(index: _index, icons: _icons, onTap: _switchPage),
             ),
           ),
+        ),
 
-          // 悬浮液态玻璃 Dock
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 22,
-            child: Center(child: RepaintBoundary(child: _Dock(index: _index, icons: _icons, onTap: _switchPage))),
-          ),
+        // 窗口标题栏（拖动区 + 三键）
+        Positioned(
+          top: 0,
+          left: 0,
+          right: 0,
+          child: RepaintBoundary(child: const _WindowBar()),
+        ),
 
-          // 窗口标题栏（拖动区 + 三键）
-          Positioned(top: 0, left: 0, right: 0, child: RepaintBoundary(child: const _WindowBar())),
+        // 悬浮监控窗
+        if (Ui.floating.value) const FloatingMonitor(),
 
-          // 悬浮监控窗
-          if (Ui.floating.value) const FloatingMonitor(),
-
-          // OOBE 交接的白光：从中心扩散到整屏，和主界面的缩放/去虚化同步
-          Positioned.fill(
-            child: IgnorePointer(
-              child: AnimatedBuilder(
-                animation: _reveal,
-                builder: (_, __) {
-                  if (_reveal.isCompleted) return const SizedBox.shrink();
-                  final t = Curves.easeOutQuint.transform(_reveal.value);
-                  return DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: RadialGradient(
-                        radius: 0.06 + 1.25 * t,
-                        colors: [
-                          Colors.white.withOpacity(0.30 * (1 - t)),
-                          Colors.white.withOpacity(0.0),
-                        ],
-                        stops: const [0.0, 1.0],
-                      ),
+        // OOBE 交接的白光：从中心扩散到整屏，和主界面的缩放/去虚化同步
+        Positioned.fill(
+          child: IgnorePointer(
+            child: AnimatedBuilder(
+              animation: _reveal,
+              builder: (_, __) {
+                if (_reveal.isCompleted) return const SizedBox.shrink();
+                final t = Curves.easeOutQuint.transform(_reveal.value);
+                return DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: RadialGradient(
+                      radius: 0.06 + 1.25 * t,
+                      colors: [
+                        Colors.white.withOpacity(0.30 * (1 - t)),
+                        Colors.white.withOpacity(0.0),
+                      ],
+                      stops: const [0.0, 1.0],
                     ),
-                  );
-                },
-              ),
+                  ),
+                );
+              },
             ),
           ),
+        ),
 
-          // 水纹层压在最上面：收指针事件但不挡点击
-          const Positioned.fill(child: WaterRipple()),
-        ],
-      );
+        // 水纹层压在最上面：收指针事件但不挡点击
+        const Positioned.fill(child: WaterRipple()),
+      ],
+    );
 
     // 窗口现在是不透明底（0xFF14171D），外层再套 ClipPath 裁圆角的话，
     // 被裁掉的四个角会露出窗口底色 —— 浅色主题下就是四块深色缺口，
@@ -977,26 +1049,63 @@ class _ShellState extends State<Shell>
         if (_reveal.isCompleted) return child!;
         final v = const _SpringCurve().transform(_reveal.value);
         // alpha：60ms 起、230ms 到 1，对应原版 startOffset=60 + duration=230
-        final a = const Interval(60 / 619, 290 / 619, curve: Curves.easeInOutSine)
-            .transform(_reveal.value);
+        final a = const Interval(
+          60 / 619,
+          290 / 619,
+          curve: Curves.easeInOutSine,
+        ).transform(_reveal.value);
         return Opacity(
           opacity: a,
-          child: Transform.scale(
-            scale: 1.3 - 0.3 * v,
-            child: child,
-          ),
+          child: Transform.scale(scale: 1.3 - 0.3 * v, child: child),
         );
       },
       child: content,
     );
 
     return Scaffold(
-      backgroundColor: Colors.transparent,
+      // 窗口本身已经是不透明底；Scaffold 再用透明色会多一层 alpha 合成。
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       body: Listener(
         behavior: HitTestBehavior.translucent,
         onPointerDown: (e) => Ui.burst(e.localPosition),
         child: shown,
       ),
+    );
+  }
+}
+
+/// 懒加载页面栈：只 build 访问过的页面，未访问的页面连 widget 都不创建。
+/// 访问过的页面用 Offstage + TickerMode 保活：扫描/清理进度不会丢，
+/// 但后台页面的 AnimationController 不再跟着 vsync 空转。
+class _LazyPageStack extends StatelessWidget {
+  final int index;
+  final Set<int> visited;
+  const _LazyPageStack({required this.index, required this.visited});
+
+  static const List<Widget> _pages = [
+    HardwarePage(),
+    CleanPage(),
+    ScanPage(),
+    ToolsPage(),
+    QuarantinePage(),
+    SettingsPage(),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        for (var i = 0; i < _pages.length; i++)
+          if (visited.contains(i))
+            Offstage(
+              offstage: i != index,
+              child: TickerMode(
+                enabled: i == index,
+                child: RepaintBoundary(child: _pages[i]),
+              ),
+            ),
+      ],
     );
   }
 }
@@ -1008,10 +1117,13 @@ class _WindowBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     Widget btn(IconData icon, VoidCallback onTap) => InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(8),
-          child: Padding(padding: const EdgeInsets.all(8), child: Icon(icon, size: 14)),
-        );
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: Padding(
+        padding: const EdgeInsets.all(8),
+        child: Icon(icon, size: 14),
+      ),
+    );
 
     return SizedBox(
       height: 36,
@@ -1037,7 +1149,10 @@ class _WindowBar extends StatelessWidget {
                   padding: const EdgeInsets.only(left: 16),
                   child: Text(
                     'QW 安全电脑管家',
-                    style: TextStyle(fontSize: 11, color: isDark ? Colors.white38 : Colors.black38),
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: isDark ? Colors.white38 : Colors.black38,
+                    ),
                   ),
                 ),
               ),
@@ -1077,17 +1192,31 @@ class _Dock extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
         color: glass
-            ? (isDark ? const Color(0xFF1A1F29).withOpacity(0.55) : Colors.white.withOpacity(0.62))
+            ? (isDark
+                  ? const Color(0xFF1A1F29).withOpacity(0.55)
+                  : Colors.white.withOpacity(0.62))
             : (isDark ? const Color(0xFF1B2029) : Colors.white),
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: Colors.white.withOpacity(glass ? (isDark ? 0.16 : 0.80) : 0.10), width: 1.1),
+        border: Border.all(
+          color: Colors.white.withOpacity(
+            glass ? (isDark ? 0.16 : 0.80) : 0.10,
+          ),
+          width: 1.1,
+        ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(glass ? (isDark ? 0.42 : 0.14) : 0.10),
+            color: Colors.black.withOpacity(
+              glass ? (isDark ? 0.42 : 0.14) : 0.10,
+            ),
             blurRadius: glass ? 30 : 14,
             offset: const Offset(0, 10),
           ),
-          if (glass) BoxShadow(color: Colors.white.withOpacity(isDark ? 0.06 : 0.55), blurRadius: 12, offset: const Offset(-5, -5)),
+          if (glass)
+            BoxShadow(
+              color: Colors.white.withOpacity(isDark ? 0.06 : 0.55),
+              blurRadius: 12,
+              offset: const Offset(-5, -5),
+            ),
         ],
       ),
       child: Row(
@@ -1096,14 +1225,30 @@ class _Dock extends StatelessWidget {
           for (var i = 0; i < icons.length; i++) ...[
             _DockItem(
               icon: icons[i],
-              label: [I18n.t('hw'), I18n.t('clean'), I18n.t('scan'), I18n.t('tools'), '隔离库'][i],
+              label: [
+                I18n.t('hw'),
+                I18n.t('clean'),
+                I18n.t('scan'),
+                I18n.t('tools'),
+                '隔离库',
+              ][i],
               selected: index == i,
               onTap: () => onTap(i),
             ),
             const SizedBox(width: 4),
           ],
-          Container(width: 1, height: 24, color: isDark ? Colors.white24 : Colors.black12, margin: const EdgeInsets.symmetric(horizontal: 6)),
-          _DockItem(icon: Icons.settings_rounded, label: I18n.t('settings'), selected: index == 5, onTap: () => onTap(5)),
+          Container(
+            width: 1,
+            height: 24,
+            color: isDark ? Colors.white24 : Colors.black12,
+            margin: const EdgeInsets.symmetric(horizontal: 6),
+          ),
+          _DockItem(
+            icon: Icons.settings_rounded,
+            label: I18n.t('settings'),
+            selected: index == 5,
+            onTap: () => onTap(5),
+          ),
         ],
       ),
     );
@@ -1112,7 +1257,12 @@ class _Dock extends StatelessWidget {
 
     return ClipRRect(
       borderRadius: BorderRadius.circular(999),
-      child: BackdropFilter(filter: Ui.realtimeBlur.value ? ImageFilter.blur(sigmaX: 22, sigmaY: 22) : ImageFilter.blur(sigmaX: 0, sigmaY: 0), child: bar),
+      child: BackdropFilter(
+        filter: Ui.realtimeBlur.value
+            ? ImageFilter.blur(sigmaX: 22, sigmaY: 22)
+            : ImageFilter.blur(sigmaX: 0, sigmaY: 0),
+        child: bar,
+      ),
     );
   }
 }
@@ -1123,7 +1273,12 @@ class _DockItem extends StatefulWidget {
   final bool selected;
   final VoidCallback onTap;
 
-  const _DockItem({required this.icon, required this.label, required this.selected, required this.onTap});
+  const _DockItem({
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
 
   @override
   State<_DockItem> createState() => _DockItemState();
@@ -1135,7 +1290,9 @@ class _DockItemState extends State<_DockItem> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final fg = widget.selected ? const Color(0xFF2F7BFF) : (isDark ? Colors.white70 : Colors.black54);
+    final fg = widget.selected
+        ? const Color(0xFF2F7BFF)
+        : (isDark ? Colors.white70 : Colors.black54);
 
     return MouseRegion(
       onEnter: (_) => setState(() => _hover = true),
@@ -1146,19 +1303,35 @@ class _DockItemState extends State<_DockItem> {
         child: AnimatedContainer(
           duration: Ui.dur('dockSpring', 220),
           curve: Ui.curve('dockSpring'),
-          padding: EdgeInsets.symmetric(horizontal: widget.selected || _hover ? 14 : 10, vertical: 9),
+          padding: EdgeInsets.symmetric(
+            horizontal: widget.selected || _hover ? 14 : 10,
+            vertical: 9,
+          ),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(999),
             color: widget.selected
                 ? const Color(0xFF2F7BFF).withOpacity(isDark ? 0.24 : 0.13)
-                : (_hover ? (isDark ? Colors.white.withOpacity(0.06) : Colors.black.withOpacity(0.04)) : Colors.transparent),
+                : (_hover
+                      ? (isDark
+                            ? Colors.white.withOpacity(0.06)
+                            : Colors.black.withOpacity(0.04))
+                      : Colors.transparent),
           ),
           child: Row(
             children: [
               Icon(widget.icon, size: 19, color: fg),
               if (widget.selected || _hover) ...[
                 const SizedBox(width: 7),
-                Text(widget.label, style: TextStyle(fontSize: 12.5, fontWeight: widget.selected ? FontWeight.w700 : FontWeight.w500, color: fg)),
+                Text(
+                  widget.label,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: widget.selected
+                        ? FontWeight.w700
+                        : FontWeight.w500,
+                    color: fg,
+                  ),
+                ),
               ],
             ],
           ),
@@ -1168,14 +1341,16 @@ class _DockItemState extends State<_DockItem> {
   }
 }
 
-
 /// HyperCeiler provision 的 enter_home spring：damping 0.65 / response 0.55s。
 /// Android 的 response 是弹簧周期量级，这里换算成 Flutter 的 stiffness。
 /// 归一化到 0→1，允许轻微过冲（原版就是弹一下再落定）。
 class _SpringCurve extends Curve {
   const _SpringCurve();
-  static final SpringDescription _desc =
-      SpringDescription.withDampingRatio(mass: 1, stiffness: 130, ratio: 0.65);
+  static final SpringDescription _desc = SpringDescription.withDampingRatio(
+    mass: 1,
+    stiffness: 130,
+    ratio: 0.65,
+  );
   @override
   double transform(double t) {
     if (t <= 0) return 0;

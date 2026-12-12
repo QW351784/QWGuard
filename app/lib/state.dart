@@ -18,16 +18,11 @@ class Ui {
   /// 智能档会在 06:00 / 18:00 由 ToolboxApp 的定时器重算。
   static final theme = ValueNotifier<ThemeOption>(ThemeOption.system);
 
-  // 默认开的这些是「不烧 GPU 的」：材质、模糊、折射、Dock、页面切换、按钮回弹。
-  // blur（BackdropFilter）是单帧最贵的一项：每个 LiquidGlass 都要把背景
-  // 重采样一遍，一屏十几块玻璃就是十几次全屏采样，双显卡机器上系统还默认
-  // 把它丢给核显 —— 这是「动画全关了 GPU 还 70%」的主要来源。
-  // 默认关掉后玻璃仍是半透明渐变 + 边缘高光，只是不再糊背景。
-  //
-  // 另外五个都是每帧重绘整屏的：粒子（34 个粒子 × 6 层拖尾 = 200+ 次
-  // drawCircle）、水纹（每次移动都新建波纹）、背景光斑（每帧 Transform）、
-  // 扫光带、光追 —— 它们叠在一起就是 4060 上 90% 占用率的来源。
-  // 用户想要可以在设置里逐个打开，但默认不替他把显卡烧了。
+  // 默认全部开启，但开启不等于「每帧整屏重绘」：
+  // - 只有 aurora / blobs / glow / raytrace 需要持续出帧，统一走 30fps 时钟；
+  // - blur / refraction / particles / water 是事件或静态效果，不再常驻推帧；
+  // - 小卡片不挂 BackdropFilter、折射和光追，只保留渐变 + 描边。
+  // 这样全开观感保留，空闲 GPU 不再被几十个 painter 一起拖住。
   static const List<AnimDef> anims = [
     AnimDef('glass', '液态玻璃材质', 'Liquid glass'),
     AnimDef('blur', '实时模糊', 'Live blur'),
@@ -52,7 +47,8 @@ class Ui {
     for (final a in anims) a.key: ValueNotifier<bool>(a.defaultOn),
   };
 
-  static ValueNotifier<bool> on(String key) => _map[key] ?? ValueNotifier<bool>(true);
+  static ValueNotifier<bool> on(String key) =>
+      _map[key] ?? ValueNotifier<bool>(true);
   static bool isOn(String key) => _map[key]?.value ?? true;
 
   /// 兼容旧调用
@@ -84,8 +80,13 @@ class Ui {
   /// 鸿蒙式光感粒子：不是常驻轨道，而是操作触发一次爆发。
   /// burstSeq 每加一就喷一簇，burstAt 是指针位置（窗口坐标）。
   static final ValueNotifier<int> burstSeq = ValueNotifier<int>(0);
-  static final ValueNotifier<Offset> burstAt = ValueNotifier<Offset>(Offset.zero);
-  static void burst(Offset p) { burstAt.value = p; burstSeq.value++; }
+  static final ValueNotifier<Offset> burstAt = ValueNotifier<Offset>(
+    Offset.zero,
+  );
+  static void burst(Offset p) {
+    burstAt.value = p;
+    burstSeq.value++;
+  }
 
   /// 澎湃 OS 4 回弹曲线
   /// 澎湃 OS 4 的 Q 弹曲线：带明显过冲再回落，按下去像果冻
@@ -104,14 +105,8 @@ class Ui {
   /// 注意这里不含 glass / dockGlass / pageTransition 等一次性或静态项，
   /// 它们不需要持续出帧。
   static const List<String> _perFrameKeys = [
-    'blur',
-    'refraction',
     'raytrace',
-    'water',
-    'sweep',
-    'particles',
     'blobs',
-    'breathing',
     'glow',
     'aurora',
   ];
