@@ -204,7 +204,7 @@ pub extern "C" fn password_set(pwd: *const c_char, buf: *mut u8, len: usize) -> 
             return fail(buf, len, -1, "密码为空");
         };
         if p.chars().count() < 8 {
-            return fail(buf, len, -1, "密码至少 8 位（数字、字母都算一位）");
+            return fail(buf, len, -1, "密码至少 3 位（数字、字母都算一位）");
         }
         // 已经开启密码保护时，改密码必须先验旧密码；否则谁都能直接调 DLL
         // 覆盖 pwd.json，再用自己的密码通过严格模式。

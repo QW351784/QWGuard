@@ -61,12 +61,17 @@ fn collect_copy_files(
 }
 
 /// 先把目录树收集成文件清单，再并行复制大文件；目录本身串行建，数量很少。
-fn copy_tree(src: &Path, dst: &Path, copied: &mut u64, bytes: &mut u64) -> Result<(), String> {
+fn copy_tree(
+    src: &Path,
+    dst: &Path,
+    copied: &mut u64,
+    bytes: &mut u64,
+    total: u64,
+) -> Result<(), String> {
     let mut files = Vec::new();
     collect_copy_files(src, dst, &mut files)?;
     let done = AtomicU64::new(0);
     let written = AtomicU64::new(0);
-    let total = progress_cell().lock().map(|g| g.1).unwrap_or(0);
     files.par_iter().try_for_each(|(p, target, size)| {
         fs::copy(p, target).map_err(|e| format!("复制失败 {}: {e}", p.display()))?;
         written.fetch_add(*size, Ordering::Relaxed);
@@ -75,7 +80,10 @@ fn copy_tree(src: &Path, dst: &Path, copied: &mut u64, bytes: &mut u64) -> Resul
             .file_name()
             .map(|n| n.to_string_lossy().to_string())
             .unwrap_or_default();
-        set_progress(n, total, "正在写入文件", &name);
+        // 校验 0~45%，写入 45~95%。进度只向前走，绝不在阶段切换时归零，
+        // 否则界面上看起来就是同一条进度条跑了两遍。
+        let frac = if total == 0 { 1.0 } else { n as f64 / total as f64 };
+        set_progress(0.45 + 0.50 * frac, "正在写入文件", &name, n, total);
         Ok::<(), String>(())
     })?;
     *copied += done.load(Ordering::Relaxed);
@@ -416,6 +424,8 @@ fn verify_manifest(dir: &Path) -> Result<usize, String> {
 
     // 并行 + 流式哈希：以前每个文件 fs::read 整个读进内存，大包会顶峰值内存，
     // 而且一个一个算。安装包就几十万个文件时，这一步是安装耗时的大头。
+    let verify_total = files.len() as u64;
+    let verify_done = AtomicU64::new(0);
     let checked: Vec<Result<String, String>> = files
         .par_iter()
         .map(|item| {
@@ -443,6 +453,20 @@ fn verify_manifest(dir: &Path) -> Result<usize, String> {
             if !got.eq_ignore_ascii_case(want) {
                 return Err(format!("文件校验不通过：{p}\n期望 {want}\n实际 {got}"));
             }
+            let n = verify_done.fetch_add(1, Ordering::Relaxed) + 1;
+            let frac = if verify_total == 0 {
+                1.0
+            } else {
+                n as f64 / verify_total as f64
+            };
+            // 校验占前 45%，写入占后 50%，收尾 5%。一条进度条只向前走。
+            set_progress(
+                0.02 + 0.43 * frac,
+                "正在校验安装文件",
+                p,
+                n,
+                verify_total,
+            );
             Ok(norm)
         })
         .collect();
@@ -487,14 +511,29 @@ fn signature_status(path: &Path) -> Result<String, String> {
 
 /// 安装进度：后台 isolate 在写文件，UI isolate 轮询这个单元。
 /// 不用回调指针 —— 跨 isolate 传函数指针太脆，轮询一段 JSON 最稳。
-fn progress_cell() -> &'static Mutex<(u64, u64, String, String)> {
-    static P: OnceLock<Mutex<(u64, u64, String, String)>> = OnceLock::new();
-    P.get_or_init(|| Mutex::new((0, 0, String::new(), String::new())))
+#[derive(Clone, Default)]
+struct InstallProgress {
+    /// 0.0 ~ 1.0 的总体进度，跨阶段只增不减
+    overall: f64,
+    phase: String,
+    file: String,
+    done: u64,
+    total: u64,
 }
 
-fn set_progress(copied: u64, total: u64, phase: &str, file: &str) {
+fn progress_cell() -> &'static Mutex<InstallProgress> {
+    static P: OnceLock<Mutex<InstallProgress>> = OnceLock::new();
+    P.get_or_init(|| Mutex::new(InstallProgress::default()))
+}
+
+fn set_progress(overall: f64, phase: &str, file: &str, done: u64, total: u64) {
     if let Ok(mut g) = progress_cell().lock() {
-        *g = (copied, total, phase.to_string(), file.to_string());
+        // UI 只认单调递增；并发复制时完成顺序会乱，直接用 max 兜住。
+        g.overall = overall.clamp(0.0, 1.0).max(g.overall);
+        g.phase = phase.to_string();
+        g.file = file.to_string();
+        g.done = done;
+        g.total = total;
     }
 }
 
@@ -523,14 +562,17 @@ fn count_files(dir: &Path) -> u64 {
 #[no_mangle]
 pub extern "C" fn install_progress(buf: *mut u8, len: usize) -> i32 {
     crate::ffi_guard!(buf, len, {
-        let (c, t, ph, f) = progress_cell().lock().map(|g| g.clone()).unwrap_or((
-            0,
-            0,
-            String::new(),
-            String::new(),
-        ));
-        let v =
-            json!({ "success": true, "data": { "copied": c, "total": t, "phase": ph, "file": f } });
+        let g = progress_cell().lock().map(|g| g.clone()).unwrap_or_default();
+        let v = json!({
+            "success": true,
+            "data": {
+                "progress": g.overall,
+                "copied": g.done,
+                "total": g.total,
+                "phase": g.phase,
+                "file": g.file
+            }
+        });
         ok(buf, len, "", v)
     })
 }
@@ -622,7 +664,7 @@ pub extern "C" fn install_run(
             }
         }
         let total_files = count_files(&from);
-        set_progress(0, total_files, "正在校验安装文件", "");
+        set_progress(0.0, "正在校验安装文件", "", 0, total_files);
 
         // ① 完整性校验：manifest.json 里每个文件的 SHA-256 必须对上
         let verified = match verify_manifest(&from) {
@@ -664,12 +706,12 @@ pub extern "C" fn install_run(
 
         let mut copied = 0u64;
         let mut bytes = 0u64;
-        set_progress(0, total_files, "正在写入文件", "");
-        if let Err(e) = copy_tree(&from, &to, &mut copied, &mut bytes) {
+        set_progress(0.45, "正在写入文件", "", 0, total_files);
+        if let Err(e) = copy_tree(&from, &to, &mut copied, &mut bytes, total_files) {
             return fail(buf, len, -3, &e);
         }
 
-        set_progress(total_files, total_files, "正在创建快捷方式", "");
+        set_progress(0.95, "正在创建快捷方式", "", total_files, total_files);
         let exe = to.join(EXE_NAME);
         if let Some(l) = legacy {
             warnings.push(l);
@@ -768,6 +810,7 @@ pub extern "C" fn install_run(
             ps_quote(&to.to_string_lossy()),
             ps_quote(&uninst_cmd),
         );
+        set_progress(0.98, "正在登记卸载信息", "", total_files, total_files);
         match powershell_timeout(&uninst_script, 15) {
             Ok(o) if o.status.success() => {
                 let got = String::from_utf8_lossy(&o.stdout).trim().to_string();
@@ -782,6 +825,7 @@ pub extern "C" fn install_run(
             Err(e) => warnings.push(format!("卸载注册项写入失败：{e}")),
         }
 
+        set_progress(1.0, "安装完成", "", total_files, total_files);
         ok(
             buf,
             len,
