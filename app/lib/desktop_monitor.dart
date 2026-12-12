@@ -233,7 +233,9 @@ class _DesktopMonitorAppState extends State<DesktopMonitorApp> {
     final used = (d['mem_used_gb'] ?? d['memory_used_gb']) as num?;
     final total = (d['mem_total_gb'] ?? d['memory_total_gb']) as num?;
     if (used == null || total == null || total <= 0) return null;
-    return '${(used / total * 100).round()}%';
+    final pct = (used / total * 100).round();
+    final free = (total - used).clamp(0, total).toStringAsFixed(1);
+    return '$pct% · 剩$freeG';
   }
 
   static String _temps(Map<String, dynamic> d) {
@@ -257,7 +259,11 @@ class _DesktopMonitorAppState extends State<DesktopMonitorApp> {
     final g = gpus.first as Map;
     final name = g['name']?.toString() ?? '';
     final kind = g['kind'] == 'discrete' ? '独显' : '核显';
-    return '$kind ${name.length > 16 ? name.substring(0, 16) : name}';
+    final vram = (g['vram_mb'] as num?)?.toDouble() ?? 0;
+    final short = name.length > 14 ? name.substring(0, 14) : name;
+    return vram > 0
+        ? '$kind $short ${(vram / 1024).toStringAsFixed(0)}G'
+        : '$kind $short';
   }
 
   Widget _row(String label, String value, String? extra) {
