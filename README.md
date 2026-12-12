@@ -3,10 +3,10 @@
 Flutter（UI）+ Impeller（渲染）+ Rust（底层 DLL）实现的 Windows 安全管家。
 
 目录：
-- `app/` Flutter 工程（Dart 代码已完成，平台目录需在 Windows 上生成）
+- `app/` Flutter 工程（Windows/Linux/macOS 平台目录已生成）
 - `native/` Rust 底层（已编译验证，导出 7 个 FFI 函数）
 - `build_windows.ps1` 一键构建脚本
-- `build_installer.ps1` + `installer/setup.iss` 打 EXE 安装包（卸载清残留）
+- `.github/workflows/build-windows-task4.yml` 打 Rust SFX 单文件安装器（卸载项、快捷方式、D3D12 探测）
 
 ---
 
@@ -38,7 +38,7 @@ execute_cleanup   -> 0             dry-run 模式正常，只统计不删除
 - 返回 0 成功、-1 参数错、-2 缓冲区不足、-3 执行失败
 - 缓冲区内为 UTF-8 JSON，末尾自动补 `\0`
 
-### Flutter 界面（代码已完成，未在本机编译）
+### Flutter 界面（已在 CI 六平台编译）
 
 - iOS 27 液态玻璃材质，浅色/深色两套同一套玻璃逻辑
 - 澎湃 OS 4 布局：大圆角、宽留白、侧边栏展开/收起、页面切换缩放淡入
@@ -50,14 +50,14 @@ execute_cleanup   -> 0             dry-run 模式正常，只统计不删除
 - 无边框圆角窗口（window_manager）+ 自绘标题栏
 - 悬浮监控浮层（CPU/内存/GPU/温度/NPU，DIY，默认关）
 - 桌面级置顶监控窗口：`desktop_multi_window` 第二引擎窗口 + Rust `set_topmost`（已交叉检查 Windows 目标编译）
-- 三语言：简体（默认）/ 繁體 / English
+- 五语言：简体中文（默认）/ 繁體中文 / English / 日本語 / 한국어
 - 查杀引擎：**QW 安全电脑管家 · 查杀引擎** —— 四个子引擎（Defender / 特征库 / 启发式 / YARA）合并为一个整体，全部内置、用户零安装；另有火绒 hrscan / PYAS 外部唤起（可选）
 - 无档位：只有一个「深度查杀」，四子引擎固定全开并发，并发数 = CPU 逻辑核数；显卡不参与查杀判定
 - 动画全部可在设置关闭，默认全开：玻璃、实时模糊、折射、扫光带、粒子、光斑漂浮、Dock 弹簧、页面切换、按钮按压、卡片入场、辉光呼吸、背景动态流光
 - 动态取色：启动时读取 Windows DWM 系统强调色作为 Material 3 种子色；字体全局加极轻柔边阴影
 - 严格模式：密码保护开启后默认启用，设置项、清理、查杀、隔离区添加/恢复/删除逐项验密码；后台自动清理/隔离在严格模式下不静默执行
 
-> 本机是 Linux 且无 Flutter SDK，Flutter 部分只做了代码编写，**没有编译验证**。首次在 Windows 上跑如遇 API 差异，改一两行即可。
+> Windows x64/ARM64、Linux x64/ARM64、macOS x64/ARM64 已在 GitHub Actions 构建通过；安装器冒烟覆盖安装、卸载项、快捷方式启动与应用存活。
 
 ---
 
@@ -107,55 +107,35 @@ flutter build windows --enable-impeller
 
 ---
 
-## 三之二、ARM64 版：现在编不出来，原因在 Flutter 官方
+## 三之二、ARM64 版：已构建
 
-想编原生 Windows ARM64 版，实测两轮都失败，不是配置问题：
+Flutter 官方 Windows 归档仍只带 x64 Dart SDK，但 3.50.2 的引擎仓库已有 `windows-arm64` 包。构建时用 x64 Flutter SDK 补 ARM64 引擎，并让 `cl/lib/link` 走 `Hostarm64\arm64`，即可产出原生 PE32+ AArch64。
 
-**第一次**，用 `flutter build windows --release --target-platform windows-arm64`：
+当前已产出：
 
-```
-Could not find an option named "--target-platform".
-```
+- Windows ARM64：`QWGuard.exe`、`toolkit_native.dll` 均为 PE32+ AArch64，29.1 MB。
+- Linux ARM64：ELF 64-bit ARM aarch64，29.2 MB。
+- macOS ARM64：Mach-O arm64，已随 SwiftUI 壳交付。
 
-`flutter build windows` 根本没有这个参数。
-
-**第二次**，换 GitHub 的 `windows-11-arm` 原生 ARM64 runner（Rust 那边正常，`host: aarch64-pc-windows-msvc`、rustc 1.100.0），挂在装 Flutter 这步：
-
-```
-Unable to determine Flutter version for channel: stable version: any architecture: arm64
-```
-
-**根因**：查 Flutter 官方发布清单 `releases_windows.json`，751 条 release 里 **arm64 条目为 0 条**，最新 stable `3.50.1` 的 `dart_sdk_arch` 是 `x64`。
-
-官方文档写的 `Windows — arch x64, Arm64, supported 10, 11`，含义是 **ARM64 的 Windows 能运行 Flutter 应用**（走微软 Prism 的 x64 模拟），不是官方发了 ARM64 的 Flutter SDK。没有 ARM64 的 engine（`flutter_windows.dll`），就产不出 ARM64 的 exe。
-
-**当前做法**
-
-- 只发 x64 包，在 Windows 11 ARM64 上通过 Prism 模拟层正常运行，功能不缺，代价是启动和 CPU 密集扫描慢一些
-- `.github/workflows/build-windows-arm64.yml` 保留但改为手动触发，文件头写明阻塞原因；等 Flutter 官方发 arm64 SDK 再打开
+`.github/workflows/build-windows-arm64.yml` 保留为手动触发，构建细节见 `docs/platform-matrix.md`。
 
 ---
 
 ## 三之三、安装包
 
-两种交付形态，内容一样：
+当前交付 `QWGuard-Setup-task4.exe`：Rust SFX 外壳 + Flutter 安装界面，单个 exe，装到用户选择目录，写 `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\QWGuard` 卸载项，建开始菜单/桌面快捷方式。
 
-| 文件 | 说明 |
-|---|---|
-| `QWGuard-Setup-1.0.0.exe` | 单文件安装器（Inno Setup），装到 `Program Files\QW 安全电脑管家`，建开始菜单/桌面快捷方式/卸载项 |
-| `QW安全电脑管家-1.0.1-portable.zip` | 免安装，解压后双击 `QWGuard.exe` 或 `安装 QW 安全电脑管家.bat` |
-
-> 注意：Flutter 的 Windows runner 是按 `pubspec.yaml` 的 `name` 出 exe 的，原来叫 `system_toolbox.exe`，所以 CI 里构建后会 `Move-Item` 成 `QWGuard.exe`。（依据：https://docs.flutter.dev/reference/supported-platforms）
+> Flutter 的 Windows runner 按 `pubspec.yaml` 的 `name` 出 exe，CI 构建后会重命名为 `QWGuard.exe`。
 
 ---
 
 ## 四、下一步
 
-1. 在 Windows 上跑通 UI（`flutter create` + `cargo build`）
-2. 补 winapp2.ini 全量规则解析
-3. 加文件/目录选择器（`file_selector`），扫描路径不用手输
-4. 加扫描进度回传（Rust 侧回调 → Dart）
-5. Inno Setup 打 `setup.exe`
+1. D3D12 真显卡验收：在 Windows 10/11 GPU 机器确认 `render-backend.txt=d3d12`、Impeller D3D12 窗口可创建、应用存活。
+2. Rust std 双路径补丁接入正式 x64 构建并校验导入表（本轮已改 CI，待验证）。
+3. 补 Win7/8.1 真机运行记录，确认旧系统走 CRITICAL_SECTION/信号量路径。
+4. 安装器代码签名与 SmartScreen 信誉（发布硬化，非功能阻塞）。
+5. 产品增强：winapp2.ini 全量规则、文件选择器、扫描进度回传。
 
 ## AI 代理（MCP，只读）
 
