@@ -397,8 +397,13 @@ class LiquidGlass extends StatelessWidget {
     final glass = (glassLike || autoLike) && (forceGlass || Ui.glass.value);
     // auto 的模糊由窗口 Mica/Acrylic 提供，卡片不再各自 BackdropFilter；
     // 但安装/卸载向导是 forceGlass（全局材质可能是 auto），那边必须出玻璃。
+    // 云母档不再叠 BackdropFilter：DWM 已经做了整窗 Mica，
+    // 再给每张卡做一次模糊就是重复合成，用户看到的是「玻璃和云母打两层」。
     final blurOn =
-        !solidLike && (!autoLike || forceGlass) && Ui.realtimeBlur.value;
+        !solidLike &&
+        !micaLike &&
+        (!autoLike || forceGlass) &&
+        Ui.realtimeBlur.value;
 
     // iPhone 式 R 角：四角统一走 squirclePath。
     // 不用 ContinuousRectangleBorder —— 它在大半径下角部偏方，
@@ -1528,22 +1533,39 @@ class BreathingGlow extends StatefulWidget {
 
 class _BreathingGlowState extends State<BreathingGlow>
     with SingleTickerProviderStateMixin {
-  // 自己带一个 6.5s 控制器：安装器/主界面都不再依赖全局 Ui.tick，
-  // 呼吸光不会因为主时钟停掉而僵在原地。
   late final AnimationController _c = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 6500),
-  )..repeat();
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    Ui.idle.addListener(_sync);
+    _sync();
+  }
 
   @override
   void dispose() {
+    Ui.idle.removeListener(_sync);
     _c.dispose();
     super.dispose();
   }
 
+  void _sync() {
+    if (!mounted) return;
+    final on = (widget.forceOn || Ui.isOn('breathing')) && !Ui.idle.value;
+    if (on) {
+      if (!_c.isAnimating) _c.repeat();
+    } else {
+      _c.stop();
+    }
+    setState(() {});
+  }
+
   @override
   Widget build(BuildContext context) {
-    if (!widget.forceOn && !Ui.isOn('breathing')) {
+    if ((!widget.forceOn && !Ui.isOn('breathing')) || Ui.idle.value) {
       return const SizedBox.shrink();
     }
     // RepaintBoundary 包住：呼吸光每帧自己重绘，不能把整页带着一起重绘。
@@ -1813,6 +1835,10 @@ class QDialog extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 12.5,
                   height: 1.65,
+                  // 截图里“退出后实时防护...”回退成了宋体。这里显式指定
+                  // 跟界面一致的 Noto Sans SC，禁止中文走衬线回退。
+                  fontFamily: 'NotoSansSC',
+                  fontFamilyFallback: const ['Microsoft YaHei', 'Segoe UI'],
                   color: isDark ? Colors.white70 : Colors.black87,
                 ),
               ),

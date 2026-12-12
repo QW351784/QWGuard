@@ -119,6 +119,11 @@ Future<Color?> _readSystemAccent() async {
 
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
+  // 桌面级监控窗：独立进程，不能走主界面/托盘/单实例逻辑
+  if (args.contains('--monitor')) {
+    await runMonitorWindow();
+    return;
+  }
   await _preferHighPerformanceGpu();
   final accent = await _readSystemAccent();
   if (accent != null) AppTheme.setSeed(accent);
@@ -175,6 +180,17 @@ Future<void> main(List<String> args) async {
     }
   }
 
+  // 单实例：第二个进程只把已有窗口叫出来，然后自己退出。
+  // 没有这道闸门时，快捷方式 + 安装器自动启动 + 托盘残留会各注册一个托盘图标。
+  if (Platform.isWindows) {
+    final si = Api.singleInstance();
+    if (si['success'] == true &&
+        si['data'] is Map &&
+        (si['data'] as Map)['primary'] == false) {
+      exit(0);
+    }
+  }
+
   // 第二个引擎窗口（桌面级监控）
   if (args.isNotEmpty && args.first == 'multi_window') {
     final id = args.length > 1 ? int.tryParse(args[1]) ?? 0 : 0;
@@ -202,7 +218,7 @@ Future<void> main(List<String> args) async {
     await sp.setBool('anim_all_on_v2', true);
   }
   Ui.floating.value = sp.getBool('ui_floating') ?? false;
-  Ui.material.value = sp.getString('ui_material') ?? 'auto';
+  Ui.material.value = sp.getString('ui_material') ?? 'glass';
   final fm = sp.getStringList('float_metrics');
   if (fm != null && fm.isNotEmpty) Ui.floatMetrics.value = fm.toSet();
 
@@ -231,18 +247,22 @@ Future<void> main(List<String> args) async {
       // 圆角交给 Windows 11 自己裁（无边框窗口系统会给 DWMWCP_ROUND），
       // 代价是 Win10 上角是直角 —— 拿圆角换掉整窗合成，值得。
       backgroundColor: Color(0xFF14171D),
-      titleBarStyle: TitleBarStyle.hidden,
+      titleBarStyle: TitleBarStyle.normal,
       title: 'QW 安全电脑管家',
     );
     await windowManager.waitUntilReadyToShow(opts, () async {
       await windowManager.show();
       await windowManager.focus();
+      // 显式让 DWM 走 Win11 原生圆角，避免无边框窗口在部分驱动上被切成直角
+      Api.setWindowCorners('QW 安全电脑管家');
     });
   }
 
   await GlassShader.load();
   runApp(ToolboxApp(initialTheme: theme));
   WidgetsBinding.instance.addPostFrameCallback((_) => _autoUpdateCheck());
+  // 不只开机查一次：挂 6 小时周期，长时间开着也能发现新版本。
+  Timer.periodic(const Duration(hours: 6), (_) => _autoUpdateCheck());
 }
 
 /// 启动后在后台检查一次更新：有新版就直接下载安装包并以静默模式拉起安装器。
@@ -257,13 +277,18 @@ Future<void> _autoUpdateCheck() async {
     final silent = sec['success'] == true && sec['data'] is Map
         ? (sec['data'] as Map)['silent_update'] != false
         : true;
-    if (!silent) return;
     final r = Api.update(repo.trim(), UpdateUtil.currentVersion);
     if (r['success'] != true || r['data'] is! Map) return;
     final d = (r['data'] as Map).cast<String, dynamic>();
     final url = d['download_url']?.toString() ?? '';
     // 版本更高，或同版本但 Release/资产是重新发布的，都走升级
-    if (!await UpdateUtil.shouldUpdate(d) || url.isEmpty) return;
+    if (!await UpdateUtil.shouldUpdate(d)) return;
+    // 关了静默安装也要检查并把结果留在设置页，不能让「有更新」彻底没提示。
+    if (!silent) {
+      await sp.setString('pending_update', d['latest']?.toString() ?? '');
+      return;
+    }
+    if (url.isEmpty) return;
     final dst =
         '${Directory.systemTemp.path}${Platform.pathSeparator}'
         'QWGuard-update-${DateTime.now().millisecondsSinceEpoch}.exe';
@@ -413,6 +438,8 @@ class _ShellState extends State<Shell>
   final Set<int> _visited = {0};
   bool _oobe = true;
   Timer? _tickerTimer;
+  Timer? _idleTimer;
+  bool _idle = false;
 
   /// OOBE 交棒给主界面的那一段，照 HyperCeiler 的 provision 动画抄的参数：
   /// enter_home_anim：缩放 1.3 → 1.0、619ms、spring(damping 0.65, response 0.55s)；
@@ -442,8 +469,9 @@ class _ShellState extends State<Shell>
     Icons.memory_rounded,
     Icons.cleaning_services_rounded,
     Icons.shield_rounded,
-    Icons.widgets_rounded,
+    Icons.playlist_add_check_rounded,
     Icons.inventory_2_rounded,
+    Icons.widgets_rounded,
   ];
 
   @override
@@ -459,6 +487,7 @@ class _ShellState extends State<Shell>
     // 刷新率出帧、整窗重绘，回调里 return 也拦不住。这正是「动画全关、界面换成
     // 纯文本，GPU 仍 70%」的根因。改成普通定时器：没人监听就彻底不出帧。
     _syncTicker();
+    _wakeAnim();
 
     // 这里原来还有一个 250ms 的「心跳定时器」，无条件把 Ui.tick 往前推。
     // 它的本意是「窗口挂起恢复后相位别错」，代价却是每 250ms 触发一次
@@ -495,6 +524,7 @@ class _ShellState extends State<Shell>
     SchedulerBinding.instance.removeTimingsCallback(_onFrameTimings);
     _clock.stop();
     _tickerTimer?.cancel();
+    _idleTimer?.cancel();
     for (final a in Ui.anims) {
       Ui.on(a.key).removeListener(_rebuild);
     }
@@ -515,10 +545,25 @@ class _ShellState extends State<Shell>
   /// 这些效果本身是 6~20 秒的慢周期，30fps 肉眼看不出差别，
   /// 但整窗重绘次数直接减半，Win11 核显/独显的占用都会明显下来。
   /// 页面切换、按钮回弹仍由各自的 AnimationController 跑 60fps。
+  /// 用户刚操作过：恢复全局时钟，并把「静止」倒计时重置为 3 秒。
+  void _wakeAnim() {
+    _idleTimer?.cancel();
+    if (_idle) {
+      _idle = false;
+      Ui.idle.value = false;
+      _syncTicker();
+    }
+    _idleTimer = Timer(const Duration(seconds: 3), () {
+      _idle = true;
+      Ui.idle.value = true;
+      _syncTicker();
+    });
+  }
+
   void _syncTicker() {
-    // 窗口失焦/最小化时直接停掉全局时钟：用户在别的程序里干活，
+    // 窗口失焦/最小化/静止 3 秒后直接停掉全局时钟：用户在别的程序里干活，
     // 管家不该还在后台每 33ms 重绘呼吸光/光斑。
-    final need = Ui.perFrameActive && !_animPaused;
+    final need = Ui.perFrameActive && !_animPaused && !_idle;
     if (need && _tickerTimer == null) {
       _tickerTimer = Timer.periodic(const Duration(milliseconds: 33), (_) {
         if (!Ui.tick.hasListeners) return;
@@ -532,6 +577,7 @@ class _ShellState extends State<Shell>
 
   void _switchPage(int i) {
     if (i == _index) return;
+    _wakeAnim();
     setState(() {
       _index = i;
       _visited.add(i);
@@ -556,7 +602,7 @@ class _ShellState extends State<Shell>
   /// 现在：只在设置页可见时发布，且限速 2.5 次/秒、量化到 0.1ms。
   void _onFrameTimings(List<FrameTiming> timings) {
     if (timings.isEmpty) return;
-    if (_index != 5) return; // 只有设置页（IndexedStack 第 6 个）显示这个读数
+    if (_index != 6) return; // 只有设置页（第 7 个）显示这个读数
     if (_framePubClock.isRunning && _framePubClock.elapsedMilliseconds < 400) {
       return;
     }
@@ -598,6 +644,7 @@ class _ShellState extends State<Shell>
   }
 
   void _resumeAnim() {
+    _wakeAnim();
     final v = _clock.elapsedMicroseconds / 1000000.0;
     if ((v - Ui.tick.value).abs() > 0.001) Ui.tick.value = v;
     if (mounted) setState(() {});
@@ -679,6 +726,7 @@ class _ShellState extends State<Shell>
     }
 
     _quitAsked = true;
+    await closeDesktopMonitor();
     try {
       await trayManager.destroy();
     } catch (_) {}
@@ -865,12 +913,8 @@ class _ShellState extends State<Shell>
           await Window.setEffect(effect: WindowEffect.aero, dark: dark);
       }
       _lastEffect = key;
-      // Mica / Acrylic 的实现会重设窗口样式，把我们之前设的无边框覆盖掉，
-      // 结果原生标题栏（标题文字 + 三键）和我们自绘的那条同时出现 ——
-      // 这就是截图里「标题栏和界面重叠」的另一半原因。这里补一刀。
-      try {
-        await windowManager.setAsFrameless();
-      } catch (_) {}
+      // 现在窗口走 Windows 原生边框（最小化/最大化/关闭 + DWM 圆角），
+      // 不能再 setAsFrameless，否则三键和圆角都会被我们自己拆掉。
     } catch (_) {}
   }
 
@@ -939,12 +983,12 @@ class _ShellState extends State<Shell>
         Positioned.fill(
           child: RepaintBoundary(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(18, 54, 18, 96),
-              child: ClipPath(
-                // 同心圆角：外框 24，内边距 18，内层就该是 24-18=6。
-                // 之前写 26 —— 比外层还大，四个角直接被外层裁成直角，
-                // 这就是「角部看着别扭」的另一半原因。
-                clipper: SquircleClipper(6),
+              padding: const EdgeInsets.fromLTRB(18, 22, 18, 96),
+              child: ClipRRect(
+                // 外层已经由 Windows 原生窗口裁圆角；内层只要一个正常 22px
+                // 的圆角，不再用 6px 的「同心圆角」——那个在浅色底上会露出
+                // 四块近似直角的缺口，就是截图里的 R 角 bug。
+                borderRadius: BorderRadius.circular(22),
                 child: Container(
                   decoration: BoxDecoration(
                     color: brightness == Brightness.dark
@@ -994,14 +1038,6 @@ class _ShellState extends State<Shell>
               child: _Dock(index: _index, icons: _icons, onTap: _switchPage),
             ),
           ),
-        ),
-
-        // 窗口标题栏（拖动区 + 三键）
-        Positioned(
-          top: 0,
-          left: 0,
-          right: 0,
-          child: RepaintBoundary(child: const _WindowBar()),
         ),
 
         // 悬浮监控窗
@@ -1067,7 +1103,10 @@ class _ShellState extends State<Shell>
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       body: Listener(
         behavior: HitTestBehavior.translucent,
-        onPointerDown: (e) => Ui.burst(e.localPosition),
+        onPointerDown: (e) {
+          _wakeAnim();
+          Ui.burst(e.localPosition);
+        },
         child: shown,
       ),
     );
@@ -1086,8 +1125,9 @@ class _LazyPageStack extends StatelessWidget {
     HardwarePage(),
     CleanPage(),
     ScanPage(),
-    ToolsPage(),
+    WhitelistPage(),
     QuarantinePage(),
+    ToolsPage(),
     SettingsPage(),
   ];
 
@@ -1229,8 +1269,9 @@ class _Dock extends StatelessWidget {
                 I18n.t('hw'),
                 I18n.t('clean'),
                 I18n.t('scan'),
-                I18n.t('tools'),
+                '白名单',
                 '隔离库',
+                I18n.t('tools'),
               ][i],
               selected: index == i,
               onTap: () => onTap(i),
@@ -1246,8 +1287,8 @@ class _Dock extends StatelessWidget {
           _DockItem(
             icon: Icons.settings_rounded,
             label: I18n.t('settings'),
-            selected: index == 5,
-            onTap: () => onTap(5),
+            selected: index == 6,
+            onTap: () => onTap(6),
           ),
         ],
       ),

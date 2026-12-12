@@ -24,7 +24,7 @@ class Ui {
   // - 小卡片不挂 BackdropFilter、折射和光追，只保留渐变 + 描边。
   // 这样全开观感保留，空闲 GPU 不再被几十个 painter 一起拖住。
   static const List<AnimDef> anims = [
-    AnimDef('glass', '液态玻璃材质', 'Liquid glass'),
+    AnimDef('glass', 'QM 玻璃材质', 'QM glass'),
     AnimDef('blur', '实时模糊', 'Live blur'),
     AnimDef('refraction', '光影折射', 'Refraction'),
     AnimDef('raytrace', '光追反射', 'Ray tracing'),
@@ -59,7 +59,12 @@ class Ui {
 
   /// 悬浮窗：默认关闭（用户明确要求）
   static final floating = ValueNotifier<bool>(false);
-  static final floatMetrics = ValueNotifier<Set<String>>({'cpu', 'mem', 'gpu'});
+  static final floatMetrics = ValueNotifier<Set<String>>({
+    'cpu',
+    'mem',
+    'gpu',
+    'temp',
+  });
 
   /// 材质风格：
   /// - auto（默认，混搭）：控件用液态玻璃，窗口背景用 Win11 云母
@@ -67,12 +72,17 @@ class Ui {
   /// - aero：Win7 Aero 那种薄雾玻璃
   /// - glass：全部液态玻璃
   /// - solid：纯色最省性能
-  static final material = ValueNotifier<String>('auto');
+  static final material = ValueNotifier<String>('glass');
 
   /// 全局动画时钟：单调递增的秒数（不回绕）。
   /// 全窗口只留这一个 Ticker，画笔用 `super(repaint: Ui.tick)` 订阅它——
   /// 只走重绘、不走 widget 重建；几十个玻璃控件叠加时也不会各开一个 vsync。
   static final ValueNotifier<double> tick = ValueNotifier<double>(0);
+
+  /// 是否进入「静止省电」：用户 3 秒没操作就把全局时钟停掉，
+  /// 让 4060/3060 这类笔记本空闲时从 20% GPU 掉到 1~2%。
+  /// 指针按下、切页、窗口恢复时再唤醒。
+  static final ValueNotifier<bool> idle = ValueNotifier<bool>(false);
 
   /// 上一帧总耗时（毫秒）：Shell 的帧回调写入，设置页显示实时流畅度
   static final ValueNotifier<double> frameMs = ValueNotifier<double>(0);
