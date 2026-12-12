@@ -103,8 +103,7 @@ Future<bool> strictAuth(BuildContext context, String action) async {
     // 配置读不到时不能直接放行，否则删掉/写坏 config.json 就能绕过严格模式。
     // 退一步只信 pwd.json：只要密码凭据还在，就按最严格处理。
     final ps = Api.passwordState();
-    final hasPwd =
-        ps['success'] == true &&
+    final hasPwd = ps['success'] == true &&
         ps['data'] is Map &&
         (ps['data'] as Map)['has_password'] == true;
     if (!hasPwd) {
@@ -212,28 +211,28 @@ class _HardwarePageState extends State<HardwarePage> {
       builder: (ctx) {
         final isDark = Theme.of(ctx).brightness == Brightness.dark;
         Widget credit(String name, String by, String note) => Padding(
-          padding: const EdgeInsets.only(bottom: 9),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                name,
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                ),
+              padding: const EdgeInsets.only(bottom: 9),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    name,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '$by · $note',
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: isDark ? Colors.white54 : Colors.black54,
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(height: 2),
-              Text(
-                '$by · $note',
-                style: TextStyle(
-                  fontSize: 11,
-                  color: isDark ? Colors.white54 : Colors.black54,
-                ),
-              ),
-            ],
-          ),
-        );
+            );
         return AlertDialog(
           title: const Text('关于 QW 安全电脑管家'),
           content: SizedBox(
@@ -480,9 +479,8 @@ class _HardwarePageState extends State<HardwarePage> {
           else
             Expanded(
               child: GridView.count(
-                crossAxisCount: MediaQuery.of(context).size.width > 1180
-                    ? 3
-                    : 2,
+                crossAxisCount:
+                    MediaQuery.of(context).size.width > 1180 ? 3 : 2,
                 mainAxisSpacing: 14,
                 crossAxisSpacing: 14,
                 childAspectRatio: 1.55,
@@ -526,8 +524,8 @@ class _MetricCard extends StatelessWidget {
                 height: 38,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: const Color(0xFF2F7BFF)
-                      .withOpacity(isDark ? 0.22 : 0.14),
+                  color:
+                      const Color(0xFF2F7BFF).withOpacity(isDark ? 0.22 : 0.14),
                 ),
                 child: Icon(icon, size: 19, color: const Color(0xFF2F7BFF)),
               ),
@@ -626,16 +624,16 @@ class _CleanPageState extends State<CleanPage> {
       _stage = mode == 'full'
           ? '全盘清理扫描'
           : mode == 'custom'
-          ? '指定位置清理扫描'
-          : '快速清理扫描';
+              ? '指定位置清理扫描'
+              : '快速清理扫描';
     });
     _fx.value = ScanFxData(stage: _stage);
 
     final future = Isolate.run(() => Api.cleanupScanMode(mode, path));
     final ticker = Timer.periodic(const Duration(milliseconds: 150), (_) {
       if (!mounted) return;
-      final d = (Api.cleanupProgress()['data'] as Map?)
-          ?.cast<String, dynamic>();
+      final d =
+          (Api.cleanupProgress()['data'] as Map?)?.cast<String, dynamic>();
       if (d == null) return;
       final files = (d['files'] as num?)?.toInt() ?? 0;
       final bytes = (d['bytes'] as num?)?.toInt() ?? 0;
@@ -800,85 +798,88 @@ class _CleanPageState extends State<CleanPage> {
             child: _scanning
                 ? Center(child: ScanFxLive(data: _fx, size: 180))
                 : _items.isEmpty
-                ? Center(
-                    child: Text(
-                      I18n.t('empty'),
-                      style: TextStyle(
-                        color: isDark ? Colors.white54 : Colors.black45,
-                      ),
-                    ),
-                  )
-                : ListView.separated(
-                    itemCount: _items.length,
-                    separatorBuilder: (_, __) => const SizedBox(height: 10),
-                    itemBuilder: (context, i) {
-                      final it = _items[i];
-                      final path = it['path'].toString();
-                      final on = _checked.contains(path);
-                      return LiquidGlass(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 8,
+                    ? Center(
+                        child: Text(
+                          I18n.t('empty'),
+                          style: TextStyle(
+                            color: isDark ? Colors.white54 : Colors.black45,
+                          ),
                         ),
-                        radius: 26,
-                        onTap: () => setState(
-                          () => on ? _checked.remove(path) : _checked.add(path),
-                        ),
-                        child: Row(
-                          children: [
-                            Checkbox(
-                              value: on,
-                              onChanged: (v) => setState(
-                                () => v!
-                                    ? _checked.add(path)
-                                    : _checked.remove(path),
-                              ),
+                      )
+                    : ListView.separated(
+                        itemCount: _items.length,
+                        separatorBuilder: (_, __) => const SizedBox(height: 10),
+                        itemBuilder: (context, i) {
+                          final it = _items[i];
+                          final path = it['path'].toString();
+                          final on = _checked.contains(path);
+                          return LiquidGlass(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
                             ),
-                            const SizedBox(width: 4),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
+                            radius: 26,
+                            onTap: () => setState(
+                              () => on
+                                  ? _checked.remove(path)
+                                  : _checked.add(path),
+                            ),
+                            child: Row(
+                              children: [
+                                Checkbox(
+                                  value: on,
+                                  onChanged: (v) => setState(
+                                    () => v!
+                                        ? _checked.add(path)
+                                        : _checked.remove(path),
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
                                     children: [
+                                      Row(
+                                        children: [
+                                          Text(
+                                            it['category'].toString(),
+                                            style: const TextStyle(
+                                              fontSize: 14,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 3),
                                       Text(
-                                        it['category'].toString(),
-                                        style: const TextStyle(
-                                          fontSize: 14,
-                                          fontWeight: FontWeight.w600,
+                                        path,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          color: isDark
+                                              ? Colors.white38
+                                              : Colors.black38,
                                         ),
                                       ),
                                     ],
                                   ),
-                                  const SizedBox(height: 3),
-                                  Text(
-                                    path,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      color: isDark
-                                          ? Colors.white38
-                                          : Colors.black38,
-                                    ),
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  _size((it['size_bytes'] as num?) ?? 0),
+                                  style: const TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w700,
+                                    color: Color(0xFF2F7BFF),
                                   ),
-                                ],
-                              ),
+                                ),
+                              ],
                             ),
-                            const SizedBox(width: 8),
-                            Text(
-                              _size((it['size_bytes'] as num?) ?? 0),
-                              style: const TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w700,
-                                color: Color(0xFF2F7BFF),
-                              ),
-                            ),
-                          ],
-                        ),
-                      );
-                    },
-                  ),
+                          );
+                        },
+                      ),
           ),
           const SizedBox(height: 14),
           Row(
@@ -1001,8 +1002,7 @@ class _ScanPageState extends State<ScanPage> {
     final r = add ? Api.whitelistAdd(p) : Api.whitelistRemove(p);
     if (!mounted) return;
     setState(() {
-      _wlCount =
-          ((r['data'] is Map ? r['data']['count'] : _wlCount) as num?)
+      _wlCount = ((r['data'] is Map ? r['data']['count'] : _wlCount) as num?)
               ?.toInt() ??
           _wlCount;
     });
@@ -1010,12 +1010,6 @@ class _ScanPageState extends State<ScanPage> {
         .showSnackBar(SnackBar(content: Text(r['message']?.toString() ?? '')));
   }
 
-  @override
-  void dispose() {
-    _fx.dispose();
-    _pathCtrl.dispose();
-    super.dispose();
-  }
 
   Future<void> _runScan(
     Future<Map<String, dynamic>> Function() task,
@@ -1035,8 +1029,8 @@ class _ScanPageState extends State<ScanPage> {
     final recent = <String>[];
     final ticker = Timer.periodic(const Duration(milliseconds: 150), (_) {
       if (!mounted) return;
-      final d = (Native.scanProgress()['data'] as Map?)
-          ?.cast<String, dynamic>();
+      final d =
+          (Native.scanProgress()['data'] as Map?)?.cast<String, dynamic>();
       if (d == null) return;
       final cur = d['current']?.toString() ?? '';
       final total = (d['total'] as num?)?.toInt() ?? 0;
@@ -1115,8 +1109,7 @@ class _ScanPageState extends State<ScanPage> {
           _results.add({
             'engine': 'QW 安全电脑管家 · 查杀引擎',
             'ok': true,
-            'message':
-                '$scope · $scanFilesLabel $files $itemsLabel'
+            'message': '$scope · $scanFilesLabel $files $itemsLabel'
                 '${canceled ? " · $abortedLabel" : ""}'
                 '${infected ? " · $threatLabel ${threats.length} $itemsLabel" : " · $noThreatLabel"}',
             'infected': infected,
@@ -1155,10 +1148,8 @@ class _ScanPageState extends State<ScanPage> {
     final raw = (r['success'] == true && r['data'] is Map)
         ? ((r['data']['drives'] as List?) ?? const [])
         : const [];
-    final drives = raw
-        .whereType<Map>()
-        .map((e) => e.cast<String, dynamic>())
-        .toList();
+    final drives =
+        raw.whereType<Map>().map((e) => e.cast<String, dynamic>()).toList();
     if (drives.isEmpty) {
       _toastScan('没有检测到 U 盘，请插入后再试');
       return;
@@ -1660,90 +1651,93 @@ class _ScanPageState extends State<ScanPage> {
                     ),
                   )
                 : _results.isEmpty
-                ? Center(
-                    child: Text(
-                      I18n.t('empty'),
-                      style: TextStyle(
-                        color: isDark ? Colors.white54 : Colors.black45,
-                      ),
-                    ),
-                  )
-                : ListView.separated(
-                    itemCount: _results.length,
-                    separatorBuilder: (_, __) => const SizedBox(height: 10),
-                    itemBuilder: (context, i) {
-                      final r = _results[i];
-                      final ok = r['ok'] == true;
-                      final infected = r['infected'] == true;
-                      final color = !ok
-                          ? Colors.orange
-                          : (infected
-                                ? const Color(0xFFFF453A)
-                                : const Color(0xFF34C759));
-                      return LiquidGlass(
-                        padding: const EdgeInsets.all(14),
-                        radius: 26,
-                        child: Row(
-                          children: [
-                            Icon(
-                              infected
-                                  ? Icons.warning_rounded
-                                  : (ok
-                                        ? Icons.verified_rounded
-                                        : Icons.info_rounded),
-                              color: color,
-                              size: 22,
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    r['engine'].toString(),
-                                    style: const TextStyle(
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 3),
-                                  Text(
-                                    ok
-                                        ? (infected
-                                              ? I18n.t('threatFound')
-                                              : I18n.t('noThreat'))
-                                        : r['message'].toString(),
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: isDark
-                                          ? Colors.white54
-                                          : Colors.black54,
-                                    ),
-                                  ),
-                                  if (infected)
-                                    for (final t
-                                        in ((r['threats'] as List?) ?? const [])
-                                            .take(5))
-                                      Padding(
-                                        padding: const EdgeInsets.only(top: 3),
-                                        child: Text(
-                                          t.toString(),
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            fontSize: 10.5,
-                                            color: Colors.redAccent,
-                                          ),
+                    ? Center(
+                        child: Text(
+                          I18n.t('empty'),
+                          style: TextStyle(
+                            color: isDark ? Colors.white54 : Colors.black45,
+                          ),
+                        ),
+                      )
+                    : ListView.separated(
+                        itemCount: _results.length,
+                        separatorBuilder: (_, __) => const SizedBox(height: 10),
+                        itemBuilder: (context, i) {
+                          final r = _results[i];
+                          final ok = r['ok'] == true;
+                          final infected = r['infected'] == true;
+                          final color = !ok
+                              ? Colors.orange
+                              : (infected
+                                  ? const Color(0xFFFF453A)
+                                  : const Color(0xFF34C759));
+                          return LiquidGlass(
+                            padding: const EdgeInsets.all(14),
+                            radius: 26,
+                            child: Row(
+                              children: [
+                                Icon(
+                                  infected
+                                      ? Icons.warning_rounded
+                                      : (ok
+                                          ? Icons.verified_rounded
+                                          : Icons.info_rounded),
+                                  color: color,
+                                  size: 22,
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        r['engine'].toString(),
+                                        style: const TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w600,
                                         ),
                                       ),
-                                ],
-                              ),
+                                      const SizedBox(height: 3),
+                                      Text(
+                                        ok
+                                            ? (infected
+                                                ? I18n.t('threatFound')
+                                                : I18n.t('noThreat'))
+                                            : r['message'].toString(),
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          color: isDark
+                                              ? Colors.white54
+                                              : Colors.black54,
+                                        ),
+                                      ),
+                                      if (infected)
+                                        for (final t
+                                            in ((r['threats'] as List?) ??
+                                                    const [])
+                                                .take(5))
+                                          Padding(
+                                            padding:
+                                                const EdgeInsets.only(top: 3),
+                                            child: Text(
+                                              t.toString(),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                fontSize: 10.5,
+                                                color: Colors.redAccent,
+                                              ),
+                                            ),
+                                          ),
+                                    ],
+                                  ),
+                                ),
+                              ],
                             ),
-                          ],
-                        ),
-                      );
-                    },
-                  ),
+                          );
+                        },
+                      ),
           ),
         ],
       ),
@@ -1908,9 +1902,8 @@ class _WhitelistPageState extends State<WhitelistPage> {
                             IconButton(
                               tooltip: '移出白名单',
                               icon: const Icon(Icons.close_rounded, size: 18),
-                              onPressed: _busy
-                                  ? null
-                                  : () => _change(false, path),
+                              onPressed:
+                                  _busy ? null : () => _change(false, path),
                             ),
                           ],
                         ),
@@ -2031,8 +2024,8 @@ class _ToolsPageState extends State<ToolsPage> {
           context,
           r['success'] == true
               ? (r['data']['ok'] == true
-                    ? '环境正常'
-                    : '环境异常：${(r['data']['issues'] as List?)?.join('、') ?? ''}')
+                  ? '环境正常'
+                  : '环境异常：${(r['data']['issues'] as List?)?.join('、') ?? ''}')
               : (r['message']?.toString() ?? '自检失败'),
         );
         break;
@@ -2051,8 +2044,7 @@ class _ToolsPageState extends State<ToolsPage> {
       builder: (ctx) => QDialog(
         icon: Icons.delete_forever_rounded,
         title: 'QW 安全电脑管家 · 文件粉碎机',
-        body:
-            '把要粉碎的文件或文件夹路径粘进来，一行一个。\n'
+        body: '把要粉碎的文件或文件夹路径粘进来，一行一个。\n'
             '会先尝试解除占用，再三遍覆写（0x00 / 0xFF / 伪随机），最后删除。',
         okText: '下一步',
         cancelText: '取消',
@@ -2101,8 +2093,7 @@ class _ToolsPageState extends State<ToolsPage> {
       builder: (_) => QDialog(
         icon: Icons.warning_amber_rounded,
         title: '粉碎后很难恢复',
-        body:
-            '粉碎会覆写文件内容。即便拿专业的数据恢复工具来，也很难把它捞回来。\n\n'
+        body: '粉碎会覆写文件内容。即便拿专业的数据恢复工具来，也很难把它捞回来。\n\n'
             '确定要粉碎这 ${paths.length} 项吗？',
         okText: '确定',
         cancelText: '取消',
@@ -2179,11 +2170,10 @@ class _ToolsPageState extends State<ToolsPage> {
     final dxLine = !dxReady
         ? 'DirectX Repair 清单比对：数据包不在，跳过这一重'
         : (dxCnt == 0
-              ? 'DirectX Repair 清单比对：组件齐全'
-              : 'DirectX Repair 清单比对：缺 $dxCnt 个（32 位 ${dx32.length} / 64 位 ${dx64.length}）');
+            ? 'DirectX Repair 清单比对：组件齐全'
+            : 'DirectX Repair 清单比对：缺 $dxCnt 个（32 位 ${dx32.length} / 64 位 ${dx64.length}）');
 
-    final body =
-        '本机情况：\n$buf\n'
+    final body = '本机情况：\n$buf\n'
         '${missing.isEmpty ? '一项都不缺。' : '缺 ${missing.length} 项：${missing.join('、')}'}\n\n'
         '$dxLine\n\n'
         '内置修复组件：随包自带，${(vcInfo?['verified'] == true && dxInfo?['verified'] == true) ? '校验通过' : '校验中'}，'
@@ -2236,8 +2226,7 @@ class _ToolsPageState extends State<ToolsPage> {
             void poll() {
               final s = Api.runtimeStatus();
               if (s['success'] != true) return;
-              final d =
-                  (s['data'] as Map?)?.cast<String, dynamic>() ??
+              final d = (s['data'] as Map?)?.cast<String, dynamic>() ??
                   <String, dynamic>{};
               final running = d['running'] == true;
               final finished = d['finished'] == true;
@@ -2270,8 +2259,8 @@ class _ToolsPageState extends State<ToolsPage> {
               title: 'QW 安全电脑管家 · 运行库补全',
               body: done
                   ? (good
-                        ? '补全流程跑完了，建议重启一次让新装上的运行库生效。'
-                        : '流程跑完了但退出码不是 0，多半是没给管理员权限，或者被别的安全软件拦了。')
+                      ? '补全流程跑完了，建议重启一次让新装上的运行库生效。'
+                      : '流程跑完了但退出码不是 0，多半是没给管理员权限，或者被别的安全软件拦了。')
                   : '$stage\n\n这一步交给内置工具自己做，不用管它。',
               child: tail.trim().isEmpty
                   ? const SizedBox.shrink()
@@ -2378,9 +2367,8 @@ class _ToolsPageState extends State<ToolsPage> {
                     ),
                   )
                 : GridView.count(
-                    crossAxisCount: MediaQuery.of(context).size.width > 1180
-                        ? 4
-                        : 3,
+                    crossAxisCount:
+                        MediaQuery.of(context).size.width > 1180 ? 4 : 3,
                     mainAxisSpacing: 13,
                     crossAxisSpacing: 13,
                     childAspectRatio: 1.12,
@@ -2438,9 +2426,8 @@ class _ToolsPageState extends State<ToolsPage> {
                                 style: TextStyle(
                                   fontSize: 10,
                                   height: 1.3,
-                                  color: isDark
-                                      ? Colors.white38
-                                      : Colors.black45,
+                                  color:
+                                      isDark ? Colors.white38 : Colors.black45,
                                 ),
                               ),
                             ],
@@ -2500,8 +2487,8 @@ class _QuarantinePageState extends State<QuarantinePage> {
     setState(() {
       _items = r['success'] == true && r['data'] is Map
           ? ((r['data']['items'] as List?) ?? const [])
-                .map((e) => (e as Map).cast<String, dynamic>())
-                .toList()
+              .map((e) => (e as Map).cast<String, dynamic>())
+              .toList()
           : [];
       _sel.removeWhere((id) => !_items.any((i) => i['id'] == id));
     });
@@ -2552,8 +2539,7 @@ class _QuarantinePageState extends State<QuarantinePage> {
       builder: (_) => QDialog(
         icon: Icons.delete_sweep_rounded,
         title: '清空隔离库',
-        body:
-            '清空之后这些文件就彻底没了，专业数据恢复也捞不回来。\n\n'
+        body: '清空之后这些文件就彻底没了，专业数据恢复也捞不回来。\n\n'
             '一共 ${_items.length} 项，${_size(_total)}。确定吗？',
         okText: '清空',
         cancelText: '取消',
@@ -3395,8 +3381,8 @@ class _SettingsPageState extends State<SettingsPage> {
                         Api.whitelistRemove(p);
                         final rr = Api.whitelist();
                         setState(
-                          () =>
-                              _wl = ((rr['data']['items'] as List?) ?? const [])
+                          () => _wl =
+                              ((rr['data']['items'] as List?) ?? const [])
                                   .map((e) => e.toString())
                                   .toList(),
                         );
@@ -3493,7 +3479,8 @@ class _SettingsPageState extends State<SettingsPage> {
                   setState(() => _scanFullSpeed = v);
                   Api.securitySet('scan_full_speed', v);
                 }),
-                _actionRow(Icons.play_circle_rounded, '立即执行一轮', '不等时间，马上扫一遍', () async {
+                _actionRow(Icons.play_circle_rounded, '立即执行一轮', '不等时间，马上扫一遍',
+                    () async {
                   final r = Api.bgRunOnce();
                   if (context.mounted) {
                     _alert(
@@ -3608,7 +3595,8 @@ class _SettingsPageState extends State<SettingsPage> {
                         builder: (_) => QDialog(
                           icon: Icons.power_off_rounded,
                           title: '不建议关闭自启动',
-                          body: '关掉之后，开机不会自动进入防护状态，这段时间电脑是不设防的，安全性会下降。\n\n确定要关闭吗？',
+                          body:
+                              '关掉之后，开机不会自动进入防护状态，这段时间电脑是不设防的，安全性会下降。\n\n确定要关闭吗？',
                           okText: '仍然关闭',
                           cancelText: '保持开启',
                         ),
@@ -3846,10 +3834,10 @@ class _SettingsPageState extends State<SettingsPage> {
         title: 'AI 代理 · MCP 助手',
         body: has
             ? '把下面的配置加到 Claude Desktop / Cursor 的 MCP 配置里，重启客户端即可连接。\n\n'
-                  '只开放 6 个只读工具：安全状态、硬件指标、清理预览、隔离库列表、白名单、单文件扫描。'
-                  'AI 不能删除文件、不能改设置、不能动隔离区，严格模式不会被它绕过。'
+                '只开放 6 个只读工具：安全状态、硬件指标、清理预览、隔离库列表、白名单、单文件扫描。'
+                'AI 不能删除文件、不能改设置、不能动隔离区，严格模式不会被它绕过。'
             : '没有找到 qw_mcp 服务端。请用 build_windows.ps1 重新构建安装包，'
-                  '或确认 qw_mcp.exe 与 QWGuard.exe 在同一目录。',
+                '或确认 qw_mcp.exe 与 QWGuard.exe 在同一目录。',
         okText: has ? '复制配置' : '知道了',
         cancelText: has ? '关闭' : null,
         child: has
@@ -4047,16 +4035,16 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Widget _section(String t) => Padding(
-    padding: const EdgeInsets.fromLTRB(4, 18, 4, 8),
-    child: Text(
-      t,
-      style: const TextStyle(
-        fontSize: 12,
-        fontWeight: FontWeight.w700,
-        letterSpacing: 0.6,
-      ),
-    ),
-  );
+        padding: const EdgeInsets.fromLTRB(4, 18, 4, 8),
+        child: Text(
+          t,
+          style: const TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 0.6,
+          ),
+        ),
+      );
 
   static const _animIcons = {
     'glass': Icons.auto_awesome_rounded,
@@ -4594,30 +4582,30 @@ class _SettingsPageState extends State<SettingsPage> {
       final d = (r['data'] as Map).cast<String, dynamic>();
       final has = await UpdateUtil.shouldUpdate(d);
       setState(
-        () => _updateMsg = has
-            ? '${I18n.t('hasUpdate')}: ${d['latest']}'
-            : I18n.t('noUpdate'),
+        () => _updateMsg =
+            has ? '${I18n.t('hasUpdate')}: ${d['latest']}' : I18n.t('noUpdate'),
       );
       // 静默更新开启时，检查到新版、或同版本重发包，就直接下载并后台覆盖升级。
       // 不再弹安装向导，也不让用户再确认一次。
       final url = d['download_url']?.toString() ?? '';
-      final assetTime =
-          d['download_updated_at']?.toString() ??
+      final assetTime = d['download_updated_at']?.toString() ??
           d['published_at']?.toString() ??
           '';
       if (has && _silentUpdate && url.isNotEmpty) {
         setState(() => _updateMsg = '正在后台下载新版本…');
-        final dst =
-            '${Directory.systemTemp.path}${Platform.pathSeparator}'
+        final dst = '${Directory.systemTemp.path}${Platform.pathSeparator}'
             'QWGuard-update-${DateTime.now().millisecondsSinceEpoch}.exe';
         final dl = Api.downloadUpdate(url, dst);
         if (dl['success'] == true) {
           final dir = File(Platform.resolvedExecutable).parent.path;
-          await Process.start(dst, [
-            '--silent',
-            '--dir=$dir',
-            '--asset-time=$assetTime',
-          ], mode: ProcessStartMode.detached);
+          await Process.start(
+              dst,
+              [
+                '--silent',
+                '--dir=$dir',
+                '--asset-time=$assetTime',
+              ],
+              mode: ProcessStartMode.detached);
           await Future.delayed(const Duration(seconds: 2));
           exit(0);
         } else {

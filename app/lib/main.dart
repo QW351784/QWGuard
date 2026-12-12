@@ -199,9 +199,8 @@ Future<void> main(List<String> args) async {
   // 这里只做一次迁移，之后用户在设置里关掉什么就尊重什么。
   final allOnMigrated = sp.getBool('anim_all_on_v2') ?? false;
   for (final a in Ui.anims) {
-    Ui.on(a.key).value = allOnMigrated
-        ? (sp.getBool('anim_${a.key}') ?? a.defaultOn)
-        : true;
+    Ui.on(a.key).value =
+        allOnMigrated ? (sp.getBool('anim_${a.key}') ?? a.defaultOn) : true;
   }
   if (!allOnMigrated) {
     for (final a in Ui.anims) {
@@ -212,13 +211,16 @@ Future<void> main(List<String> args) async {
   // 启动音效：默认关闭。只有用户主动在设置里打开才响，避免每次开机吓一跳。
   if (Platform.isWindows && (sp.getBool('startup_sound') ?? false)) {
     try {
-      await Process.start('powershell', [
-        '-NoProfile',
-        '-WindowStyle',
-        'Hidden',
-        '-Command',
-        '[System.Media.SystemSounds]::Asterisk.Play()',
-      ], mode: ProcessStartMode.detached);
+      await Process.start(
+          'powershell',
+          [
+            '-NoProfile',
+            '-WindowStyle',
+            'Hidden',
+            '-Command',
+            '[System.Media.SystemSounds]::Asterisk.Play()',
+          ],
+          mode: ProcessStartMode.detached);
     } catch (_) {}
   }
   // 自启动默认开启：全新机器/便携版也要真正写进 HKCU Run，
@@ -237,15 +239,6 @@ Future<void> main(List<String> args) async {
   if (Platform.isWindows) {
     try {
       await Window.initialize();
-    } catch (_) {}
-
-    try {
-      DesktopMultiWindow.setMethodHandler((call, fromWindowId) async {
-        if (call.method == 'close') {
-          await DesktopMultiWindow.invokeMethod(fromWindowId, 'close');
-        }
-        return null;
-      });
     } catch (_) {}
 
     // 圆角无边框窗口
@@ -301,21 +294,22 @@ Future<void> _autoUpdateCheck() async {
       return;
     }
     if (url.isEmpty) return;
-    final dst =
-        '${Directory.systemTemp.path}${Platform.pathSeparator}'
+    final dst = '${Directory.systemTemp.path}${Platform.pathSeparator}'
         'QWGuard-update-${DateTime.now().millisecondsSinceEpoch}.exe';
     final dl = Api.downloadUpdate(url, dst);
     if (dl['success'] != true) return;
     final installDir = File(Platform.resolvedExecutable).parent.path;
-    final assetTime =
-        d['download_updated_at']?.toString() ??
+    final assetTime = d['download_updated_at']?.toString() ??
         d['published_at']?.toString() ??
         '';
-    await Process.start(dst, [
-      '--silent',
-      '--dir=$installDir',
-      '--asset-time=$assetTime',
-    ], mode: ProcessStartMode.detached);
+    await Process.start(
+        dst,
+        [
+          '--silent',
+          '--dir=$installDir',
+          '--asset-time=$assetTime',
+        ],
+        mode: ProcessStartMode.detached);
     // 给安装器留出解包时间，然后退出主程序，避免它占着要替换的 exe/dll。
     await Future.delayed(const Duration(seconds: 3));
     exit(0);
@@ -350,11 +344,11 @@ class _ToolboxAppState extends State<ToolboxApp> with WidgetsBindingObserver {
   }
 
   ThemeMode get _mode => switch (_theme) {
-    ThemeOption.light => ThemeMode.light,
-    ThemeOption.dark => ThemeMode.dark,
-    ThemeOption.system => ThemeMode.system,
-    ThemeOption.smart => _isDayTime ? ThemeMode.light : ThemeMode.dark,
-  };
+        ThemeOption.light => ThemeMode.light,
+        ThemeOption.dark => ThemeMode.dark,
+        ThemeOption.system => ThemeMode.system,
+        ThemeOption.smart => _isDayTime ? ThemeMode.light : ThemeMode.dark,
+      };
 
   @override
   void initState() {
@@ -729,8 +723,7 @@ class _ShellState extends State<Shell>
     if (yes != true) return;
 
     final st = Api.passwordState();
-    final needPwd =
-        st['success'] == true &&
+    final needPwd = st['success'] == true &&
         st['data'] is Map &&
         st['data']['enabled'] == true;
     if (needPwd) {
@@ -852,8 +845,7 @@ class _ShellState extends State<Shell>
         builder: (_) => QDialog(
           icon: Icons.folder_off_rounded,
           title: '缺少必要文件',
-          body:
-              '程序目录里少了运行所需的文件，无法启动。\n'
+          body: '程序目录里少了运行所需的文件，无法启动。\n'
               '缺的东西：$issues\n\n'
               '请重新解压完整压缩包，或运行安装包重新安装。',
           okText: '确定',
@@ -868,8 +860,7 @@ class _ShellState extends State<Shell>
     final st = Api.passwordState();
     if (st['success'] != true ||
         st['data'] is! Map ||
-        st['data']['enabled'] != true)
-      return;
+        st['data']['enabled'] != true) return;
     await _askPassword('打开软件');
   }
 
@@ -1011,7 +1002,7 @@ class _ShellState extends State<Shell>
                   decoration: BoxDecoration(
                     color: brightness == Brightness.dark
                         ? const Color(0xFF11151D)
-                              .withOpacity(Ui.glass.value ? 0.34 : 0.92)
+                            .withOpacity(Ui.glass.value ? 0.34 : 0.92)
                         : Colors.white.withOpacity(
                             Ui.glass.value ? 0.42 : 0.94,
                           ),
@@ -1182,13 +1173,13 @@ class _WindowBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     Widget btn(IconData icon, VoidCallback onTap) => InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
-      child: Padding(
-        padding: const EdgeInsets.all(8),
-        child: Icon(icon, size: 14),
-      ),
-    );
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(8),
+          child: Padding(
+            padding: const EdgeInsets.all(8),
+            child: Icon(icon, size: 14),
+          ),
+        );
 
     return SizedBox(
       height: 36,
@@ -1258,8 +1249,8 @@ class _Dock extends StatelessWidget {
       decoration: BoxDecoration(
         color: glass
             ? (isDark
-                  ? const Color(0xFF1A1F29).withOpacity(0.55)
-                  : Colors.white.withOpacity(0.62))
+                ? const Color(0xFF1A1F29).withOpacity(0.55)
+                : Colors.white.withOpacity(0.62))
             : (isDark ? const Color(0xFF1B2029) : Colors.white),
         borderRadius: BorderRadius.circular(999),
         border: Border.all(
@@ -1378,10 +1369,10 @@ class _DockItemState extends State<_DockItem> {
             color: widget.selected
                 ? const Color(0xFF2F7BFF).withOpacity(isDark ? 0.24 : 0.13)
                 : (_hover
-                      ? (isDark
-                            ? Colors.white.withOpacity(0.06)
-                            : Colors.black.withOpacity(0.04))
-                      : Colors.transparent),
+                    ? (isDark
+                        ? Colors.white.withOpacity(0.06)
+                        : Colors.black.withOpacity(0.04))
+                    : Colors.transparent),
           ),
           child: Row(
             children: [
@@ -1392,9 +1383,8 @@ class _DockItemState extends State<_DockItem> {
                   widget.label,
                   style: TextStyle(
                     fontSize: 12.5,
-                    fontWeight: widget.selected
-                        ? FontWeight.w700
-                        : FontWeight.w500,
+                    fontWeight:
+                        widget.selected ? FontWeight.w700 : FontWeight.w500,
                     color: fg,
                   ),
                 ),
