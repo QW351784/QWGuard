@@ -275,10 +275,6 @@ struct HwStatic {
     mem_total_gb: f32,
     gpus: Vec<ext::Gpu>,
     recommended_gpu: String,
-    /// 只有真正检测到 NPU 才带这个字段；没有的机器（比如用户的 4060 本）
-    /// 连键都不出现，界面不会显示一行空的 NPU。
-    #[serde(skip_serializing_if = "Option::is_none")]
-    npu: Option<serde_json::Value>,
 }
 
 static HW_SYS: OnceLock<Mutex<System>> = OnceLock::new();
@@ -514,6 +510,9 @@ struct Hardware {
     disks: Vec<Disk>,
     gpus: Vec<ext::Gpu>,
     recommended_gpu: String,
+    /// 只有真正检测到 NPU 才带这个字段；没有的机器连键都不出现。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    npu: Option<serde_json::Value>,
 }
 
 #[no_mangle]
