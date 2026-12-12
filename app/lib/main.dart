@@ -2,14 +2,13 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:ui';
 
-import 'package:desktop_multi_window/desktop_multi_window.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_acrylic/flutter_acrylic.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tray_manager/legacy.dart';
-import 'package:window_manager/window_manager.dart';
+import 'package:window_manager/legacy.dart';
 
 import 'api.dart';
 import 'glass_shader.dart';
@@ -189,13 +188,6 @@ Future<void> main(List<String> args) async {
         (si['data'] as Map)['primary'] == false) {
       exit(0);
     }
-  }
-
-  // 第二个引擎窗口（桌面级监控）
-  if (args.isNotEmpty && args.first == 'multi_window') {
-    final id = args.length > 1 ? int.tryParse(args[1]) ?? 0 : 0;
-    runApp(DesktopMonitorApp(windowId: id));
-    return;
   }
 
   final theme = await AppSettings.theme();
