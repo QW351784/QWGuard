@@ -18,6 +18,11 @@ import 'scan_fx.dart';
 import 'theme.dart';
 import 'update_util.dart';
 
+String _num0(dynamic v) {
+  final n = (v as num?)?.toDouble() ?? 0;
+  return n.toStringAsFixed(0);
+}
+
 /// 作者二维码：点一下放大，可双指/滚轮缩放。
 void _showQr(BuildContext context) {
   showDialog<void>(
@@ -239,7 +244,7 @@ class _HardwarePageState extends State<HardwarePage> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   const Text(
-                    '版本 1.2.0 · Flutter + Impeller + Rust',
+                    '版本 1.2.1 · Flutter + Impeller + Rust',
                     style: TextStyle(fontSize: 12),
                   ),
                   const SizedBox(height: 16),
@@ -374,7 +379,7 @@ class _HardwarePageState extends State<HardwarePage> {
           name: d['cpu_name']?.toString() ?? '-',
           metrics: [
             if ((d['cpu_load'] as num?) != null)
-              (I18n.t('load'), '${d['cpu_load']}%'),
+              (I18n.t('load'), '${_num0(d['cpu_load'])}%'),
             if (d['cpu_temp'] != null) (I18n.t('temp'), '${d['cpu_temp']} ℃'),
             ('Cores', '${d['cpu_cores']}'),
           ],
@@ -388,7 +393,7 @@ class _HardwarePageState extends State<HardwarePage> {
           metrics: [
             (
               I18n.t('load'),
-              '${((d['memory_used_gb'] as num) / (d['memory_total_gb'] as num) * 100).toStringAsFixed(0)}%',
+              '${_num0((d['memory_used_gb'] as num) / (d['memory_total_gb'] as num) * 100)}%',
             ),
             if (d['gpu_temp'] != null)
               ('GPU ${I18n.t('temp')}', '${d['gpu_temp']} ℃'),
@@ -404,9 +409,24 @@ class _HardwarePageState extends State<HardwarePage> {
             name: g['name']?.toString() ?? '-',
             metrics: [
               ('Score', '${g['score']}'),
+              if (d['gpu_load'] != null)
+                (I18n.t('load'), '${_num0(d['gpu_load'])}%'),
               if (g['vram_mb'] != null && (g['vram_mb'] as num) > 0)
                 ('VRAM', '${g['vram_mb']} MB'),
               if (d['gpu_temp'] != null) (I18n.t('temp'), '${d['gpu_temp']} ℃'),
+            ],
+          ),
+        );
+      }
+      if (d['npu'] is Map) {
+        final n = (d['npu'] as Map).cast<String, dynamic>();
+        grid.add(
+          _MetricCard(
+            icon: Icons.psychology_rounded,
+            title: 'NPU',
+            name: n['name']?.toString() ?? '-',
+            metrics: [
+              if (n['load'] != null) (I18n.t('load'), '${_num0(n['load'])}%'),
             ],
           ),
         );
@@ -920,11 +940,42 @@ class _ScanPageState extends State<ScanPage> {
     const ScanFxData(stage: '正在启动查杀引擎'),
   );
 
+  Timer? _usbTimer;
+  Set<String> _seenUsb = {};
+
   @override
   void initState() {
     super.initState();
     _loadWl();
     _loadRules();
+    // U 盘插入检测：每 4 秒看一次可移动盘，发现新盘就弹出选择窗。
+    // 不依赖 WM_DEVICECHANGE，Win10/11 都能用，代价只是 4 秒一次轻量枚举。
+    _usbTimer = Timer.periodic(const Duration(seconds: 4), (_) => _pollUsb());
+  }
+
+  void _pollUsb() {
+    if (!mounted || _busy) return;
+    final r = Api.usb();
+    if (r['success'] != true || r['data'] is! Map) return;
+    final list = ((r['data']['drives'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((e) => e['letter']?.toString() ?? '')
+        .where((e) => e.isNotEmpty)
+        .toSet();
+    final added = list.difference(_seenUsb);
+    _seenUsb = list;
+    if (added.isNotEmpty) {
+      _toastScan('检测到 U 盘 ${added.join('、')}，请选择要扫描的盘');
+      _scanUsb();
+    }
+  }
+
+  @override
+  void dispose() {
+    _usbTimer?.cancel();
+    _pathCtrl.dispose();
+    _fx.dispose();
+    super.dispose();
   }
 
   void _loadRules() {
@@ -3127,7 +3178,7 @@ class _SettingsPageState extends State<SettingsPage> {
   String _gpuMode = 'auto';
   bool _autoStart = true;
   String _repo = '';
-  String _current = '1.2.0';
+  String _current = '1.2.1';
   String _updateMsg = '';
   List<String> _wl = [];
   String _runtimeMsg = '';
@@ -3169,7 +3220,7 @@ class _SettingsPageState extends State<SettingsPage> {
       _autoStart = sp.getBool('autostart') ?? true;
       _startupSound = sp.getBool('startup_sound') ?? false;
       _repo = sp.getString('github_repo') ?? '';
-      _current = sp.getString('app_version') ?? '1.2.0';
+      _current = sp.getString('app_version') ?? '1.2.1';
       final pending = sp.getString('pending_update') ?? '';
       _updateMsg = pending.isEmpty ? '' : '发现新版本 $pending，点这里更新';
       _desktopFloat = sp.getBool('ui_desktop_float') ?? false;

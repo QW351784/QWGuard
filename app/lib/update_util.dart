@@ -6,7 +6,7 @@ import 'dart:io';
 /// - 版本号比当前高 → 更新
 /// - 版本号相同，但 Release/安装包是重新发布的（时间晚于本地基线）→ 也更新
 class UpdateUtil {
-  static const currentVersion = '1.2.0';
+  static const currentVersion = '1.2.1';
 
   static String get _baseDir {
     final appData = Platform.environment['APPDATA'];
