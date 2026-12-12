@@ -55,6 +55,16 @@ class I18n {
     'checkUpdate': '立即检查',
     'noUpdate': '已是最新版本',
     'hasUpdate': '发现新版本',
+    'threatFound': '发现威胁',
+    'noThreat': '未发现威胁',
+    'scanFailed': '失败',
+    'scanAborted': '已中止',
+    'noScannable': '没有可扫描的文件',
+    'skippedWhitelist': '已跳过（白名单）',
+    'scanFiles': '扫描',
+    'items': '项',
+    'collapse': '收起详情',
+    'expand': '展开详情',
   };
 
   static const Map<String, String> _en = {
@@ -110,6 +120,16 @@ class I18n {
     'checkUpdate': 'Check now',
     'noUpdate': 'Already up to date',
     'hasUpdate': 'New version found',
+    'threatFound': 'Threat found',
+    'noThreat': 'No threat',
+    'scanFailed': 'Failed',
+    'scanAborted': 'Aborted',
+    'noScannable': 'No scannable files',
+    'skippedWhitelist': 'Skipped (whitelist)',
+    'scanFiles': 'Scanned',
+    'items': 'items',
+    'collapse': 'Collapse details',
+    'expand': 'Expand details',
   };
 
   static const Map<String, String> _ja = {
@@ -165,6 +185,16 @@ class I18n {
     'checkUpdate': '今すぐ確認',
     'noUpdate': '最新版です',
     'hasUpdate': '新しいバージョンがあります',
+    'threatFound': '脅威を検出',
+    'noThreat': '脅威なし',
+    'scanFailed': '失敗',
+    'scanAborted': '中止',
+    'noScannable': 'スキャン可能なファイルなし',
+    'skippedWhitelist': 'スキップ（ホワイトリスト）',
+    'scanFiles': 'スキャン',
+    'items': '項目',
+    'collapse': '詳細を閉じる',
+    'expand': '詳細を開く',
   };
 
   static const Map<String, String> _ko = {
@@ -220,6 +250,16 @@ class I18n {
     'checkUpdate': '지금 확인',
     'noUpdate': '최신 버전입니다',
     'hasUpdate': '새 버전 발견',
+    'threatFound': '위협 발견',
+    'noThreat': '위협 없음',
+    'scanFailed': '실패',
+    'scanAborted': '중단됨',
+    'noScannable': '검사 가능한 파일 없음',
+    'skippedWhitelist': '건너뜀(화이트리스트)',
+    'scanFiles': '검사',
+    'items': '항목',
+    'collapse': '상세 접기',
+    'expand': '상세 펼치기',
   };
 
   /// 常用字简体 → 繁體
@@ -275,6 +315,13 @@ class I18n {
     '独': '獨',
     '优': '優',
     '间': '間',
+    '现': '現',
+    '胁': '脅',
+    '败': '敗',
+    '没': '沒',
+    '过': '過',
+    '详': '詳',
+    '个': '個',
   };
 
   static String _toHant(String s) {
