@@ -798,15 +798,45 @@ fn ensure_default_rules_inner() {
     if !hash.exists() {
         let _ = fs::write(
             &hash,
-            "# QW 特征库 · SHA-256 黑名单\n# 一行一个 64 位十六进制哈希，# 开头是注释\n",
+            "# QW 特征库 · SHA-256 黑名单\n# 一行一个 64 位十六进制哈希，# 开头是注释\n\
+# EICAR 反病毒测试文件（不是真病毒，用来验证查杀链路）\n\
+275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f\n",
         );
+    } else if let Ok(t) = fs::read_to_string(&hash) {
+        // 老版本只写了注释，界面上就是「0 条」。补一条 EICAR 基线，
+        // 至少让用户知道特征库是活的，而不是空文件。
+        let live = t
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty() && !l.starts_with('#'))
+            .count();
+        if live == 0 {
+            let _ = fs::write(
+                &hash,
+                format!(
+                    "{}\n# EICAR 反病毒测试文件（不是真病毒）\n\
+275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f\n",
+                    t.trim_end()
+                ),
+            );
+        }
     }
     let name = dir.join("name_blacklist.txt");
     if !name.exists() {
         let _ = fs::write(
             &name,
-            "# QW 特征库 · 文件名子串黑名单\n# 一行一个子串，不区分大小写\n",
+            "# QW 特征库 · 文件名子串黑名单\n# 一行一个子串，不区分大小写\n\
+eicar.com\neicar_test\n",
         );
+    } else if let Ok(t) = fs::read_to_string(&name) {
+        let live = t
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty() && !l.starts_with('#'))
+            .count();
+        if live == 0 {
+            let _ = fs::write(&name, format!("{}\neicar.com\neicar_test\n", t.trim_end()));
+        }
     }
 }
 
