@@ -23,9 +23,12 @@ Future<bool> openDesktopMonitor() async {
   try {
     // 已经有监控窗就先杀掉旧进程，避免点两次开两个
     await closeDesktopMonitor();
-    final p = await Process.start(Platform.resolvedExecutable, const [
-      '--monitor',
-    ], mode: ProcessStartMode.detached);
+    final p = await Process.start(
+        Platform.resolvedExecutable,
+        const [
+          '--monitor',
+        ],
+        mode: ProcessStartMode.detached);
     await File(_monitorPidPath).writeAsString('${p.pid}');
     return true;
   } catch (_) {
@@ -131,9 +134,8 @@ class _DesktopMonitorAppState extends State<DesktopMonitorApp> {
         fontFamily: 'NotoSansSC',
       ),
       home: Scaffold(
-        backgroundColor: isDark
-            ? const Color(0xFF10141B)
-            : const Color(0xFFF4F8FF),
+        backgroundColor:
+            isDark ? const Color(0xFF10141B) : const Color(0xFFF4F8FF),
         body: Padding(
           padding: const EdgeInsets.all(12),
           child: Column(
@@ -235,7 +237,7 @@ class _DesktopMonitorAppState extends State<DesktopMonitorApp> {
     if (used == null || total == null || total <= 0) return null;
     final pct = (used / total * 100).round();
     final free = (total - used).clamp(0, total).toStringAsFixed(1);
-    return '$pct% · 剩$freeG';
+    return '$pct% · 剩${free}G';
   }
 
   static String _temps(Map<String, dynamic> d) {
