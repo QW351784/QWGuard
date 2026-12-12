@@ -132,10 +132,9 @@ Flutter 官方 Windows 归档仍只带 x64 Dart SDK，但 3.50.2 的引擎仓库
 ## 四、下一步
 
 1. D3D12 真显卡验收：在 Windows 10/11 GPU 机器确认 `render-backend.txt=d3d12`、Impeller D3D12 窗口可创建、应用存活。
-2. Rust std 双路径补丁接入正式 x64 构建并校验导入表（本轮已改 CI，待验证）。
-3. 补 Win7/8.1 真机运行记录，确认旧系统走 CRITICAL_SECTION/信号量路径。
-4. 安装器代码签名与 SmartScreen 信誉（发布硬化，非功能阻塞）。
-5. 产品增强：winapp2.ini 全量规则、文件选择器、扫描进度回传。
+2. Rust std 双路径补丁已接入正式 x64 构建，#27/#28 导入表校验与安装/卸载冒烟均通过；后续补 Win7/8.1 真机记录。
+3. 安装器代码签名与 SmartScreen 信誉（发布硬化，非功能阻塞）。
+4. 产品增强：winapp2.ini 全量规则、文件选择器、扫描进度回传。
 
 ## AI 代理（MCP，只读）
 
