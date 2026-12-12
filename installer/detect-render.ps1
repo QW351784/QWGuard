@@ -62,11 +62,17 @@ namespace QWGuardRenderProbe
 '@
         return [QWGuardRenderProbe.D3D12]::Available()
     } catch {
-        return $false
+        # 探测本身失败 = 未知，不是“不支持”。返回 $null，让上层按
+        # “默认 D3D12、确认不支持才降级”的规则处理，避免 dxdiag/WMI
+        # 异常时把 Win11 独显机误判成 d3d11。
+        return $null
     }
 }
 
-$backend = if (Test-D3D12Available) { "d3d12" } else { "d3d11" }
+$probe = Test-D3D12Available
+# 三态：True=D3D12 可用；False=确认不可用；$null=探测失败（未知）。
+# 未知时按用户要求默认 D3D12，只有明确 False 才降 D3D11。
+$backend = if ($probe -eq $false) { "d3d11" } else { "d3d12" }
 
 if ($OutFile) {
     $dir = Split-Path -Parent $OutFile
