@@ -81,7 +81,7 @@ pub extern "C" fn single_instance(buf: *mut u8, len: usize) -> i32 {
                 s.encode_utf16().chain(std::iter::once(0)).collect()
             }
 
-            let name = wide("Local\\QWGuard.SingleInstance.1_2");
+            let name = wide("Global\\QWGuard.SingleInstance.1_2");
             let _mutex = unsafe { CreateMutexW(None, false, PCWSTR(name.as_ptr())) };
             let already = unsafe { GetLastError() } == ERROR_ALREADY_EXISTS;
             if already {

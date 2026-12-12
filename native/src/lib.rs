@@ -419,6 +419,39 @@ fn hw_temps() -> (Option<f32>, Option<f32>, Option<f32>) {
     (g.1, g.2, g.3)
 }
 
+/// Windows 上 sysinfo 经常读不到 CPU 温度（需要管理员/驱动支持）。
+/// 兜底走 WMI 的 ACPI 热区，10 秒缓存一次，避免监控窗每 1.6 秒起一个 PowerShell。
+#[cfg(windows)]
+fn wmi_cpu_temp() -> Option<f32> {
+    use std::sync::Mutex;
+    static CACHE: Mutex<(i64, Option<f32>)> = Mutex::new((0, None));
+    let now = crate::util::now_secs();
+    if let Ok(g) = CACHE.lock() {
+        if now - g.0 < 10 {
+            return g.1;
+        }
+    }
+    let out = crate::proc::cmd("powershell")
+        .args([
+            "-NoProfile",
+            "-WindowStyle",
+            "Hidden",
+            "-Command",
+            "(Get-CimInstance -Namespace root/wmi -ClassName MSAcpi_ThermalZoneTemperature -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty CurrentTemperature)",
+        ])
+        .output()
+        .ok();
+    let val = out.and_then(|o| {
+        let t = String::from_utf8_lossy(&o.stdout).trim().to_string();
+        let k = t.parse::<f32>().ok()?;
+        if k > 1000.0 { Some((k / 10.0 - 273.15).clamp(0.0, 120.0)) } else { None }
+    });
+    if let Ok(mut g) = CACHE.lock() {
+        *g = (now, val);
+    }
+    val
+}
+
 #[derive(Serialize)]
 struct Hardware {
     cpu_name: String,
@@ -451,7 +484,11 @@ pub extern "C" fn get_hardware_info(buf: *mut u8, len: usize) -> i32 {
         drop(sys);
 
         let disks = hw_disks();
-        let (cpu_temp, gpu_temp, disk_temp) = hw_temps();
+        let (mut cpu_temp, gpu_temp, disk_temp) = hw_temps();
+        #[cfg(windows)]
+        if cpu_temp.is_none() {
+            cpu_temp = wmi_cpu_temp();
+        }
 
         ok(
             buf,
@@ -487,7 +524,11 @@ pub extern "C" fn get_hardware_metrics(buf: *mut u8, len: usize) -> i32 {
         let used_gb = round1(sys.used_memory() as f32 / 1073741824.0);
         drop(sys);
 
-        let (cpu_temp, gpu_temp, _) = hw_temps();
+        let (mut cpu_temp, gpu_temp, _) = hw_temps();
+        #[cfg(windows)]
+        if cpu_temp.is_none() {
+            cpu_temp = wmi_cpu_temp();
+        }
         #[cfg(windows)]
         let (gpu_load, nv_temp) = nvidia_stats();
         #[cfg(not(windows))]
