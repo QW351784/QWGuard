@@ -424,7 +424,7 @@ fn hw_temps() -> (Option<f32>, Option<f32>, Option<f32>) {
 #[cfg(windows)]
 fn wmi_cpu_temp() -> Option<f32> {
     use std::sync::Mutex;
-    static CACHE: Mutex<(i64, Option<f32>)> = Mutex::new((0, None));
+    static CACHE: Mutex<(u64, Option<f32>)> = Mutex::new((0, None));
     let now = crate::util::now_secs();
     if let Ok(g) = CACHE.lock() {
         if now - g.0 < 10 {
