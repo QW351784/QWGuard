@@ -86,9 +86,13 @@ public sealed partial class MainWindow : Window
 
     private string T(string key, string fallback)
     {
-        var lang = _lang == "hant" ? "zh" : _lang;
-        if (_dicts.TryGetValue(lang, out var map) && map.TryGetValue(key, out var value) && value.Length > 0)
-            return _lang == "hant" ? ToHant(value) : value;
+        if (_dicts.TryGetValue(_lang, out var map) && map.TryGetValue(key, out var value) && value.Length > 0)
+            return value;
+        if (_lang == "hant")
+        {
+            if (_dicts.TryGetValue("zh", out var zh) && zh.TryGetValue(key, out var zhValue) && zhValue.Length > 0)
+                return ToHant(zhValue);
+        }
         return fallback;
     }
 
@@ -348,7 +352,7 @@ public sealed partial class MainWindow : Window
         foreach (var tool in ToolItems)
         {
             var text = new StackPanel { Spacing = 2 };
-            text.Children.Add(new TextBlock { Text = _lang == "en" ? tool.En : tool.Zh, FontSize = 15, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+            text.Children.Add(new TextBlock { Text = ToolTitle(tool.Id, tool.En), FontSize = 15, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
             text.Children.Add(new TextBlock
             {
                 Text = ToolDesc(tool.Id), FontSize = 12, Opacity = 0.6, TextWrapping = TextWrapping.Wrap
@@ -372,6 +376,20 @@ public sealed partial class MainWindow : Window
         ContentPanel.Children.Add(list);
         ContentPanel.Children.Add(msg);
     }
+
+    private string ToolTitle(string id, string fallback) => id switch
+    {
+        "autorun" => T("toolAutorunTitle", fallback),
+        "processes" => T("toolProcessesTitle", fallback),
+        "network" => T("toolNetworkTitle", fallback),
+        "disk" => T("toolDiskTitle", fallback),
+        "shredder" => T("toolShredderTitle", fallback),
+        "registry" => T("toolRegistryTitle", fallback),
+        "shortcut_arrow" => T("toolArrowTitle", fallback),
+        "show_ext" => T("toolExtTitle", fallback),
+        "selfcheck" => T("toolSelfTitle", fallback),
+        _ => T("toolRuntimesTitle", fallback)
+    };
 
     private string ToolDesc(string id) => id switch
     {

@@ -774,12 +774,17 @@ class _ScanPageState extends State<ScanPage> {
       final threats = list.expand((m) => (m['threats'] as List?) ?? const <dynamic>[]).toList();
       final infected = d['infected'] == true;
       final canceled = d['canceled'] == true;
+      final scanFilesLabel = I18n.t('scanFiles');
+      final itemsLabel = I18n.t('items');
+      final abortedLabel = I18n.t('scanAborted');
+      final threatLabel = I18n.t('threatFound');
+      final noThreatLabel = I18n.t('noThreat');
       setState(() {
         if (list.isEmpty) {
           _results.add({
             'engine': 'QW 安全电脑管家 · 查杀引擎',
             'ok': true,
-            'message': d['empty'] == true ? '没有可扫描的文件' : '已跳过（白名单）',
+            'message': d['empty'] == true ? I18n.t('noScannable') : I18n.t('skippedWhitelist'),
             'infected': false,
             'threats': const [],
           });
@@ -787,9 +792,9 @@ class _ScanPageState extends State<ScanPage> {
           _results.add({
             'engine': 'QW 安全电脑管家 · 查杀引擎',
             'ok': true,
-            'message': '$scope · 扫描 $files 个文件'
-                '${canceled ? " · 已中止" : ""}'
-                '${infected ? " · 发现 ${threats.length} 项威胁" : " · 未发现威胁"}',
+            'message': '$scope · $scanFilesLabel $files $itemsLabel'
+                '${canceled ? " · $abortedLabel" : ""}'
+                '${infected ? " · $threatLabel ${threats.length} $itemsLabel" : " · $noThreatLabel"}',
             'infected': infected,
             'threats': threats,
           });
@@ -807,7 +812,7 @@ class _ScanPageState extends State<ScanPage> {
       _results.add({
         'engine': 'QW 安全电脑管家 · 查杀引擎',
         'ok': false,
-        'message': r['message']?.toString() ?? '失败',
+        'message': r['message']?.toString() ?? I18n.t('scanFailed'),
         'infected': false,
         'threats': const [],
       });
@@ -982,9 +987,9 @@ class _ScanPageState extends State<ScanPage> {
                   Row(children: [
                     const Icon(Icons.gpp_maybe_rounded, color: Colors.redAccent, size: 26),
                     const SizedBox(width: 10),
-                    const Expanded(
-                      child: Text('发现威胁',
-                          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                    Expanded(
+                      child: Text(I18n.t('threatFound'),
+                          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
                     ),
                   ]),
                   const SizedBox(height: 12),
@@ -1005,7 +1010,7 @@ class _ScanPageState extends State<ScanPage> {
                   InkWell(
                     onTap: () => setS(() => expanded = !expanded),
                     child: Row(mainAxisSize: MainAxisSize.min, children: [
-                      Text(expanded ? '收起详情' : '展开详情',
+                      Text(expanded ? I18n.t('collapse') : I18n.t('expand'),
                           style: const TextStyle(fontSize: 11.5)),
                       Icon(expanded ? Icons.expand_less_rounded : Icons.expand_more_rounded,
                           size: 16),
@@ -1197,8 +1202,8 @@ class _ScanPageState extends State<ScanPage> {
                                   Text(
                                     ok
                                         ? (infected
-                                            ? (I18n.lang == 'en' ? 'Threat found' : '发现威胁')
-                                            : (I18n.lang == 'en' ? 'No threat' : '未发现威胁'))
+                                            ? I18n.t('threatFound')
+                                            : I18n.t('noThreat'))
                                         : r['message'].toString(),
                                     style: TextStyle(fontSize: 12, color: isDark ? Colors.white54 : Colors.black54),
                                   ),

@@ -1,6 +1,6 @@
 # QWGuard 1.2.0 多平台构建矩阵
 
-更新时间：2026-12-07 17:15
+更新时间：2026-12-12
 
 ## 第 3 项：Windows / Linux / macOS 六个平台产物
 
@@ -38,7 +38,14 @@ Linux：`app/linux/runner/my_application.cc` 设置 `fl_dart_project_set_enable_
 
 macOS：`app/macos/Runner/Info.plist` 增加 `FLTEnableImpeller=true`。
 
+## 第 2 项：Rust std 双路径补丁
+
+`native/patches/windows7-runtime/` 提供 Win x64 的 Mutex/Condvar 运行时双路径：Win10/11 走 SRWLOCK/CONDITION_VARIABLE，旧系统走 CRITICAL_SECTION/信号量，函数通过 `GetProcAddress` 动态加载，避免静态导入导致旧系统加载失败。
+
+本轮已把补丁接进 `build-windows-task4.yml` 的正式 x64 构建：nightly + rust-src + `-Z build-std=std,panic_abort`，并在构建后检查 `toolkit_native.dll`、`qw_setup.exe` 导入表，禁止出现静态 SRW/CondVar 导入。
+
 ## 下一步
 
-1. 第 4 项：真实 Windows 10/11 环境跑 `QWGuard-Setup-task4.exe`，验证安装、启动、快捷方式和 D3D11 降级。
-2. 第 4 项：补 WinUI 3、GTK4、SwiftUI 壳层；Flutter 档已支持简中/繁中/英/日/韩，首次启动按系统区域自动选择。
+1. 第 4 项：真实 Windows 10/11 GPU 机器验证 `render-backend.txt=d3d12`、Impeller D3D12 窗口可创建、应用存活。
+2. 第 2 项：在 Win7/8.1 真机跑 runtime-sync 测试，确认走 CRITICAL_SECTION/信号量路径。
+3. 发布硬化：安装器代码签名与 SmartScreen 信誉。

@@ -57,10 +57,9 @@ impl Lang {
         let get = |code: &str| self.dicts.get(code).and_then(|d| d.get(key)).cloned();
         match self.code.as_str() {
             "en" => get("en").or_else(|| get("zh")).unwrap_or_else(|| fallback.into()),
-            "hant" => {
-                let zh = get("zh").unwrap_or_else(|| fallback.into());
-                self.to_hant(&zh)
-            }
+            "hant" => get("hant")
+                .or_else(|| get("zh").map(|s| self.to_hant(&s)))
+                .unwrap_or_else(|| fallback.into()),
             "ja" => get("ja")
                 .or_else(|| get("en"))
                 .or_else(|| get("zh"))
