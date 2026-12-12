@@ -79,7 +79,7 @@ class Ui {
   /// 只走重绘、不走 widget 重建；几十个玻璃控件叠加时也不会各开一个 vsync。
   static final ValueNotifier<double> tick = ValueNotifier<double>(0);
 
-  /// 是否进入「静止省电」：用户 3 秒没操作就把全局时钟停掉，
+  /// 是否进入「静止省电」：用户 2 秒没操作就把全局时钟停掉，
   /// 让 4060/3060 这类笔记本空闲时从 20% GPU 掉到 1~2%。
   /// 指针按下、切页、窗口恢复时再唤醒。
   static final ValueNotifier<bool> idle = ValueNotifier<bool>(false);

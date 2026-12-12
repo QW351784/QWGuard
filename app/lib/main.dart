@@ -560,7 +560,7 @@ class _ShellState extends State<Shell>
       Ui.idle.value = false;
       _syncTicker();
     }
-    _idleTimer = Timer(const Duration(seconds: 3), () {
+    _idleTimer = Timer(const Duration(seconds: 2), () {
       _idle = true;
       Ui.idle.value = true;
       _syncTicker();
@@ -568,7 +568,7 @@ class _ShellState extends State<Shell>
   }
 
   void _syncTicker() {
-    // 窗口失焦/最小化/静止 3 秒后直接停掉全局时钟：用户在别的程序里干活，
+    // 窗口失焦/最小化/静止 2 秒后直接停掉全局时钟：用户在别的程序里干活，
     // 管家不该还在后台每 33ms 重绘呼吸光/光斑。
     final need = Ui.perFrameActive && !_animPaused && !_idle;
     if (need && _tickerTimer == null) {
