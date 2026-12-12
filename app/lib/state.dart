@@ -93,6 +93,10 @@ class Ui {
   static final ValueNotifier<Offset> burstAt = ValueNotifier<Offset>(
     Offset.zero,
   );
+
+  /// 全局 U 盘插拔事件：Shell 每 3 秒枚举一次可移动盘，发现新盘后把盘符
+  /// 写进这里；查杀页即使还没被创建也能收到，自动跳到查杀页并弹选择窗。
+  static final ValueNotifier<String?> usbRequest = ValueNotifier<String?>(null);
   static void burst(Offset p) {
     burstAt.value = p;
     burstSeq.value++;

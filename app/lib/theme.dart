@@ -12,12 +12,12 @@ import 'state.dart';
 enum MatStyle { auto, mica, aero, glass, solid }
 
 MatStyle currentMatStyle() => switch (Ui.material.value) {
-  'mica' => MatStyle.mica,
-  'aero' => MatStyle.aero,
-  'glass' => MatStyle.glass,
-  'solid' => MatStyle.solid,
-  _ => MatStyle.auto,
-};
+      'mica' => MatStyle.mica,
+      'aero' => MatStyle.aero,
+      'glass' => MatStyle.glass,
+      'solid' => MatStyle.solid,
+      _ => MatStyle.auto,
+    };
 
 /// 苹果式连续曲率圆角（squircle）的路径
 ///
@@ -204,9 +204,8 @@ class AppTheme {
       colorSchemeSeed: seed,
       // 不能是 transparent：Scaffold、Dialog 的默认底色都从这里取，
       // 写成透明以后，凡是没自己画底色的页面（OOBE、安装向导）一律透出桌面。
-      scaffoldBackgroundColor: isDark
-          ? const Color(0xFF14171D)
-          : const Color(0xFFF4F7FB),
+      scaffoldBackgroundColor:
+          isDark ? const Color(0xFF14171D) : const Color(0xFFF4F7FB),
       fontFamily: 'NotoSansSC',
       // 只挂一个 NotoSansSC 太单薄：这个子集字体不含 emoji、部分数学符号和生僻标点，
       // 遇到就走 .notdef（豆腐块）或者引擎的缺字形回退 —— 用户看到的就是文字下面
@@ -237,18 +236,18 @@ class AppTheme {
   /// 这里逐个 copyWith，把三件套一起压成 none / transparent / solid。
   static TextTheme _cleanTextTheme(TextTheme t, bool isDark) {
     TextStyle? f(TextStyle? s) => s?.copyWith(
-      decoration: TextDecoration.none,
-      decorationColor: Colors.transparent,
-      decorationStyle: TextDecorationStyle.solid,
-      // 柔边：极轻的同色阴影把字形外缘化开一点，不是投影。
-      shadows: [
-        Shadow(
-          color: Colors.black.withOpacity(isDark ? 0.45 : 0.10),
-          blurRadius: 3.0,
-          offset: const Offset(0, 1),
-        ),
-      ],
-    );
+          decoration: TextDecoration.none,
+          decorationColor: Colors.transparent,
+          decorationStyle: TextDecorationStyle.solid,
+          // 柔边：极轻的同色阴影把字形外缘化开一点，不是投影。
+          shadows: [
+            Shadow(
+              color: Colors.black.withOpacity(isDark ? 0.45 : 0.10),
+              blurRadius: 3.0,
+              offset: const Offset(0, 1),
+            ),
+          ],
+        );
     return TextTheme(
       displayLarge: f(t.displayLarge),
       displayMedium: f(t.displayMedium),
@@ -399,8 +398,7 @@ class LiquidGlass extends StatelessWidget {
     // 但安装/卸载向导是 forceGlass（全局材质可能是 auto），那边必须出玻璃。
     // 云母档不再叠 BackdropFilter：DWM 已经做了整窗 Mica，
     // 再给每张卡做一次模糊就是重复合成，用户看到的是「玻璃和云母打两层」。
-    final blurOn =
-        !solidLike &&
+    final blurOn = !solidLike &&
         !micaLike &&
         (!autoLike || forceGlass) &&
         Ui.realtimeBlur.value;
@@ -537,40 +535,40 @@ class LiquidGlass extends StatelessWidget {
       // 以前是「一层彩色大阴影」，玻璃才会显得像塑料板浮在半空。
       shadows = glass
           ? (isDark
-                ? [
-                    BoxShadow(
-                      color: Colors.black.withOpacity(0.20),
-                      blurRadius: 3,
-                      offset: const Offset(0, 1),
-                    ),
-                    BoxShadow(
-                      color: Colors.black.withOpacity(0.15),
-                      blurRadius: 14,
-                      offset: const Offset(0, 6),
-                    ),
-                    BoxShadow(
-                      color: Colors.black.withOpacity(0.12),
-                      blurRadius: 38,
-                      offset: const Offset(0, 16),
-                    ),
-                  ]
-                : [
-                    BoxShadow(
-                      color: Colors.black.withOpacity(0.05),
-                      blurRadius: 3,
-                      offset: const Offset(0, 1),
-                    ),
-                    BoxShadow(
-                      color: Colors.black.withOpacity(0.06),
-                      blurRadius: 14,
-                      offset: const Offset(0, 6),
-                    ),
-                    BoxShadow(
-                      color: Colors.black.withOpacity(0.05),
-                      blurRadius: 38,
-                      offset: const Offset(0, 16),
-                    ),
-                  ])
+              ? [
+                  BoxShadow(
+                    color: Colors.black.withOpacity(0.20),
+                    blurRadius: 3,
+                    offset: const Offset(0, 1),
+                  ),
+                  BoxShadow(
+                    color: Colors.black.withOpacity(0.15),
+                    blurRadius: 14,
+                    offset: const Offset(0, 6),
+                  ),
+                  BoxShadow(
+                    color: Colors.black.withOpacity(0.12),
+                    blurRadius: 38,
+                    offset: const Offset(0, 16),
+                  ),
+                ]
+              : [
+                  BoxShadow(
+                    color: Colors.black.withOpacity(0.05),
+                    blurRadius: 3,
+                    offset: const Offset(0, 1),
+                  ),
+                  BoxShadow(
+                    color: Colors.black.withOpacity(0.06),
+                    blurRadius: 14,
+                    offset: const Offset(0, 6),
+                  ),
+                  BoxShadow(
+                    color: Colors.black.withOpacity(0.05),
+                    blurRadius: 38,
+                    offset: const Offset(0, 16),
+                  ),
+                ])
           : [
               BoxShadow(
                 color: Colors.black.withOpacity(isDark ? 0.30 : 0.08),
@@ -636,13 +634,12 @@ class LiquidGlass extends StatelessWidget {
             final double sigma = aeroLike
                 ? (isDark ? 22 : 28)
                 : micaLike
-                ? (isDark ? 10 : 14)
-                : (isDark ? 4 : 5);
+                    ? (isDark ? 10 : 14)
+                    : (isDark ? 4 : 5);
             b = ClipPath(
               clipper: clipper,
               child: BackdropFilter(
-                filter:
-                    shaderFilter ??
+                filter: shaderFilter ??
                     ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
                 child: b,
               ),
@@ -790,10 +787,10 @@ class _LiquidButtonState extends State<LiquidButton> {
                       color: widget.primary
                           ? Colors.white.withOpacity(enabled ? 1 : 0.6)
                           : (isDark
-                                ? Colors.white.withOpacity(enabled ? 1 : 0.5)
-                                : Colors.black87.withOpacity(
-                                    enabled ? 1 : 0.4,
-                                  )),
+                              ? Colors.white.withOpacity(enabled ? 1 : 0.5)
+                              : Colors.black87.withOpacity(
+                                  enabled ? 1 : 0.4,
+                                )),
                     ),
                   ),
                 ],
@@ -809,7 +806,7 @@ class _LiquidButtonState extends State<LiquidButton> {
 /// 按钮背后的呼吸辉光：只重绘，不重建按钮。
 class _ButtonGlowPainter extends CustomPainter {
   _ButtonGlowPainter({required this.color})
-    : super(repaint: Listenable.merge([Ui.tick, Ui.on('glow')]));
+      : super(repaint: Listenable.merge([Ui.tick, Ui.on('glow')]));
   final Color color;
 
   @override
@@ -1291,7 +1288,7 @@ class _RayTracePainter extends CustomPainter {
   final bool dark;
 
   _RayTracePainter({required this.radius, required this.dark})
-    : super(repaint: Ui.tick);
+      : super(repaint: Ui.tick);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1335,19 +1332,18 @@ class _RayTracePainter extends CustomPainter {
       ..close();
     final beamPaint = Paint()
       ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 22)
-      ..shader =
-          LinearGradient(
-            begin: Alignment.centerLeft,
-            end: Alignment.centerRight,
-            colors: [
-              Colors.white.withOpacity(0.0),
-              Colors.white.withOpacity(dark ? 0.05 : 0.11),
-              Colors.white.withOpacity(0.0),
-            ],
-            stops: const [0.0, 0.5, 1.0],
-          ).createShader(
-            Rect.fromLTWH(beamX, 0, size.width * 0.13 + skew, size.height),
-          );
+      ..shader = LinearGradient(
+        begin: Alignment.centerLeft,
+        end: Alignment.centerRight,
+        colors: [
+          Colors.white.withOpacity(0.0),
+          Colors.white.withOpacity(dark ? 0.05 : 0.11),
+          Colors.white.withOpacity(0.0),
+        ],
+        stops: const [0.0, 0.5, 1.0],
+      ).createShader(
+        Rect.fromLTWH(beamX, 0, size.width * 0.13 + skew, size.height),
+      );
     canvas.drawPath(beam, beamPaint);
 
     // 焦散：底部一道很淡的弧形聚光，位置固定在右下（模拟主光来自左上）
@@ -1468,7 +1464,7 @@ class _RipplePainter extends CustomPainter {
   final ValueListenable<int> frame;
 
   _RipplePainter({required this.rs, required this.dark, required this.frame})
-    : super(repaint: frame);
+      : super(repaint: frame);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1791,15 +1787,15 @@ class QDialog extends StatelessWidget {
   });
 
   Widget _okButton(BuildContext context) => LiquidButton(
-    text: okText,
-    onTap: () {
-      if (onOk != null) {
-        onOk!();
-      } else {
-        Navigator.of(context).pop(true);
-      }
-    },
-  );
+        text: okText,
+        onTap: () {
+          if (onOk != null) {
+            onOk!();
+          } else {
+            Navigator.of(context).pop(true);
+          }
+        },
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -1827,6 +1823,21 @@ class QDialog extends StatelessWidget {
                       ),
                     ),
                   ),
+                  // 截图里的“设置密码”只有取消/保存，没有右上角关闭，
+                  // 用户第一反应就是“没法关闭”。所有带取消的 QDialog 都补一个 X，
+                  // 语义等同取消，不改变原来的按钮布局。
+                  if (cancelText != null)
+                    IconButton(
+                      tooltip: '关闭',
+                      visualDensity: VisualDensity.compact,
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(
+                        minWidth: 32,
+                        minHeight: 32,
+                      ),
+                      icon: const Icon(Icons.close_rounded, size: 18),
+                      onPressed: () => Navigator.of(context).pop(false),
+                    ),
                 ],
               ),
               const SizedBox(height: 12),

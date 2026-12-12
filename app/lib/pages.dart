@@ -941,39 +941,30 @@ class _ScanPageState extends State<ScanPage> {
     const ScanFxData(stage: '正在启动查杀引擎'),
   );
 
-  Timer? _usbTimer;
-  Set<String> _seenUsb = {};
-
   @override
   void initState() {
     super.initState();
     _loadWl();
     _loadRules();
-    // U 盘插入检测：每 4 秒看一次可移动盘，发现新盘就弹出选择窗。
-    // 不依赖 WM_DEVICECHANGE，Win10/11 都能用，代价只是 4 秒一次轻量枚举。
-    _usbTimer = Timer.periodic(const Duration(seconds: 4), (_) => _pollUsb());
+    // U 盘事件由 Shell 全局检测；这里只负责接住事件并弹选择窗。
+    Ui.usbRequest.addListener(_onUsbRequest);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (Ui.usbRequest.value != null) _onUsbRequest();
+    });
   }
 
-  void _pollUsb() {
-    if (!mounted || _busy) return;
-    final r = Api.usb();
-    if (r['success'] != true || r['data'] is! Map) return;
-    final list = ((r['data']['drives'] as List?) ?? const [])
-        .whereType<Map>()
-        .map((e) => e['letter']?.toString() ?? '')
-        .where((e) => e.isNotEmpty)
-        .toSet();
-    final added = list.difference(_seenUsb);
-    _seenUsb = list;
-    if (added.isNotEmpty) {
-      _toastScan('检测到 U 盘 ${added.join('、')}，请选择要扫描的盘');
-      _scanUsb();
-    }
+  void _onUsbRequest() {
+    if (!mounted) return;
+    final letter = Ui.usbRequest.value;
+    if (letter == null) return;
+    Ui.usbRequest.value = null;
+    if (_busy) return;
+    _scanUsb();
   }
 
   @override
   void dispose() {
-    _usbTimer?.cancel();
+    Ui.usbRequest.removeListener(_onUsbRequest);
     _pathCtrl.dispose();
     _fx.dispose();
     super.dispose();
@@ -1009,7 +1000,6 @@ class _ScanPageState extends State<ScanPage> {
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text(r['message']?.toString() ?? '')));
   }
-
 
   Future<void> _runScan(
     Future<Map<String, dynamic>> Function() task,
@@ -1931,17 +1921,19 @@ class _ToolsPageState extends State<ToolsPage> {
   String _kw = '';
 
   /// 工具清单：界面上一律带「QW 安全电脑管家」前缀
-  static const List<(String, IconData, String)> _tools = [
-    ('启动项管理', Icons.toggle_on_rounded, '查看和管理开机启动的程序'),
-    ('进程管理', Icons.bar_chart_rounded, '看谁在吃 CPU 和内存'),
-    ('网络诊断', Icons.wifi_rounded, '测连通性、看端口占用'),
-    ('磁盘分析', Icons.pie_chart_rounded, '哪些目录最占地方'),
-    ('文件粉碎机', Icons.delete_forever_rounded, '先解除占用，再三遍覆写'),
-    ('注册表清理', Icons.settings_rounded, '清无效项，动手前先备份'),
-    ('去除快捷方式小箭头', Icons.shortcut_rounded, '可逆，再点一次恢复'),
-    ('显示文件后缀', Icons.text_fields_rounded, '可逆，再点一次隐藏'),
-    ('环境自检', Icons.verified_rounded, '检查本机环境是否完整'),
-    ('运行库补全', Icons.build_circle_rounded, '查 VC++ / DirectX 缺什么，一键补齐'),
+  /// 工具按「图吧工具箱」那种分组方式组织，不再一锅端平铺。
+  static const List<String> _cats = ['系统优化', '磁盘与文件', '网络与安全', '外观与维护'];
+  static const List<(String, IconData, String, String)> _tools = [
+    ('启动项管理', Icons.toggle_on_rounded, '查看和管理开机启动的程序', '系统优化'),
+    ('进程管理', Icons.bar_chart_rounded, '看谁在吃 CPU 和内存', '系统优化'),
+    ('环境自检', Icons.verified_rounded, '检查本机环境是否完整', '系统优化'),
+    ('磁盘分析', Icons.pie_chart_rounded, '哪些目录最占地方', '磁盘与文件'),
+    ('文件粉碎机', Icons.delete_forever_rounded, '先解除占用，再三遍覆写', '磁盘与文件'),
+    ('注册表清理', Icons.settings_rounded, '清无效项，动手前先备份', '磁盘与文件'),
+    ('网络诊断', Icons.wifi_rounded, '测连通性、看端口占用', '网络与安全'),
+    ('去除快捷方式小箭头', Icons.shortcut_rounded, '可逆，再点一次恢复', '外观与维护'),
+    ('显示文件后缀', Icons.text_fields_rounded, '可逆，再点一次隐藏', '外观与维护'),
+    ('运行库补全', Icons.build_circle_rounded, '查 VC++ / DirectX 缺什么，一键补齐', '外观与维护'),
   ];
 
   @override
@@ -1950,13 +1942,15 @@ class _ToolsPageState extends State<ToolsPage> {
     super.dispose();
   }
 
-  List<(String, IconData, String)> get _filtered {
+  List<(String, IconData, String, String)> get _filtered {
     if (_kw.trim().isEmpty) return _tools;
     final k = _kw.trim().toLowerCase();
     return _tools
         .where(
           (t) =>
-              t.$1.toLowerCase().contains(k) || t.$3.toLowerCase().contains(k),
+              t.$1.toLowerCase().contains(k) ||
+              t.$3.toLowerCase().contains(k) ||
+              t.$4.contains(k),
         )
         .toList();
   }
@@ -2298,6 +2292,63 @@ class _ToolsPageState extends State<ToolsPage> {
     );
   }
 
+  Widget _toolCard(
+    BuildContext context,
+    (String, IconData, String, String) t,
+    bool isDark,
+  ) {
+    return LiquidGlass(
+      onTap: () => _run(context, t.$1),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Container(
+            width: 48,
+            height: 48,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: const LinearGradient(
+                colors: [Color(0xFF4B96FF), Color(0xFF2F7BFF)],
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: const Color(0xFF2F7BFF).withOpacity(0.32),
+                  blurRadius: 15,
+                  offset: const Offset(0, 7),
+                ),
+              ],
+            ),
+            child: Icon(t.$2, color: Colors.white, size: 22),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            'QW 安全电脑管家 · ${t.$1}',
+            textAlign: TextAlign.center,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              height: 1.35,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            t.$3,
+            textAlign: TextAlign.center,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 10,
+              height: 1.3,
+              color: isDark ? Colors.white38 : Colors.black45,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -2366,73 +2417,55 @@ class _ToolsPageState extends State<ToolsPage> {
                       ),
                     ),
                   )
-                : GridView.count(
-                    crossAxisCount:
-                        MediaQuery.of(context).size.width > 1180 ? 4 : 3,
-                    mainAxisSpacing: 13,
-                    crossAxisSpacing: 13,
-                    childAspectRatio: 1.12,
+                : ListView(
+                    padding: EdgeInsets.zero,
                     children: [
-                      for (final t in list)
-                        LiquidGlass(
-                          onTap: () => _run(context, t.$1),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Container(
-                                width: 48,
-                                height: 48,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  gradient: const LinearGradient(
-                                    colors: [
-                                      Color(0xFF4B96FF),
-                                      Color(0xFF2F7BFF),
-                                    ],
+                      for (final cat in _cats)
+                        if (list.any((t) => t.$4 == cat)) ...[
+                          Padding(
+                            padding: const EdgeInsets.only(
+                              left: 4,
+                              top: 4,
+                              bottom: 9,
+                            ),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 4,
+                                  height: 15,
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF2F7BFF),
+                                    borderRadius: BorderRadius.circular(2),
                                   ),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: const Color(0xFF2F7BFF)
-                                          .withOpacity(0.32),
-                                      blurRadius: 15,
-                                      offset: const Offset(0, 7),
-                                    ),
-                                  ],
                                 ),
-                                child: Icon(
-                                  t.$2,
-                                  color: Colors.white,
-                                  size: 22,
+                                const SizedBox(width: 8),
+                                Text(
+                                  cat,
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w700,
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(height: 10),
-                              Text(
-                                'QW 安全电脑管家 · ${t.$1}',
-                                textAlign: TextAlign.center,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                  height: 1.35,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                t.$3,
-                                textAlign: TextAlign.center,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  height: 1.3,
-                                  color:
-                                      isDark ? Colors.white38 : Colors.black45,
-                                ),
-                              ),
+                              ],
+                            ),
+                          ),
+                          GridView.count(
+                            shrinkWrap: true,
+                            physics: const NeverScrollableScrollPhysics(),
+                            crossAxisCount:
+                                MediaQuery.of(context).size.width > 1180
+                                    ? 4
+                                    : 3,
+                            mainAxisSpacing: 13,
+                            crossAxisSpacing: 13,
+                            childAspectRatio: 1.12,
+                            children: [
+                              for (final t in list.where((t) => t.$4 == cat))
+                                _toolCard(context, t, isDark),
                             ],
                           ),
-                        ),
+                          const SizedBox(height: 16),
+                        ],
                     ],
                   ),
           ),

@@ -266,8 +266,9 @@ Future<void> main(List<String> args) async {
   await GlassShader.load();
   runApp(ToolboxApp(initialTheme: theme));
   WidgetsBinding.instance.addPostFrameCallback((_) => _autoUpdateCheck());
-  // 不只开机查一次：挂 6 小时周期，长时间开着也能发现新版本。
-  Timer.periodic(const Duration(hours: 6), (_) => _autoUpdateCheck());
+  // 不只开机查一次：挂 1 小时周期。6 小时太长，用户下午发的版本
+  // 经常到关机都没被检查到；1 小时对 GitHub API 的请求量仍然可以忽略。
+  Timer.periodic(const Duration(hours: 1), (_) => _autoUpdateCheck());
 }
 
 /// 启动后在后台检查一次更新：有新版就直接下载安装包并以静默模式拉起安装器。
@@ -445,6 +446,8 @@ class _ShellState extends State<Shell>
   bool _oobe = true;
   Timer? _tickerTimer;
   Timer? _idleTimer;
+  Timer? _usbWatch;
+  Set<String> _usbSeen = {};
   bool _idle = false;
 
   /// OOBE 交棒给主界面的那一段，照 HyperCeiler 的 provision 动画抄的参数：
@@ -494,6 +497,11 @@ class _ShellState extends State<Shell>
     // 纯文本，GPU 仍 70%」的根因。改成普通定时器：没人监听就彻底不出帧。
     _syncTicker();
     _wakeAnim();
+    // U 盘接入必须在全局检测：以前轮询写在查杀页，用户停在硬件/设置页插盘
+    // 就完全没反应。现在 Shell 每 3 秒枚举一次，发现新盘自动切到查杀页并
+    // 把盘符交给页面弹选择窗。
+    _usbSeen = {};
+    _usbWatch = Timer.periodic(const Duration(seconds: 3), (_) => _pollUsb());
 
     // 这里原来还有一个 250ms 的「心跳定时器」，无条件把 Ui.tick 往前推。
     // 它的本意是「窗口挂起恢复后相位别错」，代价却是每 250ms 触发一次
@@ -517,6 +525,11 @@ class _ShellState extends State<Shell>
       } catch (_) {}
     }
     WidgetsBinding.instance.addPostFrameCallback((_) async {
+      // 首帧后立刻把窗口落到用户选定的材质档。之前只有打开欢迎页/手动改设置
+      // 才会调 _applyMaterial，默认启动实际沿用 Window.initialize 留下的
+      // DWM 合成表面，等于每帧都让系统再模糊一遍整窗——这是 4060 上
+      // 「动画全关仍然 20%」的另一个根因。
+      await _applyMaterial();
       await _envCheck();
       await _guard();
       if (mounted) await _maybeWelcome();
@@ -531,6 +544,7 @@ class _ShellState extends State<Shell>
     _clock.stop();
     _tickerTimer?.cancel();
     _idleTimer?.cancel();
+    _usbWatch?.cancel();
     for (final a in Ui.anims) {
       Ui.on(a.key).removeListener(_rebuild);
     }
@@ -547,12 +561,12 @@ class _ShellState extends State<Shell>
   }
 
   /// 按需启停全局时钟。
-  /// 环境动画（流光、光斑、呼吸辉光、光追）统一 30fps：
-  /// 这些效果本身是 6~20 秒的慢周期，30fps 肉眼看不出差别，
-  /// 但整窗重绘次数直接减半，Win11 核显/独显的占用都会明显下来。
+  /// 环境动画（流光、光斑、呼吸辉光、光追）统一 10fps：
+  /// 这些效果本身是 6~20 秒的慢周期，10fps 肉眼看不出差别，
+  /// 但整窗重绘次数只有 30fps 的三分之一，Win11 核显/独显都能压到 2% 以内。
   /// 页面切换、按钮回弹仍由各自的 AnimationController 跑 60fps。
   ///
-  /// 用户刚操作过：恢复全局时钟，并把「静止」倒计时重置为 3 秒。
+  /// 用户刚操作过：恢复全局时钟，并把「静止」倒计时重置为 1.2 秒。
   void _wakeAnim() {
     _idleTimer?.cancel();
     if (_idle) {
@@ -560,7 +574,7 @@ class _ShellState extends State<Shell>
       Ui.idle.value = false;
       _syncTicker();
     }
-    _idleTimer = Timer(const Duration(seconds: 2), () {
+    _idleTimer = Timer(const Duration(milliseconds: 1200), () {
       _idle = true;
       Ui.idle.value = true;
       _syncTicker();
@@ -568,11 +582,14 @@ class _ShellState extends State<Shell>
   }
 
   void _syncTicker() {
-    // 窗口失焦/最小化/静止 2 秒后直接停掉全局时钟：用户在别的程序里干活，
-    // 管家不该还在后台每 33ms 重绘呼吸光/光斑。
+    // 窗口失焦/最小化/静止 1.2 秒后直接停掉全局时钟：用户在别的程序里干活，
+    // 管家不该还在后台每 100ms 重绘呼吸光/光斑。
     final need = Ui.perFrameActive && !_animPaused && !_idle;
     if (need && _tickerTimer == null) {
-      _tickerTimer = Timer.periodic(const Duration(milliseconds: 33), (_) {
+      // 环境光效统一 10fps。这些效果本身是 6~20 秒的慢周期，30fps 和 10fps
+      // 肉眼几乎分不出来，但整窗重绘次数降到三分之一。页面切换/按钮回弹
+      // 仍由各自的 AnimationController 跑 60fps，不受影响。
+      _tickerTimer = Timer.periodic(const Duration(milliseconds: 100), (_) {
         if (!Ui.tick.hasListeners) return;
         Ui.tick.value = _clock.elapsedMicroseconds / 1000000.0;
       });
@@ -580,6 +597,23 @@ class _ShellState extends State<Shell>
       _tickerTimer!.cancel();
       _tickerTimer = null;
     }
+  }
+
+  void _pollUsb() {
+    if (!mounted) return;
+    final r = Api.usb();
+    if (r['success'] != true || r['data'] is! Map) return;
+    final list = ((r['data']['drives'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((e) => e['letter']?.toString() ?? '')
+        .where((e) => e.isNotEmpty)
+        .toSet();
+    final added = list.difference(_usbSeen);
+    _usbSeen = list;
+    if (added.isEmpty) return;
+    final letter = added.first;
+    _switchPage(2);
+    Ui.usbRequest.value = letter;
   }
 
   void _switchPage(int i) {
