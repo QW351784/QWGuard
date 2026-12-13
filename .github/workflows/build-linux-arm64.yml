@@ -91,6 +91,14 @@ jobs:
         working-directory: app
         run: flutter pub get
 
+      - name: Debug AOT snapshotter
+        run: |
+          G="/opt/flutter/bin/cache/artifacts/engine/linux-arm64-release/gen_snapshot"
+          file "$G" || true
+          ldd "$G" | head -20 || true
+          "$G" --help 2>&1 | head -25 || echo "help exit=$?"
+          "$G" --snapshot_kind=app-aot-elf --elf=/tmp/t.so /tmp/empty.dill 2>&1 | head -10 || echo "probe exit=$?"
+
       - name: Build Flutter Linux ARM64
         working-directory: app
         run: flutter build linux --release -v
