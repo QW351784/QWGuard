@@ -160,6 +160,41 @@ class SquircleClipper extends CustomClipper<Path> {
   bool shouldReclip(covariant SquircleClipper old) => old.radius != radius;
 }
 
+/// 和 SquircleClipper 用同一条路径画描边，避免「裁了 squircle、边框还是直角」。
+class SquircleBorderPainter extends CustomPainter {
+  final Color color;
+  final double radius;
+  final double width;
+  const SquircleBorderPainter({
+    required this.color,
+    required this.radius,
+    this.width = 1.2,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.width <= width || size.height <= width) return;
+    // 描边居中会有一半被 ClipPath 裁掉，所以路径向内缩半个线宽。
+    final rect = Rect.fromLTWH(
+      width / 2,
+      width / 2,
+      size.width - width,
+      size.height - width,
+    );
+    final path = squirclePath(rect, radius);
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = width
+      ..color = color
+      ..isAntiAlias = true;
+    canvas.drawPath(path, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant SquircleBorderPainter old) =>
+      old.color != color || old.radius != radius || old.width != width;
+}
+
 /// 阴影必须和卡片用同一条 squircle 路径，否则圆角卡片下面是直角影子。
 class _SquircleShadow extends CustomPainter {
   final List<BoxShadow> shadows;

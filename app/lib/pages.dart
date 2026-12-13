@@ -23,6 +23,22 @@ String _num0(dynamic v) {
   return n.toStringAsFixed(0);
 }
 
+/// 设置页要读的几组原生配置一次性在后台 isolate 里取完。
+/// 这些 FFI 调用在 Windows 上可能被注册表/磁盘/驱动枚举卡住几百毫秒，
+/// 以前直接在 UI isolate 里串行调用，切到设置页就会整窗「未响应」。
+Map<String, dynamic> _settingsBundleTask() {
+  return {
+    'cfg': Api.settings(),
+    'wl': Api.whitelist(),
+    'cpu': Api.cpuProfile(),
+    'sec': Api.securitySettings(),
+    'gpu': Api.gpu(),
+  };
+}
+
+Map<String, dynamic> _rulesStatusTask() => Api.rulesStatus();
+Map<String, dynamic> _whitelistTask() => Api.whitelist();
+
 /// 作者二维码：点一下放大，可双指/滚轮缩放。
 void _showQr(BuildContext context) {
   showDialog<void>(
@@ -970,16 +986,22 @@ class _ScanPageState extends State<ScanPage> {
     super.dispose();
   }
 
-  void _loadRules() {
-    final r = Api.rulesStatus();
+  Future<void> _loadRules() async {
+    Map<String, dynamic> r = const {};
+    try {
+      r = await Isolate.run(_rulesStatusTask);
+    } catch (_) {}
     final d = r['data'];
     if (d is Map && mounted) {
       setState(() => _rules = Map<String, dynamic>.from(d));
     }
   }
 
-  void _loadWl() {
-    final r = Api.whitelist();
+  Future<void> _loadWl() async {
+    Map<String, dynamic> r = const {};
+    try {
+      r = await Isolate.run(_whitelistTask);
+    } catch (_) {}
     if (r['success'] == true && r['data'] is Map) {
       _wlCount = ((r['data']['items'] as List?) ?? const []).length;
     }
@@ -3386,10 +3408,17 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Future<void> _loadAll() async {
     final sp = await SharedPreferences.getInstance();
-    final cfg = Api.settings();
-    final wl = Api.whitelist();
-    final cpu = Api.cpuProfile();
+    // 先在后台 isolate 把五组原生配置读回来，UI isolate 只做 setState。
+    Map<String, dynamic> bundle = const {};
+    try {
+      bundle = await Isolate.run(_settingsBundleTask);
+    } catch (_) {}
     if (!mounted) return;
+    final cfg = (bundle['cfg'] as Map?)?.cast<String, dynamic>() ?? const {};
+    final wl = (bundle['wl'] as Map?)?.cast<String, dynamic>() ?? const {};
+    final cpu = (bundle['cpu'] as Map?)?.cast<String, dynamic>() ?? const {};
+    final sec = (bundle['sec'] as Map?)?.cast<String, dynamic>() ?? const {};
+    final g = (bundle['gpu'] as Map?)?.cast<String, dynamic>() ?? const {};
     // 默认开启：首次启动/老配置没有这个键时，主动把 HKCU Run 项登记上，
     // 而不是只把开关画成「开」、注册表里其实没有。
     if (!sp.containsKey('autostart') && Platform.isWindows) {
@@ -3404,7 +3433,6 @@ class _SettingsPageState extends State<SettingsPage> {
       final pending = sp.getString('pending_update') ?? '';
       _updateMsg = pending.isEmpty ? '' : '发现新版本 $pending，点这里更新';
       _desktopFloat = sp.getBool('ui_desktop_float') ?? false;
-      final g = Api.gpu();
       if (g['success'] == true && g['data'] is Map) {
         _gpus = ((g['data']['gpus'] as List?) ?? const [])
             .map((e) => (e as Map).cast<String, dynamic>())
@@ -3421,7 +3449,6 @@ class _SettingsPageState extends State<SettingsPage> {
       if (cpu['success'] == true && cpu['data'] is Map) {
         _cpuMsg = '${cpu['data']['cores']} 核 · ${cpu['data']['note'] ?? ''}';
       }
-      final sec = Api.securitySettings();
       if (sec['success'] == true && sec['data'] is Map) {
         final d = sec['data'];
         _virusAction = d['virus_action']?.toString() ?? 'ask';

@@ -1040,12 +1040,16 @@ class _ShellState extends State<Shell>
           child: RepaintBoundary(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(18, 22, 18, 96),
-              child: ClipRRect(
-                // 外层已经由 Windows 原生窗口裁圆角；内层只要一个正常 22px
-                // 的圆角，不再用 6px 的「同心圆角」——那个在浅色底上会露出
-                // 四块近似直角的缺口，就是截图里的 R 角 bug。
-                borderRadius: BorderRadius.circular(22),
-                child: Container(
+              child: CustomPaint(
+                foregroundPainter: SquircleBorderPainter(
+                  color: const Color(0xFF2F7BFF).withOpacity(
+                    brightness == Brightness.dark ? 0.55 : 0.38,
+                  ),
+                  radius: 22,
+                ),
+                child: ClipPath(
+                  clipper: const SquircleClipper(22),
+                  child: Container(
                   decoration: BoxDecoration(
                     color: brightness == Brightness.dark
                         ? const Color(0xFF11151D)
@@ -1083,6 +1087,7 @@ class _ShellState extends State<Shell>
             ),
           ),
         ),
+      ),
 
         // 悬浮液态玻璃 Dock
         Positioned(

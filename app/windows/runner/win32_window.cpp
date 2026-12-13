@@ -3,38 +3,81 @@
 #include <dwmapi.h>
 #include <flutter_windows.h>
 
+#include <algorithm>
+#include <cmath>
+#include <vector>
+
 #include "resource.h"
 
 namespace {
 
-constexpr int kWindowCornerRadiusDip = 16;
+constexpr int kWindowCornerRadiusDip = 20;
+constexpr int kSquircleSegments = 20;
+constexpr double kPi = 3.14159265358979323846;
 
-/// 统一给顶层窗口钉上「圆角 + 可见边框」。
+/// 苹果那种连续曲率 squircle：|x|^n + |y|^n = 1，n 取 5 比正圆更接近 macOS。
+/// 这里把四个角离散成多边形，交给 SetWindowRgn 真正裁窗口，
+/// 不再使用 DWM 的 DWMWCP_ROUND（那只是正圆角，用户明确不要）。
+HRGN CreateSquircleRegion(int width, int height, int radius) {
+  if (width <= 0 || height <= 0) return nullptr;
+  const double r = std::min<double>(radius, std::min(width, height) / 2.0);
+  if (r <= 0.5) return nullptr;
+  const double n = 5.0;
+  const double exp = 2.0 / n;
+  std::vector<POINT> pts;
+  pts.reserve(kSquircleSegments * 4 + 8);
+  auto add = [&](double x, double y) {
+    POINT p{static_cast<LONG>(std::llround(x)),
+            static_cast<LONG>(std::llround(y))};
+    if (pts.empty() || pts.back().x != p.x || pts.back().y != p.y) {
+      pts.push_back(p);
+    }
+  };
+  auto corner = [&](double cx, double cy, double start, double end) {
+    for (int i = 0; i <= kSquircleSegments; ++i) {
+      const double t = start + (end - start) * i / kSquircleSegments;
+      const double c = std::cos(t);
+      const double s = std::sin(t);
+      const double sx = std::copysign(std::pow(std::abs(c), exp), c);
+      const double sy = std::copysign(std::pow(std::abs(s), exp), s);
+      add(cx + r * sx, cy + r * sy);
+    }
+  };
+
+  add(r, 0);
+  add(width - r, 0);
+  corner(width - r, r, -kPi / 2, 0);
+  add(width, height - r);
+  corner(width - r, height - r, 0, kPi / 2);
+  add(r, height);
+  corner(r, height - r, kPi / 2, kPi);
+  add(0, r);
+  corner(r, r, kPi, kPi * 1.5);
+
+  HRGN region = CreatePolygonRgn(pts.data(), static_cast<int>(pts.size()),
+                                 WINDING);
+  return region;
+}
+
+/// 统一给顶层窗口钉上「squircle + 可见边框」。
 /// flutter_acrylic 每次切材质都会重置 DWM 非客户区属性，只靠 Dart 端
 /// FindWindowW 调一次不够；放在 runner 里创建/改尺寸/改主题时都重钉。
 void ApplyWindowFrame(HWND window) {
   if (!window) return;
 
-  int pref = 2; // DWMWCP_ROUND
-  HRESULT hr = DwmSetWindowAttribute(window, 33, // DWMWA_WINDOW_CORNER_PREFERENCE
-                                     &pref, sizeof(pref));
-  if (SUCCEEDED(hr)) {
-    // COLORREF 是 0x00BBGGRR，不是 RGB 顺序。
-    COLORREF border = RGB(47, 123, 255);
-    DwmSetWindowAttribute(window, 34, // DWMWA_BORDER_COLOR
-                            &border, sizeof(border));
-    return;
-  }
+  // 先明确关掉 Win11 的 DWM 正圆角，避免它盖在我们自己的 squircle 区域上。
+  int pref = 1;  // DWMWCP_DONOTROUND
+  DwmSetWindowAttribute(window, 33, &pref, sizeof(pref));
 
-  // Windows 10：DWM 没有圆角属性，用窗口区域裁一个真正的圆角。
   RECT rc{};
   if (!GetWindowRect(window, &rc)) return;
   const int w = rc.right - rc.left;
   const int h = rc.bottom - rc.top;
   if (w <= 0 || h <= 0) return;
   const UINT dpi = GetDpiForWindow(window);
-  const int radius = static_cast<int>(kWindowCornerRadiusDip * (dpi / 96.0));
-  HRGN region = CreateRoundRectRgn(0, 0, w + 1, h + 1, radius * 2, radius * 2);
+  const int radius =
+      static_cast<int>(kWindowCornerRadiusDip * (dpi / 96.0));
+  HRGN region = CreateSquircleRegion(w, h, radius);
   if (region) {
     SetWindowRgn(window, region, TRUE);
     // SetWindowRgn 成功后 region 归系统所有，不能 DeleteObject。
@@ -241,6 +284,7 @@ Win32Window::MessageHandler(HWND hwnd,
 
       SetWindowPos(hwnd, nullptr, newRectSize->left, newRectSize->top, newWidth,
                    newHeight, SWP_NOZORDER | SWP_NOACTIVATE);
+      ApplyWindowFrame(hwnd);
 
       return 0;
     }

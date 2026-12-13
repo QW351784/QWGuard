@@ -110,9 +110,10 @@ pub extern "C" fn single_instance(buf: *mut u8, len: usize) -> i32 {
 }
 
 
-/// 给无边框主窗口显式打开 Windows 11 的原生圆角。
-/// 不依赖 DWM 的默认策略：某些显卡驱动/远程桌面会把无边框窗口按直角处理，
-/// 用户看到的就是「R 角只圆了一半」。
+/// 主窗口的圆角由 runner 用 SetWindowRgn 裁成连续曲率 squircle；
+/// 这里只负责把 Win11 的 DWM 正圆角关掉，避免它盖在自定义形状上。
+/// 不再写 DWMWA_BORDER_COLOR：边框由 Flutter 的 squircle 描边负责，
+/// DWM 那条边在部分驱动上会时有时无。
 #[no_mangle]
 pub extern "C" fn set_window_corners(title: *const c_char, buf: *mut u8, len: usize) -> i32 {
     crate::ffi_guard!(buf, len, {
@@ -139,8 +140,9 @@ pub extern "C" fn set_window_corners(title: *const c_char, buf: *mut u8, len: us
             let hwnd = unsafe { FindWindowW(PCWSTR::null(), PCWSTR(title_w.as_ptr())) };
             match hwnd {
                 Ok(h) => {
-                    let pref: i32 = 2; // DWMWCP_ROUND
-                    let r = unsafe {
+                    // DWMWCP_DONOTROUND：不要让 DWM 再套一层正圆角。
+                    let pref: i32 = 1;
+                    let _ = unsafe {
                         DwmSetWindowAttribute(
                             h.0 as isize,
                             33, // DWMWA_WINDOW_CORNER_PREFERENCE
@@ -148,26 +150,14 @@ pub extern "C" fn set_window_corners(title: *const c_char, buf: *mut u8, len: us
                             std::mem::size_of::<i32>() as u32,
                         )
                     };
-                    if r >= 0 {
-                        // 圆角有了但边框常被 DWM 默认色吃掉；给一条品牌蓝细边。
-                        // COLORREF = 0x00BBGGRR（RGB 47,123,255）。
-                        let border: u32 = 0x00FF7B2F;
-                        let _ = unsafe {
-                            DwmSetWindowAttribute(
-                                h.0 as isize,
-                                34, // DWMWA_BORDER_COLOR
-                                &border as *const u32 as *const core::ffi::c_void,
-                                std::mem::size_of::<u32>() as u32,
-                            )
-                        };
-                        return crate::ok(
-                            buf,
-                            len,
-                            "圆角与边框已开启",
-                            serde_json::json!({"round": true, "border": true}),
-                        );
-                    }
-                    return crate::fail(buf, len, -3, "DWM 圆角设置失败");
+                    // 即使 DWM 属性调用失败（Win10），runner 的 SetWindowRgn
+                    // 也已经把窗口裁成 squircle，所以这里按成功返回。
+                    return crate::ok(
+                        buf,
+                        len,
+                        "squircle 圆角已启用",
+                        serde_json::json!({"round": true, "squircle": true, "dwm": false}),
+                    );
                 }
                 Err(_) => return crate::fail(buf, len, -3, "未找到窗口"),
             }
