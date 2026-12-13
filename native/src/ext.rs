@@ -1147,9 +1147,9 @@ fn load_wl() -> Vec<String> {
         .unwrap_or_default()
 }
 
-fn save_wl(list: &[String]) {
-    let text = serde_json::to_string(list).unwrap_or_else(|_| "[]".into());
-    let _ = crate::write_atomic(&wl_path(), &text);
+fn save_wl(list: &[String]) -> Result<(), String> {
+    let text = serde_json::to_string(list).map_err(|e| format!("序列化白名单失败: {e}"))?;
+    crate::write_atomic(&wl_path(), &text).map_err(|e| format!("写入白名单失败: {e}"))?;
     if let Some(l) = WL_CACHE.get() {
         if let Ok(mut g) = l.write() {
             *g = list.to_vec();
@@ -1157,6 +1157,7 @@ fn save_wl(list: &[String]) {
     } else {
         let _ = WL_CACHE.set(std::sync::RwLock::new(list.to_vec()));
     }
+    Ok(())
 }
 
 // 白名单原来也是每扫一个文件读一次 JSON；改成内存缓存，增删时同步刷新。
@@ -1180,9 +1181,8 @@ pub fn is_whitelisted(path: &str) -> bool {
 #[no_mangle]
 pub extern "C" fn whitelist_add(path: *const c_char, buf: *mut u8, len: usize) -> i32 {
     crate::ffi_guard!(buf, len, {
-        if let Err(e) = crate::security::require_admin("添加白名单") {
-            return fail(buf, len, -5, &e);
-        }
+        // 白名单是当前用户的配置文件，不是系统级操作；以前要求管理员，
+        // 普通权限下点「添加」只会在后台失败，界面上看起来就是没反应。
         let Some(p) = cstr(path) else {
             return fail(buf, len, -1, "参数为空");
         };
@@ -1196,7 +1196,9 @@ pub extern "C" fn whitelist_add(path: *const c_char, buf: *mut u8, len: usize) -
         let mut list = load_wl();
         if !list.iter().any(|x| x.eq_ignore_ascii_case(&p)) {
             list.push(p.clone());
-            save_wl(&list);
+        }
+        if let Err(e) = save_wl(&list) {
+            return fail(buf, len, -3, &e);
         }
         ok(
             buf,
@@ -1210,15 +1212,14 @@ pub extern "C" fn whitelist_add(path: *const c_char, buf: *mut u8, len: usize) -
 #[no_mangle]
 pub extern "C" fn whitelist_remove(path: *const c_char, buf: *mut u8, len: usize) -> i32 {
     crate::ffi_guard!(buf, len, {
-        if let Err(e) = crate::security::require_admin("移除白名单") {
-            return fail(buf, len, -5, &e);
-        }
         let Some(p) = cstr(path) else {
             return fail(buf, len, -1, "参数为空");
         };
         let mut list = load_wl();
         list.retain(|x| !x.eq_ignore_ascii_case(&p));
-        save_wl(&list);
+        if let Err(e) = save_wl(&list) {
+            return fail(buf, len, -3, &e);
+        }
         ok(
             buf,
             len,
@@ -1490,7 +1491,9 @@ pub(crate) fn drives(kind: &str) -> Vec<PathBuf> {
             }
         }
     }
-    if out.is_empty() {
+    // 只有非 Windows 才退回根目录。Windows 上 U 盘没插时绝不能退回 "/"，
+    // 那会把 C:\ 当成 U 盘全盘扫一遍。
+    if out.is_empty() && !cfg!(windows) {
         let p = PathBuf::from("/");
         if p.exists() {
             out.push(p);
@@ -1878,7 +1881,15 @@ pub extern "C" fn scan_by_mode(
         let (roots, label): (Vec<PathBuf>, String) = match mode.as_str() {
             "quick" => (quick_dirs(), "快速扫描".to_string()),
             "full" => (drives("fixed"), "全盘扫描".to_string()),
-            "usb" => (drives("removable"), "U 盘扫描".to_string()),
+            "usb" => {
+                // 用户在 U 盘选择窗里指定了盘符就直接用它；没指定才枚举可移动盘。
+                let p = PathBuf::from(&path);
+                if !path.is_empty() && p.exists() {
+                    (vec![p], "U 盘扫描".to_string())
+                } else {
+                    (drives("removable"), "U 盘扫描".to_string())
+                }
+            }
             _ => {
                 let p = PathBuf::from(&path);
                 if !p.exists() {

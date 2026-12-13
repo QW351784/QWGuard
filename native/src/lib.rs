@@ -351,6 +351,42 @@ fn hw_disks() -> Vec<Disk> {
 }
 
 /// 温度传感器枚举慢，5 秒刷一次；监控窗口要的是流畅，不是毫秒级温度。
+
+/// NVIDIA 显卡利用率/温度兜底。
+/// sysinfo 在 Windows 上经常读不到独显温度，4060 这类机器会显示成空。
+/// 直接问 nvidia-smi，2 秒缓存，避免监控窗每 1.6 秒起一个进程。
+#[cfg(windows)]
+fn nvidia_stats() -> (Option<f32>, Option<f32>) {
+    use std::sync::{Mutex, OnceLock};
+    static C: OnceLock<Mutex<(u64, Option<f32>, Option<f32>)>> = OnceLock::new();
+    let c = C.get_or_init(|| Mutex::new((0, None, None)));
+    let now = util::now_secs();
+    let mut g = c.lock().unwrap_or_else(|e| e.into_inner());
+    if g.0 != 0 && now.saturating_sub(g.0) < 8 {
+        return (g.1, g.2);
+    }
+    let mut load = None;
+    let mut temp = None;
+    if let Ok(o) = crate::proc::cmd("nvidia-smi")
+        .args([
+            "--query-gpu=utilization.gpu,temperature.gpu",
+            "--format=csv,noheader,nounits",
+        ])
+        .output()
+    {
+        if o.status.success() {
+            let text = String::from_utf8_lossy(&o.stdout);
+            if let Some(line) = text.lines().next() {
+                let mut it = line.split(',').map(|x| x.trim());
+                load = it.next().and_then(|x| x.parse::<f32>().ok());
+                temp = it.next().and_then(|x| x.parse::<f32>().ok());
+            }
+        }
+    }
+    *g = (now.max(1), load, temp);
+    (load, temp)
+}
+
 fn hw_temps() -> (Option<f32>, Option<f32>, Option<f32>) {
     let cache = HW_TEMPS.get_or_init(|| Mutex::new((0, None, None, None)));
     let now = util::now_secs();
@@ -373,9 +409,89 @@ fn hw_temps() -> (Option<f32>, Option<f32>, Option<f32>) {
                 disk = Some(t);
             }
         }
+        #[cfg(windows)]
+        if gpu.is_none() {
+            let (_, t) = nvidia_stats();
+            gpu = t;
+        }
         *g = (now.max(1), cpu, gpu, disk);
     }
     (g.1, g.2, g.3)
+}
+
+/// Windows 上 sysinfo 经常读不到 CPU 温度（需要管理员/驱动支持）。
+/// 兜底走 WMI 的 ACPI 热区，10 秒缓存一次，避免监控窗每 1.6 秒起一个 PowerShell。
+#[cfg(windows)]
+fn wmi_cpu_temp() -> Option<f32> {
+    use std::sync::Mutex;
+    static CACHE: Mutex<(u64, Option<f32>)> = Mutex::new((0, None));
+    let now = crate::util::now_secs();
+    if let Ok(g) = CACHE.lock() {
+        if now - g.0 < 10 {
+            return g.1;
+        }
+    }
+    let out = crate::proc::cmd("powershell")
+        .args([
+            "-NoProfile",
+            "-WindowStyle",
+            "Hidden",
+            "-Command",
+            "(Get-CimInstance -Namespace root/wmi -ClassName MSAcpi_ThermalZoneTemperature -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty CurrentTemperature)",
+        ])
+        .output()
+        .ok();
+    let val = out.and_then(|o| {
+        let t = String::from_utf8_lossy(&o.stdout).trim().to_string();
+        let k = t.parse::<f32>().ok()?;
+        if k > 1000.0 { Some((k / 10.0 - 273.15).clamp(0.0, 120.0)) } else { None }
+    });
+    if let Ok(mut g) = CACHE.lock() {
+        *g = (now, val);
+    }
+    val
+}
+
+/// 检测 NPU：只认名字里带 NPU / Neural / AI Accelerator / VPU 的 PnP 设备。
+/// 60 秒缓存一次，避免每次打开硬件页都起 PowerShell。没有就返回 None，
+/// 序列化时整个键省略，UI 不会画空行。
+#[cfg(windows)]
+fn npu_info() -> Option<serde_json::Value> {
+    use std::sync::Mutex;
+    static CACHE: Mutex<(u64, Option<serde_json::Value>)> = Mutex::new((0, None));
+    let now = crate::util::now_secs();
+    if let Ok(g) = CACHE.lock() {
+        if now.saturating_sub(g.0) < 60 {
+            return g.1.clone();
+        }
+    }
+    let out = crate::proc::cmd("powershell")
+        .args([
+            "-NoProfile",
+            "-WindowStyle",
+            "Hidden",
+            "-Command",
+            "Get-CimInstance Win32_PnPEntity | Where-Object { $_.Name -match 'NPU|Neural|AI Accelerator|VPU' } | Select-Object -First 1 -ExpandProperty Name",
+        ])
+        .output()
+        .ok();
+    let val = out.and_then(|o| {
+        let name = String::from_utf8_lossy(&o.stdout).trim().to_string();
+        if name.is_empty() {
+            None
+        } else {
+            Some(serde_json::json!({ "name": name }))
+        }
+    });
+    if let Ok(mut g) = CACHE.lock() {
+        *g = (now, val.clone());
+    }
+    val
+}
+
+#[cfg(not(windows))]
+fn npu_info() -> Option<serde_json::Value> {
+    None
 }
 
 #[derive(Serialize)]
@@ -394,6 +510,9 @@ struct Hardware {
     disks: Vec<Disk>,
     gpus: Vec<ext::Gpu>,
     recommended_gpu: String,
+    /// 只有真正检测到 NPU 才带这个字段；没有的机器连键都不出现。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    npu: Option<serde_json::Value>,
 }
 
 #[no_mangle]
@@ -410,7 +529,11 @@ pub extern "C" fn get_hardware_info(buf: *mut u8, len: usize) -> i32 {
         drop(sys);
 
         let disks = hw_disks();
-        let (cpu_temp, gpu_temp, disk_temp) = hw_temps();
+        let (mut cpu_temp, gpu_temp, disk_temp) = hw_temps();
+        #[cfg(windows)]
+        if cpu_temp.is_none() {
+            cpu_temp = wmi_cpu_temp();
+        }
 
         ok(
             buf,
@@ -428,6 +551,7 @@ pub extern "C" fn get_hardware_info(buf: *mut u8, len: usize) -> i32 {
                 disks,
                 gpus: stat.gpus.clone(),
                 recommended_gpu: stat.recommended_gpu.clone(),
+                npu: npu_info(),
             },
         )
     })
@@ -446,7 +570,15 @@ pub extern "C" fn get_hardware_metrics(buf: *mut u8, len: usize) -> i32 {
         let used_gb = round1(sys.used_memory() as f32 / 1073741824.0);
         drop(sys);
 
-        let (cpu_temp, gpu_temp, _) = hw_temps();
+        let (mut cpu_temp, gpu_temp, _) = hw_temps();
+        #[cfg(windows)]
+        if cpu_temp.is_none() {
+            cpu_temp = wmi_cpu_temp();
+        }
+        #[cfg(windows)]
+        let (gpu_load, nv_temp) = nvidia_stats();
+        #[cfg(not(windows))]
+        let (gpu_load, nv_temp): (Option<f32>, Option<f32>) = (None, None);
         ok(
             buf,
             len,
@@ -460,7 +592,9 @@ pub extern "C" fn get_hardware_metrics(buf: *mut u8, len: usize) -> i32 {
                 "memory_total_gb": stat.mem_total_gb,
                 "memory_used_gb": used_gb,
                 "cpu_temp": cpu_temp,
-                "gpu_temp": gpu_temp,
+                "gpu_temp": gpu_temp.or(nv_temp),
+                "gpu_load": gpu_load,
+                "npu": npu_info(),
                 "gpus": stat.gpus,
                 "recommended_gpu": stat.recommended_gpu,
             }),
