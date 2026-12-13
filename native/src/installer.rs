@@ -21,6 +21,30 @@ const APP_NAME: &str = "QW 安全电脑管家";
 // 但构建脚本会把它改名成 QWGuard.exe，这里再写旧名字就会导致
 // 快捷方式 / 卸载项 / taskkill 全部指向不存在的文件，安装看起来“装了个空壳”。
 const EXE_NAME: &str = "QWGuard.exe";
+
+/// 结束同名进程，但跳过当前进程。
+///
+/// 安装器本身就是 `QWGuard.exe --setup`，直接 `taskkill /IM QWGuard.exe`
+/// 会把自己一起杀掉：窗口瞬间消失、文件只换了一半，用户看到的就是「装不上」。
+fn kill_image_except_current(image: &str) {
+    if !cfg!(windows) {
+        return;
+    }
+    let self_name = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_string()))
+        .unwrap_or_default();
+    let pid = std::process::id().to_string();
+    if image.eq_ignore_ascii_case(&self_name) {
+        let _ = crate::proc::cmd("taskkill")
+            .args(["/F", "/FI", &format!("PID ne {pid}"), "/IM", image])
+            .output();
+    } else {
+        let _ = crate::proc::cmd("taskkill")
+            .args(["/F", "/IM", image])
+            .output();
+    }
+}
 // 卸载走独立的卸载器 exe（同一份二进制按文件名分流进卸载向导）
 const UNINST_EXE: &str = "QWGuard-Uninstall.exe";
 
@@ -342,10 +366,9 @@ fn cleanup_legacy() -> Option<String> {
         ));
     }
 
-    // 旧安装目录里的进程要先停，否则文件被占用删不掉
-    let _ = crate::proc::cmd("taskkill")
-        .args(["/F", "/IM", EXE_NAME])
-        .output();
+    // 旧安装目录里的进程要先停，否则文件被占用删不掉；
+    // 但必须排除安装器自己，否则会自杀。
+    kill_image_except_current(EXE_NAME);
     std::thread::sleep(std::time::Duration::from_millis(400));
 
     let mut removed = 0u64;
@@ -694,9 +717,8 @@ pub extern "C" fn install_run(
         // ③ 覆盖安装：目标目录已经有旧版本时，先停掉正在跑的进程再原地覆盖。
         //    配置目录在 %APPDATA%\QWGuard，不在安装目录里，所以换文件不会丢数据。
         if to.join(EXE_NAME).exists() {
-            let _ = crate::proc::cmd("taskkill")
-                .args(["/F", "/IM", EXE_NAME])
-                .output();
+            // 覆盖安装：只停掉别的实例，不能把自己（--setup 这个进程）杀掉
+            kill_image_except_current(EXE_NAME);
             std::thread::sleep(std::time::Duration::from_millis(600));
             warnings.push("检测到已有安装，执行覆盖升级（用户数据保留）".into());
         }

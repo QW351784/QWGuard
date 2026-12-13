@@ -499,6 +499,7 @@ class _ShellState extends State<Shell>
   final Stopwatch _framePubClock = Stopwatch();
 
   static const _icons = [
+    Icons.home_rounded,
     Icons.memory_rounded,
     Icons.cleaning_services_rounded,
     Icons.shield_rounded,
@@ -638,7 +639,7 @@ class _ShellState extends State<Shell>
     _usbSeen = list;
     if (added.isEmpty) return;
     final letter = added.first;
-    _switchPage(2);
+    _switchPage(3);
     Ui.usbRequest.value = letter;
   }
 
@@ -1087,7 +1088,11 @@ class _ShellState extends State<Shell>
                   // 把页面 dispose 掉了。
                   child: AnimatedBuilder(
                     animation: _pageAnim,
-                    child: _LazyPageStack(index: _index, visited: _visited),
+                    child: _LazyPageStack(
+                      index: _index,
+                      visited: _visited,
+                      onNavigate: _switchPage,
+                    ),
                     builder: (_, child) {
                       // 动画结束后直接返回 child，不再保留 Opacity / Transform
                       // 两层合成层；否则静态页面每帧都要多走一次离屏合成。
@@ -1215,16 +1220,23 @@ class _ShellState extends State<Shell>
 class _LazyPageStack extends StatelessWidget {
   final int index;
   final Set<int> visited;
-  const _LazyPageStack({required this.index, required this.visited});
+  final ValueChanged<int> onNavigate;
 
-  static const List<Widget> _pages = [
-    HardwarePage(),
-    CleanPage(),
-    ScanPage(),
-    WhitelistPage(),
-    QuarantinePage(),
-    ToolsPage(),
-    SettingsPage(),
+  _LazyPageStack({
+    required this.index,
+    required this.visited,
+    required this.onNavigate,
+  });
+
+  late final List<Widget> _pages = <Widget>[
+    HomePage(onNavigate: onNavigate),
+    const HardwarePage(),
+    const CleanPage(),
+    const ScanPage(),
+    const WhitelistPage(),
+    const QuarantinePage(),
+    const ToolsPage(),
+    const SettingsPage(),
   ];
 
   @override
@@ -1321,18 +1333,19 @@ class _SearchPalette extends StatefulWidget {
 
 class _SearchPaletteState extends State<_SearchPalette> {
   static const _all = <(String, String, int, IconData)>[
-    ('硬件检测', 'CPU / 主板 / BIOS / 内存 / 显卡 / 硬盘', 0, Icons.memory_rounded),
-    ('垃圾清理', '扫描并清理临时文件、缓存', 1, Icons.cleaning_services_rounded),
-    ('病毒查杀', '全盘 / 指定目录 / U 盘扫描', 2, Icons.shield_rounded),
-    ('白名单', '信任文件与目录', 3, Icons.playlist_add_check_rounded),
-    ('隔离库', '隔离、恢复、彻底删除', 4, Icons.inventory_2_rounded),
-    ('工具合集', '硬件检测 / 系统优化 / 磁盘 / 网络', 5, Icons.widgets_rounded),
-    ('设置', '外观 / 材质 / 动画 / 更新', 6, Icons.settings_rounded),
-    ('密码保护', '设置、修改、关闭密码', 6, Icons.lock_rounded),
-    ('开机自启动', '开机自动运行管家', 6, Icons.power_settings_new_rounded),
-    ('界面材质', 'QM 玻璃 / 液态玻璃 / Aero / 云母', 6, Icons.blur_on_rounded),
-    ('检查更新', '手动检查新版本', 6, Icons.system_update_alt_rounded),
-    ('悬浮监控', 'CPU / 内存 / GPU / 温度', 6, Icons.monitor_heart_rounded),
+    ('首页', '防护概况、病毒库、隔离数与快捷入口', 0, Icons.home_rounded),
+    ('硬件检测', 'CPU / 主板 / BIOS / 内存 / 显卡 / 硬盘', 1, Icons.memory_rounded),
+    ('垃圾清理', '扫描并清理临时文件、缓存', 2, Icons.cleaning_services_rounded),
+    ('病毒查杀', '全盘 / 指定目录 / U 盘扫描', 3, Icons.shield_rounded),
+    ('白名单', '信任文件与目录', 4, Icons.playlist_add_check_rounded),
+    ('隔离库', '隔离、恢复、彻底删除', 5, Icons.inventory_2_rounded),
+    ('工具合集', '硬件检测 / 系统优化 / 磁盘 / 网络', 6, Icons.widgets_rounded),
+    ('设置', '外观 / 材质 / 动画 / 更新', 7, Icons.settings_rounded),
+    ('密码保护', '设置、修改、关闭密码', 7, Icons.lock_rounded),
+    ('开机自启动', '开机自动运行管家', 7, Icons.power_settings_new_rounded),
+    ('界面材质', 'QM 玻璃 / 液态玻璃 / Aero / 云母', 7, Icons.blur_on_rounded),
+    ('检查更新', '手动检查新版本', 7, Icons.system_update_alt_rounded),
+    ('悬浮监控', 'CPU / 内存 / GPU / 温度', 7, Icons.monitor_heart_rounded),
   ];
   final _ctrl = TextEditingController();
   String _kw = '';
@@ -1345,12 +1358,19 @@ class _SearchPaletteState extends State<_SearchPalette> {
 
   @override
   Widget build(BuildContext context) {
-    final list = _all
-        .where((e) =>
-            _kw.trim().isEmpty ||
-            e.$1.contains(_kw.trim()) ||
-            e.$2.contains(_kw.trim()))
-        .toList();
+    final list = _kw.trim().isEmpty
+        ? _all
+        : AiSearch.rank(
+            <AiDoc<(String, String, int, IconData)>>[
+              for (final e in _all)
+                AiDoc<(String, String, int, IconData)>(
+                  value: e,
+                  title: e.$1,
+                  subtitle: e.$2,
+                ),
+            ],
+            _kw,
+          ).map((d) => d.value).toList();
     return Dialog(
       backgroundColor: Colors.transparent,
       elevation: 0,
@@ -1452,6 +1472,7 @@ class _Dock extends StatelessWidget {
             _DockItem(
               icon: icons[i],
               label: [
+                I18n.t('home'),
                 I18n.t('hw'),
                 I18n.t('clean'),
                 I18n.t('scan'),
@@ -1479,8 +1500,8 @@ class _Dock extends StatelessWidget {
           _DockItem(
             icon: Icons.settings_rounded,
             label: I18n.t('settings'),
-            selected: index == 6,
-            onTap: () => onTap(6),
+            selected: index == 7,
+            onTap: () => onTap(7),
           ),
         ],
       ),
