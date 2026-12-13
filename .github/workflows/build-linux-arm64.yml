@@ -52,6 +52,8 @@ jobs:
           BASE="https://storage.googleapis.com/flutter_infra_release/flutter/$QW_ENGINE_HASH"
           curl -L --retry 3 -o /tmp/artifacts.zip "$BASE/linux-arm64/artifacts.zip"
           unzip -q -o /tmp/artifacts.zip -d "$ENGINE/linux-arm64"
+          chmod +x "$ENGINE/linux-arm64/gen_snapshot" "$ENGINE/linux-arm64/"*.so 2>/dev/null || true
+          ls -l "$ENGINE/linux-arm64/gen_snapshot"
           curl -L --retry 3 -o /tmp/font-subset.zip "$BASE/linux-arm64/font-subset.zip"
           unzip -q -o /tmp/font-subset.zip -d "$ENGINE/linux-arm64"
           curl -L --retry 3 -o /tmp/gtk.zip "$BASE/linux-arm64-release/linux-arm64-flutter-gtk.zip"
