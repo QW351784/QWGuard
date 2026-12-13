@@ -12,11 +12,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - name: Download verified #42 installer
+      - name: Download verified #43 installer
         uses: actions/download-artifact@v4
         with:
           name: qwguard-windows-x64-task4-installer
-          run-id: 49016747049
+          run-id: 49064906217
           repository: QW351784/QWGuard
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: dist
