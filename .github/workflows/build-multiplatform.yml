@@ -33,7 +33,7 @@ jobs:
             artifact: linux-x64
             flutter_arch: x64
           - name: macos-x64
-            os: macos-26-intel
+            os: macos-13
             platform: macos
             artifact: macos-x64
             flutter_arch: x64
