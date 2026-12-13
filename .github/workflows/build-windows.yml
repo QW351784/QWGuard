@@ -3,7 +3,7 @@ name: Build Windows
 on:
   workflow_dispatch:
   push:
-    branches: [ main, "build/1.1.0", "release/1.2.0" ]
+    branches: [ main, "build/1.1.0", "release/1.2.0", "release/1.3.0" ]
     paths-ignore:
       - '**.md'
 
@@ -104,7 +104,7 @@ jobs:
                 size   = $_.Length
               }
             }
-          @{ version = '1.2.0'; files = $items } |
+          @{ version = '1.3.0'; files = $items } |
             ConvertTo-Json -Depth 4 |
             Set-Content (Join-Path $rel 'manifest.json') -Encoding utf8
           Write-Host "清单条目数：$($items.Count)"
@@ -121,7 +121,7 @@ jobs:
           # 同样的安装包能小三分之一左右，解压还比 lzma 快。
           & 'native\target\release\qw_pack.exe' $rel 'payload.zip'
           if ($LASTEXITCODE -ne 0) { throw 'payload 打包失败' }
-          $out = 'QWGuard-Setup-1.2.0.exe'
+          $out = 'QWGuard-Setup-1.3.0.exe'
           Copy-Item 'native\target\release\qw_setup.exe' $out -Force
           $payload = [IO.File]::ReadAllBytes('payload.zip')
           $fs = [IO.File]::Open($out, 'Append', 'Write')
@@ -143,6 +143,6 @@ jobs:
         with:
           name: QWGuard-windows-x64
           path: |
-            QWGuard-Setup-1.2.0.exe
+            QWGuard-Setup-1.3.0.exe
           if-no-files-found: warn
 

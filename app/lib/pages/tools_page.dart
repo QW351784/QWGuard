@@ -35,13 +35,16 @@ class _ToolsPageState extends State<ToolsPage> {
 
   List<(String, IconData, String)> get _filtered {
     if (_kw.trim().isEmpty) return _tools;
-    final k = _kw.trim().toLowerCase();
-    return _tools
-        .where(
-          (t) =>
-              t.$1.toLowerCase().contains(k) || t.$3.toLowerCase().contains(k),
-        )
-        .toList();
+    final docs = <AiDoc<(String, IconData, String)>>[
+      for (final t in _tools)
+        AiDoc<(String, IconData, String)>(
+          value: t,
+          title: t.$1,
+          subtitle: t.$3,
+          keywords: <String>[t.$1.replaceAll(' ', '')],
+        ),
+    ];
+    return AiSearch.rank(docs, _kw).map((d) => d.value).toList();
   }
 
   void _toast(BuildContext context, String msg) {
@@ -641,7 +644,7 @@ class _ToolsPageState extends State<ToolsPage> {
                   child: TextField(
                     controller: _search,
                     decoration: const InputDecoration(
-                      hintText: '搜工具名或用途',
+                      hintText: 'AI 搜索：清垃圾 / 开机启动 / 测网速',
                       border: InputBorder.none,
                       isDense: true,
                     ),

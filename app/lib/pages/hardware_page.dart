@@ -148,7 +148,7 @@ class _HardwarePageState extends State<HardwarePage> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   const Text(
-                    '版本 1.2.0 · Flutter + Impeller + Rust',
+                    '版本 1.3.0 · Flutter + Impeller + Rust',
                     style: TextStyle(fontSize: 12),
                   ),
                   const SizedBox(height: 16),

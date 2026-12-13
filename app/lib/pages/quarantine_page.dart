@@ -42,12 +42,15 @@ class _QuarantinePageState extends State<QuarantinePage> {
 
   List<Map<String, dynamic>> get _filtered {
     if (_kw.trim().isEmpty) return _items;
-    final k = _kw.trim().toLowerCase();
-    return _items.where((i) {
-      final n = i['name']?.toString().toLowerCase() ?? '';
-      final o = i['origin']?.toString().toLowerCase() ?? '';
-      return n.contains(k) || o.contains(k);
-    }).toList();
+    final docs = <AiDoc<Map<String, dynamic>>>[
+      for (final i in _items)
+        AiDoc<Map<String, dynamic>>(
+          value: i,
+          title: (i['name'] ?? '未知文件').toString(),
+          subtitle: (i['origin'] ?? '').toString(),
+        ),
+    ];
+    return AiSearch.rank(docs, _kw).map((d) => d.value).toList();
   }
 
   void _toast(String msg) {
@@ -141,7 +144,7 @@ class _QuarantinePageState extends State<QuarantinePage> {
                         child: TextField(
                           controller: _search,
                           decoration: const InputDecoration(
-                            hintText: '搜文件名或原路径',
+                            hintText: 'AI 搜索：文件名 / 原路径 / 病毒名',
                             border: InputBorder.none,
                             isDense: true,
                           ),

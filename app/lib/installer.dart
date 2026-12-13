@@ -745,7 +745,7 @@ class _SetupAppState extends State<SetupApp> {
                                     _tinyPill(
                                       widget.uninstall
                                           ? 'UNINSTALL'
-                                          : 'SETUP 1.2.0',
+                                          : 'SETUP 1.3.0',
                                       accent,
                                     ),
                                   ],
@@ -861,7 +861,7 @@ class _SetupAppState extends State<SetupApp> {
                     ),
                   ),
                   child: Text(
-                    '1.2.0',
+                    '1.3.0',
                     style: TextStyle(
                       fontSize: 9.5,
                       fontWeight: FontWeight.w700,
@@ -1085,7 +1085,7 @@ class _SetupAppState extends State<SetupApp> {
             border: Border.all(color: accent.withValues(alpha: 0.22), width: 0.8),
           ),
           child: Text(
-            widget.uninstall ? 'QW GUARD · 安全卸载' : 'QW GUARD · 1.2.0',
+            widget.uninstall ? 'QW GUARD · 安全卸载' : 'QW GUARD · 1.3.0',
             style: TextStyle(
               fontSize: 9.5,
               letterSpacing: 1.5,

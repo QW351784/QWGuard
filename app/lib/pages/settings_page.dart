@@ -35,6 +35,34 @@ class _SettingsPageState extends State<SettingsPage> {
   String _customIcon = '';
 
   final ScrollController _scroll = ScrollController();
+  final TextEditingController _setQ = TextEditingController();
+
+  /// 设置项索引：AI 搜索命中后按分组跳过去。
+  static const List<(String, String, String)> _setItems = <(String, String, String)>[
+    ('界面主题', 'look', '深色 浅色 暗色 主题 外观'),
+    ('界面材质', 'look', '云母 亚克力 mica acrylic 玻璃 透明 材质'),
+    ('动画开关', 'look', '动效 过渡 动画'),
+    ('实时帧耗时', 'look', '帧率 fps 性能 卡顿'),
+    ('启动音效', 'personal', '开机 声音 提示音 音效'),
+    ('自定义软件图标', 'personal', 'logo 图标 托盘 快捷方式'),
+    ('悬浮监控', 'float', '浮窗 悬浮 桌面 监视'),
+    ('显卡渲染', 'gpu', 'gpu 显卡 渲染 独显 核显'),
+    ('CPU 调度', 'gpu', 'cpu 核心 调度 性能'),
+    ('查杀防护', 'scan', '病毒 查杀 扫描 防护'),
+    ('隔离库', 'scan', '病毒 隔离 恢复 删除'),
+    ('信任区（白名单）', 'scan', '白名单 信任 排除'),
+    ('U 盘检测', 'scan', 'usb u盘 移动硬盘'),
+    ('自动清理间隔', 'scan', '清理 垃圾 间隔 定时'),
+    ('工具合集', 'tools', '工具 粉碎 运行库 hosts 测速'),
+    ('安装目录', 'tools', '安装 路径 目录'),
+    ('检查更新', 'update', '更新 升级 版本 静默更新'),
+    ('后台任务', 'update', '后台 空闲 定时 静默'),
+    ('密码保护', 'safety', '密码 口令 锁 验证'),
+    ('严格模式', 'safety', '严格 防护 验证'),
+    ('自启动', 'safety', '开机启动 自启 启动'),
+    ('AI 代理（MCP）', 'about', 'mcp ai 助手 接口 令牌'),
+    ('作者与项目', 'about', '关于 作者 开源 协议 版本'),
+  ];
   String _cat = 'look';
   final Map<String, GlobalKey> _secKeys = {
     for (final c in _cats) c.$1: GlobalKey(debugLabel: 'set_${c.$1}'),
@@ -55,6 +83,7 @@ class _SettingsPageState extends State<SettingsPage> {
   @override
   void dispose() {
     _scroll.dispose();
+    _setQ.dispose();
     super.dispose();
   }
 
@@ -1093,50 +1122,145 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Widget _sidebar() {
+    final q = _setQ.text.trim();
+    final hits = q.isEmpty
+        ? const <AiDoc<(String, String, String)>>[]
+        : AiSearch.rank(<AiDoc<(String, String, String)>>[
+            for (final it in _setItems)
+              AiDoc<(String, String, String)>(
+                value: it,
+                title: it.$1,
+                keywords: <String>[it.$3],
+              ),
+          ], q);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return SingleChildScrollView(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          for (final c in _cats)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 6),
-              child: LiquidGlass(
-                radius: 10,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 10,
+          Container(
+            height: 34,
+            padding: const EdgeInsets.symmetric(horizontal: 9),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(10),
+              color: isDark
+                  ? Colors.white.withValues(alpha: 0.06)
+                  : Colors.black.withValues(alpha: 0.04),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.auto_awesome_rounded,
+                  size: 14,
+                  color: isDark ? Colors.white38 : Colors.black38,
                 ),
-                blur: false,
-                forceGlass: _cat == c.$1,
-                onTap: () => _jump(c.$1),
-                child: Row(
-                  children: [
-                    Icon(
-                      c.$3,
-                      size: 16,
-                      color: _cat == c.$1
-                          ? null
-                          : (Theme.of(context).brightness == Brightness.dark
-                              ? Colors.white60
-                              : Colors.black54),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: TextField(
+                    controller: _setQ,
+                    style: const TextStyle(fontSize: 12),
+                    decoration: const InputDecoration(
+                      hintText: 'AI 搜索设置',
+                      border: InputBorder.none,
+                      isDense: true,
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        c.$2,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight:
-                              _cat == c.$1 ? FontWeight.w700 : FontWeight.w500,
+                    onChanged: (_) => setState(() {}),
+                  ),
+                ),
+                if (q.isNotEmpty)
+                  InkWell(
+                    onTap: () {
+                      _setQ.clear();
+                      setState(() {});
+                    },
+                    child: const Icon(Icons.close_rounded, size: 13),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          if (q.isNotEmpty) ...[
+            if (hits.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+                child: Text(
+                  '没匹配到设置项，换个说法试试',
+                  style: TextStyle(fontSize: 11),
+                ),
+              )
+            else
+              for (final h in hits)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: LiquidGlass(
+                    radius: 10,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 9,
+                    ),
+                    blur: false,
+                    onTap: () {
+                      final cat = h.value.$2;
+                      _setQ.clear();
+                      setState(() {});
+                      _jump(cat);
+                    },
+                    child: Row(
+                      children: [
+                        const Icon(Icons.search_rounded, size: 14),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            h.value.$1,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+          ] else
+            for (final c in _cats)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: LiquidGlass(
+                  radius: 10,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 10,
+                  ),
+                  blur: false,
+                  forceGlass: _cat == c.$1,
+                  onTap: () => _jump(c.$1),
+                  child: Row(
+                    children: [
+                      Icon(
+                        c.$3,
+                        size: 16,
+                        color: _cat == c.$1
+                            ? null
+                            : (isDark ? Colors.white60 : Colors.black54),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          c.$2,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: _cat == c.$1
+                                ? FontWeight.w700
+                                : FontWeight.w500,
+                          ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
-            ),
         ],
       ),
     );
@@ -1703,35 +1827,82 @@ class _SettingsPageState extends State<SettingsPage> {
   ) {
     showDialog(
       context: context,
-      builder: (_) => AlertDialog(
-        title: Text(title),
-        content: SizedBox(
-          width: 420,
-          child: items.isEmpty
-              ? const Text('空')
-              : ListView(
-                  shrinkWrap: true,
+      builder: (_) {
+        var q = '';
+        return StatefulBuilder(
+          builder: (ctx, setSt) {
+            final docs = <AiDoc<String>>[
+              for (final i in items)
+                AiDoc<String>(
+                  value: i,
+                  title: i.split(Platform.pathSeparator).last,
+                  subtitle: i,
+                ),
+            ];
+            final shown = q.trim().isEmpty
+                ? items
+                : AiSearch.rank(docs, q).map((d) => d.value).toList();
+            return AlertDialog(
+              title: Text(title),
+              content: SizedBox(
+                width: 420,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    for (final i in items)
-                      ListTile(
-                        dense: true,
-                        title: Text(
-                          i,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        trailing: IconButton(
-                          icon: const Icon(Icons.close_rounded, size: 18),
-                          onPressed: () async {
-                            await onRemove(i);
-                            if (context.mounted) Navigator.pop(context);
-                          },
+                    TextField(
+                      style: const TextStyle(fontSize: 12.5),
+                      decoration: const InputDecoration(
+                        hintText: 'AI 搜索：文件名 / 路径，也说「信任区」',
+                        isDense: true,
+                        border: OutlineInputBorder(),
+                      ),
+                      onChanged: (v) => setSt(() => q = v),
+                    ),
+                    const SizedBox(height: 8),
+                    if (items.isEmpty)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 8),
+                        child: Text('空'),
+                      )
+                    else if (shown.isEmpty)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 8),
+                        child: Text('没有匹配的信任项'),
+                      )
+                    else
+                      Flexible(
+                        child: ListView(
+                          shrinkWrap: true,
+                          children: [
+                            for (final i in shown)
+                              ListTile(
+                                dense: true,
+                                title: Text(
+                                  i,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                trailing: IconButton(
+                                  icon: const Icon(
+                                    Icons.close_rounded,
+                                    size: 18,
+                                  ),
+                                  onPressed: () async {
+                                    await onRemove(i);
+                                    if (ctx.mounted) Navigator.pop(ctx);
+                                  },
+                                ),
+                              ),
+                          ],
                         ),
                       ),
                   ],
                 ),
-        ),
-      ),
+              ),
+            );
+          },
+        );
+      },
     );
   }
 

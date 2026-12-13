@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_acrylic/flutter_acrylic.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'ai_search.dart';
 import 'api.dart';
 import 'bridge.dart';
 import 'desktop_monitor.dart';

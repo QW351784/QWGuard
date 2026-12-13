@@ -31,7 +31,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const PROTOCOL: &str = "2024-11-05";
 const MAX_MSG: usize = 8 * 1024 * 1024;
-const VERSION: &str = "1.2.0";
+const VERSION: &str = "1.3.0";
 const DEFAULT_PORT: u16 = 39301;
 /// 确认令牌有效期：两分钟内不确认就作废
 const CONFIRM_TTL_SECS: u64 = 120;
