@@ -394,6 +394,10 @@ class LiquidGlass extends StatelessWidget {
   final bool forceGlass;
   final VoidCallback? onTap;
 
+  /// 这张卡是否自己做模糊。安装向导那种「外层一张大玻璃」，
+  /// 内层卡片要传 false，否则每张卡一层全屏采样，GPU 直接翻倍。
+  final bool blur;
+
   /// 覆盖默认填充用的渐变（按钮这类需要品牌色，但又要保留玻璃模糊与折射）
   final Gradient? gradient;
 
@@ -407,6 +411,7 @@ class LiquidGlass extends StatelessWidget {
     this.forceGlass = false,
     this.onTap,
     this.gradient,
+    this.blur = true,
   });
 
   @override
@@ -436,7 +441,7 @@ class LiquidGlass extends StatelessWidget {
     // 逐卡 BackdropFilter 是 GPU 大头：默认 QM 玻璃只保留半透明渐变 +
     // 高光/描边，不再让每张卡片各做一次全屏模糊采样。只有安装/卸载
     // 向导的 forceGlass 才开真正模糊，保证关键流程的玻璃观感。
-    final blurOn = forceGlass && Ui.realtimeBlur.value;
+    final blurOn = blur && forceGlass && Ui.realtimeBlur.value;
 
     // iPhone 式 R 角：四角统一走 squirclePath。
     // 不用 ContinuousRectangleBorder —— 它在大半径下角部偏方，

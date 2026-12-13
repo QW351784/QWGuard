@@ -84,7 +84,10 @@ class UpdateUtil {
   }
 
   /// 是否需要升级。同版本重发靠时间比较，不再只看版本号。
-  static Future<bool> shouldUpdate(Map<String, dynamic> d) async {
+  static Future<bool> shouldUpdate(
+    Map<String, dynamic> d, {
+    String? baselineOverride,
+  }) async {
     if (d['has_update'] == true) return true;
 
     final latest = d['latest']?.toString() ?? '';
@@ -99,7 +102,8 @@ class UpdateUtil {
     }
     if (newest == null) return false;
 
-    final base = _parse(await readBaseline());
+    // 安装器把「这次安装包自己的构建时间」当基线：同版本重发也能提示。
+    final base = _parse(baselineOverride ?? await readBaseline());
     if (base == null) return false;
     // 留 60 秒余量，避免安装器写盘时间和发布时间只差几秒导致来回升级。
     return newest.isAfter(base.add(const Duration(seconds: 60)));

@@ -5,8 +5,8 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
-import 'package:flutter_acrylic/flutter_acrylic.dart';
-import 'package:window_manager/window_manager.dart';
+import 'package:flutter_acrylic/flutter_acrylic.dart' as fx;
+import 'package:window_manager/legacy.dart';
 
 import 'api.dart';
 import 'state.dart';
@@ -132,10 +132,10 @@ class _SetupAppState extends State<SetupApp> {
   Future<void> _applyWindowMaterial(bool dark) async {
     if (!Platform.isWindows) return;
     try {
-      await Window.setEffect(effect: WindowEffect.mica, dark: dark);
+      await fx.Window.setEffect(effect: fx.WindowEffect.mica, dark: dark);
     } catch (_) {
       try {
-        await Window.setEffect(effect: WindowEffect.acrylic, dark: dark);
+        await fx.Window.setEffect(effect: fx.WindowEffect.acrylic, dark: dark);
       } catch (_) {}
     }
     // 同主窗口：材质切换会重设窗口样式，圆角区域必须再补一次。
