@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_acrylic/flutter_acrylic.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'ai_search.dart';
 import 'api.dart';
 import 'bridge.dart';
 import 'desktop_monitor.dart';
@@ -1769,8 +1770,22 @@ class WhitelistPage extends StatefulWidget {
 
 class _WhitelistPageState extends State<WhitelistPage> {
   final _ctrl = TextEditingController();
+  final _fkw = TextEditingController();
   List<String> _items = const [];
   bool _busy = false;
+  String _f = '';
+
+  /// AI 搜索后的视图：拼音、繁体、错字都能命中路径。
+  List<String> get _view {
+    if (_f.trim().isEmpty) return _items;
+    final hits = AiSearch.rank(
+      _items
+          .map((e) => AiDoc<String>(value: e, title: e.split(r'\').last, subtitle: e))
+          .toList(),
+      _f,
+    );
+    return hits.map((d) => d.value).toList();
+  }
 
   @override
   void initState() {
@@ -1781,6 +1796,7 @@ class _WhitelistPageState extends State<WhitelistPage> {
   @override
   void dispose() {
     _ctrl.dispose();
+    _fkw.dispose();
     super.dispose();
   }
 
@@ -1845,6 +1861,19 @@ class _WhitelistPageState extends State<WhitelistPage> {
                   onSubmitted: (_) => _change(true),
                 ),
                 const SizedBox(height: 12),
+                TextField(
+                  controller: _fkw,
+                  onChanged: (v) => setState(() => _f = v),
+                  decoration: InputDecoration(
+                    hintText: '搜索信任路径（支持拼音、简体、错字）',
+                    prefixIcon: const Icon(Icons.search_rounded, size: 18),
+                    isDense: true,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
                 Row(
                   children: [
                     LiquidButton(
@@ -1861,7 +1890,9 @@ class _WhitelistPageState extends State<WhitelistPage> {
                     ),
                     const Spacer(),
                     Text(
-                      '${_items.length} 项',
+                      _f.trim().isEmpty
+                          ? '${_items.length} 项'
+                          : '${_view.length} / ${_items.length} 项',
                       style: TextStyle(
                         fontSize: 12,
                         color: isDark ? Colors.white54 : Colors.black45,
@@ -1874,7 +1905,7 @@ class _WhitelistPageState extends State<WhitelistPage> {
           ),
           const SizedBox(height: 14),
           Expanded(
-            child: _items.isEmpty
+            child: _view.isEmpty
                 ? Center(
                     child: Text(
                       '白名单还是空的',
@@ -1885,10 +1916,10 @@ class _WhitelistPageState extends State<WhitelistPage> {
                     ),
                   )
                 : ListView.separated(
-                    itemCount: _items.length,
+                    itemCount: _view.length,
                     separatorBuilder: (_, __) => const SizedBox(height: 8),
                     itemBuilder: (context, i) {
-                      final path = _items[i];
+                      final path = _view[i];
                       return LiquidGlass(
                         radius: 20,
                         padding: const EdgeInsets.symmetric(
@@ -1980,15 +2011,20 @@ class _ToolsPageState extends State<ToolsPage> {
 
   List<(String, IconData, String, String)> get _filtered {
     if (_kw.trim().isEmpty) return _tools;
-    final k = _kw.trim().toLowerCase();
-    return _tools
-        .where(
-          (t) =>
-              t.$1.toLowerCase().contains(k) ||
-              t.$3.toLowerCase().contains(k) ||
-              t.$4.contains(k),
-        )
-        .toList();
+    final hits = AiSearch.rank(
+      _tools
+          .map(
+            (t) => AiDoc<(String, IconData, String, String)>(
+              value: t,
+              title: t.$1,
+              subtitle: t.$3,
+              keywords: [t.$4],
+            ),
+          )
+          .toList(),
+      _kw,
+    );
+    return hits.map((d) => d.value).toList();
   }
 
   void _toast(BuildContext context, String msg) {
@@ -2712,12 +2748,20 @@ class _QuarantinePageState extends State<QuarantinePage> {
 
   List<Map<String, dynamic>> get _filtered {
     if (_kw.trim().isEmpty) return _items;
-    final k = _kw.trim().toLowerCase();
-    return _items.where((i) {
-      final n = i['name']?.toString().toLowerCase() ?? '';
-      final o = i['origin']?.toString().toLowerCase() ?? '';
-      return n.contains(k) || o.contains(k);
-    }).toList();
+    final hits = AiSearch.rank(
+      _items
+          .map(
+            (i) => AiDoc<Map<String, dynamic>>(
+              value: i,
+              title: i['name']?.toString() ?? '',
+              subtitle: i['origin']?.toString() ?? '',
+              keywords: [i['reason']?.toString() ?? ''],
+            ),
+          )
+          .toList(),
+      _kw,
+    );
+    return hits.map((d) => d.value).toList();
   }
 
   void _toast(String msg) {
@@ -3400,6 +3444,118 @@ class _SettingsPageState extends State<SettingsPage> {
   bool _silentUpdate = true;
   bool _startupSound = false;
 
+  /// 设置页内的 AI 搜索：锚点登记 + 关键词表 + 查询词
+  final Map<String, GlobalKey> _anchors = <String, GlobalKey>{};
+  final TextEditingController _skw = TextEditingController();
+  String _sq = '';
+
+  static const Map<String, List<String>> _settingKeywords =
+      <String, List<String>>{
+    '外观与动画': ['主题', '深色', '浅色', '语言', '动画', '帧率', '透明度', '玻璃'],
+    '悬浮监控': ['悬浮窗', '桌面挂件', '监控条', '置顶'],
+    '后台任务': ['定时', '扫描频率', '清理频率', '空闲', '计划', '自动扫描'],
+    '安全': ['密码', '严格模式', '静默更新', '自动更新', '升级', '防护'],
+    'AI 代理': ['mcp', 'ai', '助手', '接口', '协议'],
+    '作者与项目': ['作者', '捐赠', '打赏', 'github', '酷安', '关于', '版本'],
+    '垃圾清理频率': ['定时清理', '清理间隔'],
+    '病毒查杀频率': ['定时扫描', '扫描间隔', '查毒'],
+    '只在系统空闲时运行': ['空闲', '不打扰'],
+    '查杀性能模式': ['全速', '省电', '扫描速度'],
+    '立即执行一轮': ['马上清理', '立刻扫描'],
+    '密码保护': ['密码', '锁', '验证'],
+    '严格模式': ['严格', '拦截'],
+    '发现新版本时静默安装': ['自动更新', '升级', '静默'],
+    '隔离库': ['病毒', '隔离区', '恢复'],
+  };
+
+  GlobalKey _keyOf(String label) =>
+      _anchors.putIfAbsent(label, () => GlobalKey(debugLabel: label));
+
+  Widget _anchored(String label, Widget child) =>
+      KeyedSubtree(key: _keyOf(label), child: child);
+
+  void _jumpTo(String label) {
+    final c = _anchors[label]?.currentContext;
+    setState(() {
+      _sq = '';
+      _skw.clear();
+    });
+    if (c == null) return;
+    Scrollable.ensureVisible(
+      c,
+      duration: const Duration(milliseconds: 320),
+      curve: Curves.easeOutCubic,
+      alignment: 0.04,
+    );
+  }
+
+  @override
+  void dispose() {
+    _skw.dispose();
+    super.dispose();
+  }
+
+  Widget _settingSearch() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final q = _sq.trim();
+    final hits = q.isEmpty
+        ? const <AiDoc<String>>[]
+        : AiSearch.rank(
+            <AiDoc<String>>[
+              for (final k in _anchors.keys)
+                if (k.isNotEmpty)
+                  AiDoc<String>(
+                    value: k,
+                    title: k.startsWith('§') ? k.substring(1) : k,
+                    keywords: _settingKeywords[k.startsWith('§')
+                            ? k.substring(1)
+                            : k] ??
+                        const <String>[],
+                  ),
+            ],
+            q,
+            limit: 6,
+          );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        TextField(
+          controller: _skw,
+          onChanged: (v) => setState(() => _sq = v),
+          decoration: InputDecoration(
+            hintText: '在设置里找：说人话也行，如「定时扫描」「自启动」',
+            prefixIcon: const Icon(Icons.search_rounded, size: 18),
+            isDense: true,
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+          ),
+        ),
+        if (q.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: hits.isEmpty
+                ? Text(
+                    '没找到，换个说法试试',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: isDark ? Colors.white54 : Colors.black45,
+                    ),
+                  )
+                : Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      for (final h in hits)
+                        ActionChip(
+                          label: Text(h.title),
+                          onPressed: () => _jumpTo(h.value),
+                        ),
+                    ],
+                  ),
+          ),
+      ],
+    );
+  }
+
   @override
   void initState() {
     super.initState();
@@ -3501,12 +3657,13 @@ class _SettingsPageState extends State<SettingsPage> {
           Expanded(
             child: ListView(
               children: [
+                _settingSearch(),
                 _section('外观与动画'),
-                _perfRow(),
-                _themeRow(),
-                _materialRow(),
-                for (final a in Ui.anims) _animRow(a),
-                _langRow(),
+                _anchored('实时帧耗时', _perfRow()),
+                _anchored('界面主题', _themeRow()),
+                _anchored('材质与玻璃', _materialRow()),
+                for (final a in Ui.anims) _anchored('动画 · ${a.zh}', _animRow(a)),
+                _anchored('界面语言', _langRow()),
                 _section('悬浮监控'),
                 _switchRow(
                   Icons.picture_in_picture_alt_rounded,
@@ -4255,7 +4412,9 @@ class _SettingsPageState extends State<SettingsPage> {
     } catch (_) {}
   }
 
-  Widget _section(String t) => Padding(
+  Widget _section(String t) => _anchored(
+        '§$t',
+        Padding(
         padding: const EdgeInsets.fromLTRB(4, 18, 4, 8),
         child: Text(
           t,
@@ -4265,6 +4424,7 @@ class _SettingsPageState extends State<SettingsPage> {
             letterSpacing: 0.6,
           ),
         ),
+      ),
       );
 
   static const _animIcons = {
@@ -4533,7 +4693,9 @@ class _SettingsPageState extends State<SettingsPage> {
     bool enabled = true,
     bool guard = true,
   }) {
-    return LiquidGlass(
+    return _anchored(
+        title,
+        LiquidGlass(
       radius: 26,
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
       child: SwitchListTile(
@@ -4551,7 +4713,8 @@ class _SettingsPageState extends State<SettingsPage> {
                 onChanged(v);
               },
       ),
-    );
+        ),
+      );
   }
 
   Widget _actionRow(
@@ -4561,7 +4724,9 @@ class _SettingsPageState extends State<SettingsPage> {
     VoidCallback onTap, {
     bool guard = true,
   }) {
-    return Padding(
+    return _anchored(
+        title,
+        Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: LiquidGlass(
         radius: 26,
@@ -4604,7 +4769,8 @@ class _SettingsPageState extends State<SettingsPage> {
           ],
         ),
       ),
-    );
+        ),
+      );
   }
 
   Future<void> _applyGpu(String m) async {

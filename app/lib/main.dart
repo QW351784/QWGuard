@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:isolate';
 import 'dart:io';
 import 'dart:ui';
@@ -6,11 +7,13 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_acrylic/flutter_acrylic.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tray_manager/legacy.dart';
 import 'package:window_manager/legacy.dart';
 
+import 'ai_search.dart';
 import 'api.dart';
 import 'glass_shader.dart';
 import 'bridge.dart';
@@ -265,11 +268,31 @@ Future<void> main(List<String> args) async {
   }
 
   await GlassShader.load();
+  await _loadSearchAliases();
   runApp(ToolboxApp(initialTheme: theme));
   WidgetsBinding.instance.addPostFrameCallback((_) => _autoUpdateCheck());
   // 不只开机查一次：挂 1 小时周期。6 小时太长，用户下午发的版本
   // 经常到关机都没被检查到；1 小时对 GitHub API 的请求量仍然可以忽略。
   Timer.periodic(const Duration(hours: 1), (_) => _autoUpdateCheck());
+}
+
+/// 外部搜索词表：先读打包内的 assets，再叠加用户目录的覆盖文件。
+/// 读不到就算了，内置同义词照样能用。
+Future<void> _loadSearchAliases() async {
+  try {
+    final raw = await rootBundle.loadString('assets/search_synonyms.json');
+    final m = jsonDecode(raw);
+    if (m is Map) AiSearch.mergeAliases(m.cast<String, dynamic>());
+  } catch (_) {}
+  try {
+    final env = Platform.environment;
+    final base = env['APPDATA'];
+    if (base == null || base.isEmpty) return;
+    final f = File('$base\\QWGuard\\search_synonyms.json');
+    if (!await f.exists()) return;
+    final m = jsonDecode(await f.readAsString());
+    if (m is Map) AiSearch.mergeAliases(m.cast<String, dynamic>());
+  } catch (_) {}
 }
 
 /// 启动后在后台检查一次更新：有新版就直接下载安装包并以静默模式拉起安装器。
