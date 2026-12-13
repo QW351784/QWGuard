@@ -1,16 +1,19 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:ui';
 
 import 'package:desktop_multi_window/desktop_multi_window.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_acrylic/flutter_acrylic.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tray_manager/legacy.dart';
 import 'package:window_manager/window_manager.dart';
 
+import 'ai_search.dart';
 import 'api.dart';
 import 'glass_shader.dart';
 import 'bridge.dart';
@@ -177,6 +180,25 @@ Future<void> _ensureAdminMode(List<String> args) async {
   exit(0);
 }
 
+/// 离线搜索的词表：内置别名 + assets 配置 + 用户目录覆盖。
+/// 加载失败一律忽略，内置词表仍然可用。
+Future<void> _loadSearchAliases() async {
+  try {
+    final text = await rootBundle.loadString('assets/search_synonyms.json');
+    final m = jsonDecode(text);
+    if (m is Map) AiSearch.mergeAliases(m.cast<String, dynamic>());
+  } catch (_) {}
+  try {
+    final f = File(
+      '${Personalize.dataDir.path}${Platform.pathSeparator}search_synonyms.json',
+    );
+    if (await f.exists()) {
+      final m = jsonDecode(await f.readAsString());
+      if (m is Map) AiSearch.mergeAliases(m.cast<String, dynamic>());
+    }
+  } catch (_) {}
+}
+
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   await _ensureAdminMode(args);
@@ -188,6 +210,7 @@ Future<void> main(List<String> args) async {
     } catch (_) {}
   }
   await _preferHighPerformanceGpu();
+  await _loadSearchAliases();
   final accent = await _readSystemAccent();
   if (accent != null) AppTheme.setSeed(accent);
 
