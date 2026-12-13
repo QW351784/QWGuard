@@ -149,7 +149,23 @@ pub extern "C" fn set_window_corners(title: *const c_char, buf: *mut u8, len: us
                         )
                     };
                     if r >= 0 {
-                        return crate::ok(buf, len, "圆角已开启", serde_json::json!({"round": true}));
+                        // 圆角有了但边框常被 DWM 默认色吃掉；给一条品牌蓝细边。
+                        // COLORREF = 0x00BBGGRR（RGB 47,123,255）。
+                        let border: u32 = 0x00FF7B2F;
+                        let _ = unsafe {
+                            DwmSetWindowAttribute(
+                                h.0 as isize,
+                                34, // DWMWA_BORDER_COLOR
+                                &border as *const u32 as *const core::ffi::c_void,
+                                std::mem::size_of::<u32>() as u32,
+                            )
+                        };
+                        return crate::ok(
+                            buf,
+                            len,
+                            "圆角与边框已开启",
+                            serde_json::json!({"round": true, "border": true}),
+                        );
                     }
                     return crate::fail(buf, len, -3, "DWM 圆角设置失败");
                 }
