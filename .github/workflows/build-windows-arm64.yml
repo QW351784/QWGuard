@@ -31,6 +31,21 @@ jobs:
           "C:\flutter\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
           & "C:\flutter\bin\flutter.bat" --version
 
+      - name: Swap to ARM64 Dart SDK
+        shell: pwsh
+        run: |
+          # 官方只发 x64 Flutter SDK，但 windows-arm64/artifacts.zip 里的
+          # gen_snapshot.exe 是 Aarch64，x64 dart 进程起不来，AOT 必失败（254）。
+          # 换成 ARM64 Dart SDK，让 dart / gen_snapshot 同为 Aarch64。
+          $cache = "C:\flutter\bin\cache"
+          $zip = Join-Path $env:RUNNER_TEMP "dart-arm64.zip"
+          Invoke-WebRequest -Uri "https://storage.googleapis.com/dart-archive/channels/stable/release/3.14.3/sdk/dartsdk-windows-arm64-release.zip" -OutFile $zip
+          Remove-Item "$cache\dart-sdk" -Recurse -Force
+          Expand-Archive -Path $zip -DestinationPath $cache -Force
+          Remove-Item "$cache\flutter_tools.snapshot", "$cache\flutter_tools.stamp" -Force -ErrorAction SilentlyContinue
+          & "$cache\dart-sdk\bin\dart.exe" --version
+          & "C:\flutter\bin\flutter.bat" --version
+
       - name: Add Windows ARM64 engine artifacts
         shell: pwsh
         run: |
