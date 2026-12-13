@@ -60,6 +60,18 @@ jobs:
           Get-ChildItem 'target\x86_64-pc-windows-msvc\release' -Filter '*.dll' | Select-Object Name, Length
           Get-ChildItem 'target\x86_64-pc-windows-msvc\release' -Filter '*.exe' | Select-Object Name, Length
 
+      - name: Verify runtime-sync imports（不得静态导入 SRW/CondVar）
+        shell: pwsh
+        run: |
+          $dumpbin = Get-ChildItem "${env:ProgramFiles}\Microsoft Visual Studio" -Recurse -Filter dumpbin.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $dumpbin) { throw 'dumpbin.exe not found' }
+          $bad = 0
+          foreach ($f in @('native\target\x86_64-pc-windows-msvc\release\toolkit_native.dll', 'native\target\x86_64-pc-windows-msvc\release\qw_setup.exe')) {
+            $hit = & $dumpbin.FullName /imports $f | Select-String -Pattern 'AcquireSRWLock|ReleaseSRWLock|TryAcquireSRWLock|SleepConditionVariable|WakeConditionVariable|WakeAllConditionVariable|InitializeConditionVariable'
+            if ($hit) { Write-Host "FAIL: $f"; $hit; $bad = 1 } else { Write-Host "OK: $f 无双路径上游静态导入" }
+          }
+          if ($bad) { throw 'static SRW/CondVar import found' }
+
       - name: Scaffold Windows runner
         working-directory: app
         run: flutter create --platforms=windows --project-name system_toolbox .
