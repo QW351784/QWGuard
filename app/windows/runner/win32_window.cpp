@@ -7,6 +7,40 @@
 
 namespace {
 
+constexpr int kWindowCornerRadiusDip = 16;
+
+/// 统一给顶层窗口钉上「圆角 + 可见边框」。
+/// flutter_acrylic 每次切材质都会重置 DWM 非客户区属性，只靠 Dart 端
+/// FindWindowW 调一次不够；放在 runner 里创建/改尺寸/改主题时都重钉。
+void ApplyWindowFrame(HWND window) {
+  if (!window) return;
+
+  int pref = 2; // DWMWCP_ROUND
+  HRESULT hr = DwmSetWindowAttribute(window, 33, // DWMWA_WINDOW_CORNER_PREFERENCE
+                                     &pref, sizeof(pref));
+  if (SUCCEEDED(hr)) {
+    // COLORREF 是 0x00BBGGRR，不是 RGB 顺序。
+    COLORREF border = RGB(47, 123, 255);
+    DwmSetWindowAttribute(window, 34, // DWMWA_BORDER_COLOR
+                            &border, sizeof(border));
+    return;
+  }
+
+  // Windows 10：DWM 没有圆角属性，用窗口区域裁一个真正的圆角。
+  RECT rc{};
+  if (!GetWindowRect(window, &rc)) return;
+  const int w = rc.right - rc.left;
+  const int h = rc.bottom - rc.top;
+  if (w <= 0 || h <= 0) return;
+  const UINT dpi = GetDpiForWindow(window);
+  const int radius = static_cast<int>(kWindowCornerRadiusDip * (dpi / 96.0));
+  HRGN region = CreateRoundRectRgn(0, 0, w + 1, h + 1, radius * 2, radius * 2);
+  if (region) {
+    SetWindowRgn(window, region, TRUE);
+    // SetWindowRgn 成功后 region 归系统所有，不能 DeleteObject。
+  }
+}
+
 /// Window attribute that enables dark mode window decorations.
 ///
 /// Redefined in case the developer's machine has a Windows SDK older than
@@ -14,6 +48,18 @@ namespace {
 /// See: https://docs.microsoft.com/windows/win32/api/dwmapi/ne-dwmapi-dwmwindowattribute
 #ifndef DWMWA_USE_IMMERSIVE_DARK_MODE
 #define DWMWA_USE_IMMERSIVE_DARK_MODE 20
+#endif
+
+// Windows 11 22H2+ 的窗口圆角 / 边框颜色。旧 SDK 没有这两个宏，
+// 这里写死数值，运行时失败会自动走 Win10 的 SetWindowRgn 兜底。
+#ifndef DWMWA_WINDOW_CORNER_PREFERENCE
+#define DWMWA_WINDOW_CORNER_PREFERENCE 33
+#endif
+#ifndef DWMWA_BORDER_COLOR
+#define DWMWA_BORDER_COLOR 34
+#endif
+#ifndef DWMWCP_ROUND
+#define DWMWCP_ROUND 2
 #endif
 
 constexpr const wchar_t kWindowClassName[] = L"FLUTTER_RUNNER_WIN32_WINDOW";
@@ -135,7 +181,7 @@ bool Win32Window::Create(const std::wstring& title,
   double scale_factor = dpi / 96.0;
 
   HWND window = CreateWindow(
-      window_class, title.c_str(), WS_OVERLAPPEDWINDOW,
+      window_class, title.c_str(), WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
       Scale(origin.x, scale_factor), Scale(origin.y, scale_factor),
       Scale(size.width, scale_factor), Scale(size.height, scale_factor),
       nullptr, nullptr, GetModuleHandle(nullptr), this);
@@ -144,6 +190,7 @@ bool Win32Window::Create(const std::wstring& title,
     return false;
   }
 
+  ApplyWindowFrame(window);
   UpdateTheme(window);
 
   return OnCreate();
@@ -204,6 +251,8 @@ Win32Window::MessageHandler(HWND hwnd,
         MoveWindow(child_content_, rect.left, rect.top, rect.right - rect.left,
                    rect.bottom - rect.top, TRUE);
       }
+      // 改变尺寸后 Win10 的圆角区域要按新窗口宽高重算。
+      ApplyWindowFrame(hwnd);
       return 0;
     }
 
