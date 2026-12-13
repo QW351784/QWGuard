@@ -195,6 +195,41 @@ class SquircleBorderPainter extends CustomPainter {
       old.color != color || old.radius != radius || old.width != width;
 }
 
+/// 窗口最外圈的高光边。苹果窗口的观感是「外 1px 冷白高光、向内过渡」，
+/// 不是一圈饱和蓝。SetWindowRgn 已经把窗口裁成 squircle，只有画在区域内侧的
+/// 线才看得见，所以这里内缩 0.8、线宽 1.2，贴着裁剪边走一圈。
+class WindowEdgePainter extends CustomPainter {
+  final bool dark;
+  final double radius;
+  const WindowEdgePainter({required this.dark, this.radius = 20});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.width <= 2 || size.height <= 2) return;
+    final rect = Rect.fromLTWH(0.8, 0.8, size.width - 1.6, size.height - 1.6);
+    final path = squirclePath(rect, radius);
+    final shader = LinearGradient(
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
+      colors: dark
+          ? const [Color(0x42FFFFFF), Color(0x0AFFFFFF)]
+          : const [Color(0xCCFFFFFF), Color(0x33FFFFFF)],
+    ).createShader(rect);
+    canvas.drawPath(
+      path,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2
+        ..shader = shader
+        ..isAntiAlias = true,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant WindowEdgePainter old) =>
+      old.dark != dark || old.radius != radius;
+}
+
 /// 阴影必须和卡片用同一条 squircle 路径，否则圆角卡片下面是直角影子。
 class _SquircleShadow extends CustomPainter {
   final List<BoxShadow> shadows;

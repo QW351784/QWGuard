@@ -470,9 +470,17 @@ class _ShellState extends State<Shell>
   bool _oobe = true;
   Timer? _tickerTimer;
   Timer? _idleTimer;
+  Timer? _freezeTimer;
   Timer? _usbWatch;
   Set<String> _usbSeen = {};
   bool _idle = false;
+
+  /// 静止后是否已经把引擎的帧回调摘掉。
+  /// 只摘 onBeginFrame/onDrawFrame，不动渲染表面和窗口本身：唤醒时把原回调
+  /// 挂回去、请求一帧就能继续出画，不用重建窗口。这是空闲 GPU 落到 0 的硬手段。
+  bool _framesOff = false;
+  void Function(Duration)? _savedBeginFrame;
+  void Function()? _savedDrawFrame;
 
   /// OOBE 交棒给主界面的那一段，照 HyperCeiler 的 provision 动画抄的参数：
   /// enter_home_anim：缩放 1.3 → 1.0、619ms、spring(damping 0.65, response 0.55s)；
@@ -569,6 +577,12 @@ class _ShellState extends State<Shell>
     _clock.stop();
     _tickerTimer?.cancel();
     _idleTimer?.cancel();
+    _freezeTimer?.cancel();
+    // 冻结状态下退出：必须把帧回调挂回去，否则引擎会带着空回调卸载。
+    if (_framesOff) {
+      _framesOff = false;
+      _restoreFrameCallbacks();
+    }
     _usbWatch?.cancel();
     for (final a in Ui.anims) {
       Ui.on(a.key).removeListener(_rebuild);
@@ -593,17 +607,77 @@ class _ShellState extends State<Shell>
   ///
   /// 用户刚操作过：恢复全局时钟，并把「静止」倒计时重置为 1.2 秒。
   void _wakeAnim() {
+    _unfreezeFrames();
     _idleTimer?.cancel();
     if (_idle) {
       _idle = false;
       Ui.idle.value = false;
       _syncTicker();
+      if (mounted) setState(() {});
+      _applyMaterial();
     }
-    _idleTimer = Timer(const Duration(milliseconds: 1200), () {
+    // 600ms 没操作就进静止：比原来的 1.2 秒更早落纯色、更早停帧。
+    _idleTimer = Timer(const Duration(milliseconds: 600), () {
+      if (!mounted || _idle) return;
       _idle = true;
       Ui.idle.value = true;
       _syncTicker();
+      if (mounted) setState(() {});
+      _applyMaterial();
+      _freezeFramesSoon();
     });
+  }
+
+  /// 静止后再等 300ms：让「落纯色」这一帧真正呈现，再把引擎帧回调摘掉。
+  /// 不这么做的话最后一帧会被吞掉，用户会看到半透明残影。
+  ///
+  /// 只摘 onBeginFrame/onDrawFrame，不碰窗口和渲染表面：
+  /// 引擎没有 begin-frame 就不会按刷新率 raster，空闲 GPU 才能真降到 0；
+  /// 唤醒时原样挂回，紧接着 scheduleFrame 就能继续画。
+  void _freezeFramesSoon() {
+    _freezeTimer?.cancel();
+    _freezeTimer = Timer(const Duration(milliseconds: 300), () {
+      if (!mounted || !_idle || _framesOff) return;
+      final dispatcher = PlatformDispatcher.instance;
+      _savedBeginFrame = dispatcher.onBeginFrame;
+      _savedDrawFrame = dispatcher.onDrawFrame;
+      if (_savedBeginFrame == null) return;
+      _framesOff = true;
+      dispatcher.onBeginFrame = null;
+      dispatcher.onDrawFrame = null;
+    });
+  }
+
+  void _restoreFrameCallbacks() {
+    final dispatcher = PlatformDispatcher.instance;
+    // 期间系统 lifecycle 可能已经把回调重挂回去，这里只在真的空着时补。
+    if (_savedBeginFrame != null) {
+      dispatcher.onBeginFrame ??= _savedBeginFrame;
+      dispatcher.onDrawFrame ??= _savedDrawFrame;
+    }
+    _savedBeginFrame = null;
+    _savedDrawFrame = null;
+    SchedulerBinding.instance.scheduleFrame();
+  }
+
+  void _unfreezeFrames() {
+    _freezeTimer?.cancel();
+    if (!_framesOff) return;
+    _framesOff = false;
+    _restoreFrameCallbacks();
+    SchedulerBinding.instance.ensureVisualUpdate();
+  }
+
+  /// 最小化/失焦：不等 600ms，立刻进静止并停帧。
+  void _enterIdleNow() {
+    _idleTimer?.cancel();
+    if (!_idle) {
+      _idle = true;
+      Ui.idle.value = true;
+      _syncTicker();
+      if (mounted) setState(() {});
+    }
+    _freezeFramesSoon();
   }
 
   void _syncTicker() {
@@ -655,6 +729,8 @@ class _ShellState extends State<Shell>
   }
 
   void _rebuild() {
+    // 托盘菜单/设置变化可能发生在冻结状态，先把帧调度叫回来再重建。
+    _wakeAnim();
     _syncTicker();
     setState(() {});
     // 材质档变了（比如用户切到 Aero）要重设窗口特效，其余开关只重建界面
@@ -670,7 +746,7 @@ class _ShellState extends State<Shell>
   /// 现在：只在设置页可见时发布，且限速 2.5 次/秒、量化到 0.1ms。
   void _onFrameTimings(List<FrameTiming> timings) {
     if (timings.isEmpty) return;
-    if (_index != 6) return; // 只有设置页（第 7 个）显示这个读数
+    if (_index != 7) return; // 首页插到最前之后，设置页是第 8 个
     if (_framePubClock.isRunning && _framePubClock.elapsedMilliseconds < 400) {
       return;
     }
@@ -689,12 +765,14 @@ class _ShellState extends State<Shell>
   void onWindowMinimize() {
     _animPaused = true;
     _syncTicker();
+    _enterIdleNow();
   }
 
   @override
   void onWindowBlur() {
     _animPaused = true;
     _syncTicker();
+    _enterIdleNow();
   }
 
   @override
@@ -969,7 +1047,14 @@ class _ShellState extends State<Shell>
       final dark = Theme.of(context).brightness == Brightness.dark;
       // 静止时不再让 DWM 逐帧合成整窗玻璃；直接落纯色，任务管理器回落到 ~0%。
       final want = Ui.idle.value ? MatStyle.solid : currentMatStyle();
-      final key = '${want.name}-$dark-${Ui.idle.value}';
+      // glass / auto / solid 最终都是 DWM 的 solid：key 里再带 idle 状态，
+      // 每次进静止都会重复调一遍 DWM，白闪一下还多一次合成。
+      final effectKey = switch (want) {
+        MatStyle.mica => 'mica',
+        MatStyle.aero => 'aero',
+        _ => 'solid',
+      };
+      final key = '$effectKey-$dark';
       if (_lastEffect == key) return;
       switch (want) {
         case MatStyle.auto:
@@ -1032,33 +1117,38 @@ class _ShellState extends State<Shell>
             child: DecoratedBox(decoration: AppTheme.background(brightness)),
           ),
         ),
-        Positioned.fill(
-          child: ValueListenableBuilder<bool>(
-            valueListenable: Ui.on('aurora'),
-            builder: (_, on, __) => on
-                ? const IgnorePointer(child: AuroraFlow())
-                : const SizedBox.shrink(),
+        // 静止时这些画面元素直接不建：不留 layer、不参与合成，
+        // 引擎停帧之后 DWM 只需要合成一张静态位图。
+        if (!_idle)
+          Positioned.fill(
+            child: ValueListenableBuilder<bool>(
+              valueListenable: Ui.on('aurora'),
+              builder: (_, on, __) => on
+                  ? const IgnorePointer(child: AuroraFlow())
+                  : const SizedBox.shrink(),
+            ),
           ),
-        ),
-        Positioned.fill(child: ParticleLayer()),
-        Positioned(
-          top: -120,
-          left: -100,
-          child: FloatingBlob(
-            color: AppTheme.blobTop(brightness),
-            size: 320,
-            phase: 0.4,
+        if (!_idle) Positioned.fill(child: ParticleLayer()),
+        if (!_idle)
+          Positioned(
+            top: -120,
+            left: -100,
+            child: FloatingBlob(
+              color: AppTheme.blobTop(brightness),
+              size: 320,
+              phase: 0.4,
+            ),
           ),
-        ),
-        Positioned(
-          bottom: -160,
-          right: -130,
-          child: FloatingBlob(
-            color: AppTheme.blobBottom(brightness),
-            size: 400,
-            phase: 2.1,
+        if (!_idle)
+          Positioned(
+            bottom: -160,
+            right: -130,
+            child: FloatingBlob(
+              color: AppTheme.blobBottom(brightness),
+              size: 400,
+              phase: 2.1,
+            ),
           ),
-        ),
 
         Positioned.fill(
           child: RepaintBoundary(
@@ -1136,6 +1226,18 @@ class _ShellState extends State<Shell>
 
         // 悬浮监控窗
         if (Ui.floating.value) const FloatingMonitor(),
+
+        // 窗口最外圈高光边：贴在 SetWindowRgn 的裁剪边上，
+        // 不给鼠标事件，只负责让「窗口有边」这件事看得见。
+        Positioned.fill(
+          child: IgnorePointer(
+            child: CustomPaint(
+              painter: WindowEdgePainter(
+                dark: brightness == Brightness.dark,
+              ),
+            ),
+          ),
+        ),
 
         // OOBE 交接的白光：从中心扩散到整屏，和主界面的缩放/去虚化同步
         Positioned.fill(

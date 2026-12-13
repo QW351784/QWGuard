@@ -92,7 +92,7 @@ class _DesktopMonitorAppState extends State<DesktopMonitorApp> {
   void initState() {
     super.initState();
     _poll();
-    _timer = Timer.periodic(const Duration(milliseconds: 2500), (_) => _poll());
+    _timer = Timer.periodic(const Duration(milliseconds: 4000), (_) => _poll());
   }
 
   Future<void> _poll() async {

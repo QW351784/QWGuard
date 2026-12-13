@@ -40,6 +40,13 @@ Map<String, dynamic> _settingsBundleTask() {
 Map<String, dynamic> _rulesStatusTask() => Api.rulesStatus();
 Map<String, dynamic> _whitelistTask() => Api.whitelist();
 
+/// 首页那一屏的计数：病毒库条数 + 隔离区条数。
+/// 这两个 FFI 在 Windows 上要扫目录/读配置，放 UI isolate 会让首页首帧卡住。
+Map<String, dynamic> _homeCountsTask() => {
+      'rules': Api.rulesStatus(),
+      'quarantine': Api.quarantineList(),
+    };
+
 /// 作者二维码：点一下放大，可双指/滚轮缩放。
 void _showQr(BuildContext context) {
   showDialog<void>(
@@ -2015,16 +2022,22 @@ class _HomePageState extends State<HomePage> {
 
     var rules = 0;
     var yara = false;
-    final rs = Api.rulesStatus();
+    var quar = 0;
+    // 计数在后台 isolate 读：首页一打开就在 UI 线程扫规则目录/隔离区，
+    // 磁盘忙的时候会整窗卡半秒，用户看到的就是「点完首页没反应」。
+    Map<String, dynamic> counts = const {};
+    try {
+      counts = await Isolate.run(_homeCountsTask);
+    } catch (_) {}
+    final rs = (counts['rules'] as Map?)?.cast<String, dynamic>() ?? const {};
     if (rs['success'] == true && rs['data'] is Map) {
       final d = (rs['data'] as Map).cast<String, dynamic>();
       rules = ((d['hashes'] as num?)?.toInt() ?? 0) +
           ((d['names'] as num?)?.toInt() ?? 0);
       yara = d['yara'] == true;
     }
-
-    var quar = 0;
-    final q = Api.quarantineList();
+    final q =
+        (counts['quarantine'] as Map?)?.cast<String, dynamic>() ?? const {};
     if (q['success'] == true && q['data'] is Map) {
       final d = (q['data'] as Map).cast<String, dynamic>();
       quar = (d['count'] as num?)?.toInt() ?? 0;

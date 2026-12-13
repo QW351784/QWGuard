@@ -26,7 +26,7 @@ class _FloatingMonitorState extends State<FloatingMonitor> {
   void initState() {
     super.initState();
     _poll();
-    _timer = Timer.periodic(const Duration(milliseconds: 1600), (_) => _poll());
+    _timer = Timer.periodic(const Duration(milliseconds: 3000), (_) => _poll());
   }
 
   Future<void> _poll() async {
