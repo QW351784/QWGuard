@@ -51,6 +51,8 @@ jobs:
         run: |
           $engine = "C:\flutter\bin\cache\artifacts\engine"
           New-Item -ItemType Directory -Force "$engine\windows-arm64", "$engine\windows-arm64-release" | Out-Null
+          # 用 SDK 自带 engine.version，避免硬编码版本与 dartaotruntime 不匹配（254）。
+          $env:QW_ENGINE_HASH = (Get-Content "C:\flutter\bin\internal\engine.version" -Raw).Trim()
           $base = "https://storage.googleapis.com/flutter_infra_release/flutter/$env:QW_ENGINE_HASH"
 
           function Get-EngineZip([string]$url, [string]$dest) {

@@ -49,6 +49,9 @@ jobs:
         run: |
           ENGINE="/opt/flutter/bin/cache/artifacts/engine"
           mkdir -p "$ENGINE/linux-arm64" "$ENGINE/linux-arm64-release"
+          # 引擎包必须与 SDK 自带 engine.version 对齐，硬编码会拿到别的版本，
+          # gen_snapshot 与 dartaotruntime 版本不一致直接 254。
+          QW_ENGINE_HASH="$(cat /opt/flutter/bin/internal/engine.version)"
           BASE="https://storage.googleapis.com/flutter_infra_release/flutter/$QW_ENGINE_HASH"
           curl -L --retry 3 -o /tmp/artifacts.zip "$BASE/linux-arm64/artifacts.zip"
           unzip -q -o /tmp/artifacts.zip -d "$ENGINE/linux-arm64"
