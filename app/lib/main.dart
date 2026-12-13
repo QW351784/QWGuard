@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:isolate';
 import 'dart:io';
 import 'dart:ui';
 
@@ -456,7 +457,7 @@ class _ShellState extends State<Shell>
   /// 这就是「新手设置完进入桌面」的观感：桌面从近处弹回落定，不是淡入。
   late final AnimationController _reveal = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 619),
+    duration: const Duration(milliseconds: 900),
   );
 
   /// Tab 切换的入场动效：保留 IndexedStack 里的页面状态，只动整页的透明/位移/缩放。
@@ -589,7 +590,7 @@ class _ShellState extends State<Shell>
       // 环境光效统一 10fps。这些效果本身是 6~20 秒的慢周期，30fps 和 10fps
       // 肉眼几乎分不出来，但整窗重绘次数降到三分之一。页面切换/按钮回弹
       // 仍由各自的 AnimationController 跑 60fps，不受影响。
-      _tickerTimer = Timer.periodic(const Duration(milliseconds: 100), (_) {
+      _tickerTimer = Timer.periodic(const Duration(milliseconds: 160), (_) {
         if (!Ui.tick.hasListeners) return;
         Ui.tick.value = _clock.elapsedMicroseconds / 1000000.0;
       });
@@ -599,9 +600,11 @@ class _ShellState extends State<Shell>
     }
   }
 
-  void _pollUsb() {
+  Future<void> _pollUsb() async {
     if (!mounted) return;
-    final r = Api.usb();
+    // 枚举可移动盘会走 WMI / SetupAPI，放在 UI isolate 会周期性卡住主线程。
+    final r = await Isolate.run(() => Api.usb());
+    if (!mounted) return;
     if (r['success'] != true || r['data'] is! Map) return;
     final list = ((r['data']['drives'] as List?) ?? const [])
         .whereType<Map>()
@@ -927,14 +930,24 @@ class _ShellState extends State<Shell>
   /// 云母 → Mica；Aero → Acrylic；智能混搭 / 液态玻璃 / 纯色 → Solid。
   /// 智能混搭和液态玻璃的页面背景本身就是不透明渐变，再让 DWM 合成一层
   /// Mica 只会白吃一次全窗合成，用户看不到任何差别，GPU 却一直多干活。
+  Future<void> _openSearch() async {
+    final page = await showDialog<int>(
+      context: context,
+      builder: (_) => const _SearchPalette(),
+    );
+    if (page != null && mounted) _switchPage(page);
+  }
+
   Future<void> _applyMaterial() async {
     if (!Platform.isWindows) return;
     if (!mounted) return;
     try {
       final dark = Theme.of(context).brightness == Brightness.dark;
-      final key = '${currentMatStyle().name}-$dark';
+      // 静止时不再让 DWM 逐帧合成整窗玻璃；直接落纯色，任务管理器回落到 ~0%。
+      final want = Ui.idle.value ? MatStyle.solid : currentMatStyle();
+      final key = '${want.name}-$dark-${Ui.idle.value}';
       if (_lastEffect == key) return;
-      switch (currentMatStyle()) {
+      switch (want) {
         case MatStyle.auto:
         case MatStyle.glass:
         case MatStyle.solid:
@@ -956,6 +969,11 @@ class _ShellState extends State<Shell>
           await Window.setEffect(effect: WindowEffect.aero, dark: dark);
       }
       _lastEffect = key;
+      // flutter_acrylic 切材质会把 DWM 的圆角/边框属性冲掉；
+      // 每次切完都重新钉一遍，用户才不会看到「有时圆、有时直角」。
+      try {
+        Api.setWindowCorners('QW 安全电脑管家');
+      } catch (_) {}
       // 现在窗口走 Windows 原生边框（最小化/最大化/关闭 + DWM 圆角），
       // 不能再 setAsFrameless，否则三键和圆角都会被我们自己拆掉。
     } catch (_) {}
@@ -969,20 +987,15 @@ class _ShellState extends State<Shell>
     if (_oobe) {
       return Scaffold(
         backgroundColor: Colors.transparent,
-        body: ClipPath(
-          // 之前这里用 ClipRRect（真圆弧），和主界面 SquircleClipper 的 squircle
-          // 曲线不是同一条，切换时能看出角部在变形。统一成 squircle。
-          clipper: SquircleClipper(24),
-          child: DecoratedBox(
-            // OobeIntro 自己不带底色，外层又是透明 Scaffold，
-            // 不给它铺底整页就是透的
-            decoration: AppTheme.background(brightness),
-            child: OobeIntro(
-              onDone: () {
-                setState(() => _oobe = false);
-                _reveal.forward(from: 0);
-              },
-            ),
+        body: DecoratedBox(
+          // 窗口外框统一交给 Windows 原生 DWM 圆角，不再自己 ClipPath，
+          // 避免出现「外层直角、里面圆角」的双层 R 角。
+          decoration: AppTheme.background(brightness),
+          child: OobeIntro(
+            onDone: () {
+              setState(() => _oobe = false);
+              _reveal.forward(from: 0);
+            },
           ),
         ),
       );
@@ -1078,7 +1091,12 @@ class _ShellState extends State<Shell>
           bottom: 22,
           child: Center(
             child: RepaintBoundary(
-              child: _Dock(index: _index, icons: _icons, onTap: _switchPage),
+              child: _Dock(
+                index: _index,
+                icons: _icons,
+                onTap: _switchPage,
+                onSearch: _openSearch,
+              ),
             ),
           ),
         ),
@@ -1099,7 +1117,7 @@ class _ShellState extends State<Shell>
                     gradient: RadialGradient(
                       radius: 0.06 + 1.25 * t,
                       colors: [
-                        Colors.white.withOpacity(0.30 * (1 - t)),
+                        Colors.white.withOpacity(0.42 * (1 - t)),
                         Colors.white.withOpacity(0.0),
                       ],
                       stops: const [0.0, 1.0],
@@ -1129,13 +1147,13 @@ class _ShellState extends State<Shell>
         final v = const _SpringCurve().transform(_reveal.value);
         // alpha：60ms 起、230ms 到 1，对应原版 startOffset=60 + duration=230
         final a = const Interval(
-          60 / 619,
-          290 / 619,
+          60 / 900,
+          290 / 900,
           curve: Curves.easeInOutSine,
         ).transform(_reveal.value);
         return Opacity(
           opacity: a,
-          child: Transform.scale(scale: 1.3 - 0.3 * v, child: child),
+          child: Transform.scale(scale: 1.45 - 0.45 * v, child: child),
         );
       },
       child: content,
@@ -1266,12 +1284,102 @@ class _WindowBar extends StatelessWidget {
   }
 }
 
+class _SearchPalette extends StatefulWidget {
+  const _SearchPalette();
+
+  @override
+  State<_SearchPalette> createState() => _SearchPaletteState();
+}
+
+class _SearchPaletteState extends State<_SearchPalette> {
+  static const _all = <(String, String, int, IconData)>[
+    ('硬件检测', 'CPU / 主板 / BIOS / 内存 / 显卡 / 硬盘', 0, Icons.memory_rounded),
+    ('垃圾清理', '扫描并清理临时文件、缓存', 1, Icons.cleaning_services_rounded),
+    ('病毒查杀', '全盘 / 指定目录 / U 盘扫描', 2, Icons.shield_rounded),
+    ('白名单', '信任文件与目录', 3, Icons.playlist_add_check_rounded),
+    ('隔离库', '隔离、恢复、彻底删除', 4, Icons.inventory_2_rounded),
+    ('工具合集', '硬件检测 / 系统优化 / 磁盘 / 网络', 5, Icons.widgets_rounded),
+    ('设置', '外观 / 材质 / 动画 / 更新', 6, Icons.settings_rounded),
+    ('密码保护', '设置、修改、关闭密码', 6, Icons.lock_rounded),
+    ('开机自启动', '开机自动运行管家', 6, Icons.power_settings_new_rounded),
+    ('界面材质', 'QM 玻璃 / 液态玻璃 / Aero / 云母', 6, Icons.blur_on_rounded),
+    ('检查更新', '手动检查新版本', 6, Icons.system_update_alt_rounded),
+    ('悬浮监控', 'CPU / 内存 / GPU / 温度', 6, Icons.monitor_heart_rounded),
+  ];
+  final _ctrl = TextEditingController();
+  String _kw = '';
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final list = _all
+        .where((e) =>
+            _kw.trim().isEmpty ||
+            e.$1.contains(_kw.trim()) ||
+            e.$2.contains(_kw.trim()))
+        .toList();
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      child: LiquidGlass(
+        radius: 24,
+        padding: const EdgeInsets.all(18),
+        child: SizedBox(
+          width: 460,
+          height: 430,
+          child: Column(
+            children: [
+              TextField(
+                controller: _ctrl,
+                autofocus: true,
+                onChanged: (v) => setState(() => _kw = v),
+                decoration: const InputDecoration(
+                  hintText: '搜设置、页面或功能…',
+                  prefixIcon: Icon(Icons.search_rounded),
+                  isDense: true,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Expanded(
+                child: ListView.builder(
+                  itemCount: list.length,
+                  itemBuilder: (_, i) {
+                    final e = list[i];
+                    return ListTile(
+                      dense: true,
+                      leading: Icon(e.$4, size: 20),
+                      title: Text(e.$1),
+                      subtitle: Text(e.$2),
+                      onTap: () => Navigator.of(context).pop(e.$3),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _Dock extends StatelessWidget {
   final int index;
   final List<IconData> icons;
   final ValueChanged<int> onTap;
+  final VoidCallback onSearch;
 
-  const _Dock({required this.index, required this.icons, required this.onTap});
+  const _Dock({
+    required this.index,
+    required this.icons,
+    required this.onTap,
+    required this.onSearch,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -1335,6 +1443,12 @@ class _Dock extends StatelessWidget {
             margin: const EdgeInsets.symmetric(horizontal: 6),
           ),
           _DockItem(
+            icon: Icons.search_rounded,
+            label: '搜索',
+            selected: false,
+            onTap: onSearch,
+          ),
+          _DockItem(
             icon: Icons.settings_rounded,
             label: I18n.t('settings'),
             selected: index == 6,
@@ -1344,17 +1458,9 @@ class _Dock extends StatelessWidget {
       ),
     );
 
-    if (!glass) return bar;
-
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(999),
-      child: BackdropFilter(
-        filter: Ui.realtimeBlur.value
-            ? ImageFilter.blur(sigmaX: 22, sigmaY: 22)
-            : ImageFilter.blur(sigmaX: 0, sigmaY: 0),
-        child: bar,
-      ),
-    );
+    // Dock 以前整条套 BackdropFilter，等于每帧多一次全宽模糊采样；
+    // 半透明底 + 高光描边已经够像玻璃，静态时不再让整条 Dock 拖 GPU。
+    return bar;
   }
 }
 

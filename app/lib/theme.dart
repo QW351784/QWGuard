@@ -398,10 +398,10 @@ class LiquidGlass extends StatelessWidget {
     // 但安装/卸载向导是 forceGlass（全局材质可能是 auto），那边必须出玻璃。
     // 云母档不再叠 BackdropFilter：DWM 已经做了整窗 Mica，
     // 再给每张卡做一次模糊就是重复合成，用户看到的是「玻璃和云母打两层」。
-    final blurOn = !solidLike &&
-        !micaLike &&
-        (!autoLike || forceGlass) &&
-        Ui.realtimeBlur.value;
+    // 逐卡 BackdropFilter 是 GPU 大头：默认 QM 玻璃只保留半透明渐变 +
+    // 高光/描边，不再让每张卡片各做一次全屏模糊采样。只有安装/卸载
+    // 向导的 forceGlass 才开真正模糊，保证关键流程的玻璃观感。
+    final blurOn = forceGlass && Ui.realtimeBlur.value;
 
     // iPhone 式 R 角：四角统一走 squirclePath。
     // 不用 ContinuousRectangleBorder —— 它在大半径下角部偏方，
@@ -602,8 +602,10 @@ class LiquidGlass extends StatelessWidget {
     );
 
     // 折射和光追都只挂在液态玻璃档；云母 / Aero / 纯色不做
-    final wantRefraction = glass && Ui.refraction.value;
-    final wantRay = glass && Ui.isOn('raytrace');
+    // 折射/光追也只是安装向导这类 forceGlass 大玻璃才开；
+    // 主界面几十张卡片各挂一层折射/光追，GPU 会被整窗合成拖到 10%+。
+    final wantRefraction = forceGlass && Ui.refraction.value;
+    final wantRay = forceGlass && Ui.isOn('raytrace');
     final heavy = blurOn || wantRefraction || wantRay;
 
     // 关键性能闸门：只有“大块玻璃”才允许 BackdropFilter / 折射 / 光追。
@@ -1527,36 +1529,21 @@ class BreathingGlow extends StatefulWidget {
   State<BreathingGlow> createState() => _BreathingGlowState();
 }
 
-class _BreathingGlowState extends State<BreathingGlow>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 6500),
-  );
-
+class _BreathingGlowState extends State<BreathingGlow> {
   @override
   void initState() {
     super.initState();
     Ui.idle.addListener(_sync);
-    _sync();
   }
 
   @override
   void dispose() {
     Ui.idle.removeListener(_sync);
-    _c.dispose();
     super.dispose();
   }
 
   void _sync() {
-    if (!mounted) return;
-    final on = (widget.forceOn || Ui.isOn('breathing')) && !Ui.idle.value;
-    if (on) {
-      if (!_c.isAnimating) _c.repeat();
-    } else {
-      _c.stop();
-    }
-    setState(() {});
+    if (mounted) setState(() {});
   }
 
   @override
@@ -1564,21 +1551,18 @@ class _BreathingGlowState extends State<BreathingGlow>
     if ((!widget.forceOn && !Ui.isOn('breathing')) || Ui.idle.value) {
       return const SizedBox.shrink();
     }
-    // RepaintBoundary 包住：呼吸光每帧自己重绘，不能把整页带着一起重绘。
+    // 呼吸光不再自己开 AnimationController 跑 60fps：改订阅全局 8fps 时钟。
+    // 6.5 秒一个来回肉眼几乎无差别，但少掉一个整窗重绘源。
     return IgnorePointer(
       child: RepaintBoundary(
         child: AnimatedBuilder(
-          animation: _c,
+          animation: Ui.tick,
           builder: (_, __) {
-            // 6.5 秒一个来回，幅度 0.94→1.06、透明度 0.10→0.24。
-            final raw = _c.value;
+            final raw = (Ui.tick.value / 6.5) % 1.0;
             final half = raw <= 0.5 ? raw * 2 : (1.0 - raw) * 2;
             final t = Curves.easeInOutSine.transform(half);
             final scale = 0.94 + 0.12 * t;
-            final opacity = 0.10 + 0.14 * t;
-            // 不再套 Opacity：Opacity 每帧都要开一层离屏合成（saveLayer），
-            // 420px 的光斑叠两个就明显吃 GPU。直接把透明度乘进渐变色，
-            // 视觉完全一样，但少了两层全屏合成。
+            final alpha = 0.10 + 0.14 * t;
             return Transform.scale(
               scale: scale,
               child: Container(
@@ -1586,14 +1570,10 @@ class _BreathingGlowState extends State<BreathingGlow>
                 height: widget.size,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  gradient: RadialGradient(
-                    colors: [
-                      widget.color.withOpacity(0.50 * opacity),
-                      widget.color.withOpacity(0.15 * opacity),
-                      widget.color.withOpacity(0.0),
-                    ],
-                    stops: const [0.0, 0.42, 1.0],
-                  ),
+                  gradient: RadialGradient(colors: [
+                    widget.color.withOpacity(alpha),
+                    widget.color.withOpacity(0.0),
+                  ]),
                 ),
               ),
             );
@@ -1822,7 +1802,12 @@ class QDialog extends StatelessWidget {
     return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 420),
-        child: LiquidGlass(
+        child: TweenAnimationBuilder<double>(
+          tween: Tween(begin: 0.88, end: 1),
+          duration: const Duration(milliseconds: 360),
+          curve: Curves.easeOutBack,
+          builder: (_, v, child) => Transform.scale(scale: v, child: child),
+          child: LiquidGlass(
           radius: 24,
           padding: const EdgeInsets.all(24),
           child: Column(
@@ -1900,6 +1885,7 @@ class QDialog extends StatelessWidget {
               ),
             ],
           ),
+        ),
         ),
       ),
     );

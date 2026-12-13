@@ -243,7 +243,7 @@ class _HardwarePageState extends State<HardwarePage> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   const Text(
-                    '版本 1.2.1 · Flutter + Impeller + Rust',
+                    '版本 1.3.0 · Flutter + Impeller + Rust',
                     style: TextStyle(fontSize: 12),
                   ),
                   const SizedBox(height: 16),
@@ -1922,8 +1922,22 @@ class _ToolsPageState extends State<ToolsPage> {
 
   /// 工具清单：界面上一律带「QW 安全电脑管家」前缀
   /// 工具按「图吧工具箱」那种分组方式组织，不再一锅端平铺。
-  static const List<String> _cats = ['系统优化', '磁盘与文件', '网络与安全', '外观与维护'];
+  static const List<String> _cats = [
+    '硬件检测',
+    '系统优化',
+    '磁盘与文件',
+    '网络与安全',
+    '外观与维护',
+  ];
   static const List<(String, IconData, String, String)> _tools = [
+    ('整机信息总览', Icons.computer_rounded, 'CPU/主板/BIOS/内存/显卡一次看全', '硬件检测'),
+    ('CPU 信息', Icons.memory_rounded, '核心、线程、缓存、主频', '硬件检测'),
+    ('主板与 BIOS', Icons.developer_board_rounded, '主板型号、BIOS 版本与日期', '硬件检测'),
+    ('内存条', Icons.view_week_rounded, '每条内存的厂商、容量、频率', '硬件检测'),
+    ('显卡详情', Icons.videogame_asset_rounded, '独显/核显、驱动、显存', '硬件检测'),
+    ('硬盘健康', Icons.storage_rounded, '健康度、温度、通电时间、磨损', '硬件检测'),
+    ('显示器信息', Icons.monitor_rounded, '面板型号、分辨率、刷新率', '硬件检测'),
+    ('驱动列表', Icons.system_update_alt_rounded, '已安装驱动版本与签名状态', '硬件检测'),
     ('启动项管理', Icons.toggle_on_rounded, '查看和管理开机启动的程序', '系统优化'),
     ('进程管理', Icons.bar_chart_rounded, '看谁在吃 CPU 和内存', '系统优化'),
     ('环境自检', Icons.verified_rounded, '检查本机环境是否完整', '系统优化'),
@@ -2026,9 +2040,156 @@ class _ToolsPageState extends State<ToolsPage> {
       case '运行库补全':
         await _runtime(context);
         break;
+      case '整机信息总览':
+        await _psInfo(context, name, r'''
+$cs=Get-CimInstance Win32_ComputerSystem
+$os=Get-CimInstance Win32_OperatingSystem
+$cpu=Get-CimInstance Win32_Processor
+$bb=Get-CimInstance Win32_BaseBoard
+$bios=Get-CimInstance Win32_BIOS
+"电脑: $($cs.Manufacturer) $($cs.Model)"
+"系统: $($os.Caption) $($os.Version) build $($os.BuildNumber)"
+"主板: $($bb.Manufacturer) $($bb.Product)"
+"BIOS: $($bios.Manufacturer) $($bios.SMBIOSBIOSVersion) $($bios.ReleaseDate)"
+"CPU: $($cpu.Name) / $($cpu.NumberOfCores) 核 $($cpu.NumberOfLogicalProcessors) 线程 / $($cpu.MaxClockSpeed) MHz"
+"内存: $([math]::Round($cs.TotalPhysicalMemory/1GB,1)) GB"
+""
+Get-CimInstance Win32_VideoController | Select-Object Name,AdapterRAM,DriverVersion | Format-Table -AutoSize
+Get-PhysicalDisk | Select-Object FriendlyName,MediaType,HealthStatus,Size | Format-Table -AutoSize
+''');
+        break;
+      case 'CPU 信息':
+        await _psInfo(context, name,
+            "Get-CimInstance Win32_Processor | Select-Object Name,NumberOfCores,NumberOfLogicalProcessors,MaxClockSpeed,L2CacheSize,L3CacheSize,Manufacturer,ProcessorId | Format-List");
+        break;
+      case '主板与 BIOS':
+        await _psInfo(context, name, r'''
+$b=Get-CimInstance Win32_BaseBoard; $s=Get-CimInstance Win32_BIOS
+"主板: $($b.Manufacturer) $($b.Product)"
+"BIOS: $($s.Manufacturer) $($s.SMBIOSBIOSVersion)"
+"发布日期: $($s.ReleaseDate)"
+''');
+        break;
+      case '内存条':
+        await _psInfo(context, name,
+            "Get-CimInstance Win32_PhysicalMemory | Select-Object BankLabel,DeviceLocator,Manufacturer,PartNumber,Capacity,Speed,ConfiguredClockSpeed | Format-List");
+        break;
+      case '显卡详情':
+        await _psInfo(context, name,
+            "Get-CimInstance Win32_VideoController | Select-Object Name,AdapterRAM,DriverVersion,DriverDate,VideoModeDescription,Status | Format-List");
+        break;
+      case '硬盘健康':
+        await _psInfo(context, name,
+            "Get-PhysicalDisk | Select-Object FriendlyName,MediaType,HealthStatus,OperationalStatus,Size,SerialNumber | Format-List; Get-PhysicalDisk | Get-StorageReliabilityCounter | Select-Object DeviceId,Temperature,PowerOnHours,Wear | Format-List");
+        break;
+      case '显示器信息':
+        await _psInfo(context, name, r'''
+Get-CimInstance -Namespace root\wmi -ClassName WmiMonitorID | ForEach-Object {
+  [PSCustomObject]@{
+    厂商=($_.ManufacturerName | ForEach-Object {[char]$_}) -join ''
+    型号=($_.UserFriendlyName | ForEach-Object {[char]$_}) -join ''
+    序列号=($_.SerialNumberID | ForEach-Object {[char]$_}) -join ''
+  }
+} | Format-List
+Get-CimInstance Win32_VideoController | Select-Object Name,CurrentHorizontalResolution,CurrentVerticalResolution,CurrentRefreshRate | Format-List
+''');
+        break;
+      case '驱动列表':
+        await _psInfo(context, name, r'''
+Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
+  Select-Object DeviceName,DriverVersion,DriverDate,Manufacturer,IsSigned |
+  Sort-Object DeviceName | Format-Table -AutoSize
+''');
+        break;
       default:
         _toast(context, 'QW 安全电脑管家 · $name 正在接入');
     }
+  }
+
+  /// 跑只读 PowerShell，把结果放进 Q 弹窗；命令在后台 isolate，UI 不卡。
+  Future<void> _psInfo(BuildContext context, String title, String script) async {
+    final loading = showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const Dialog(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        child: LiquidGlass(
+          radius: 24,
+          padding: EdgeInsets.all(24),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+              SizedBox(width: 12),
+              Text('正在读取…', style: TextStyle(fontSize: 12.5)),
+            ],
+          ),
+        ),
+      ),
+    );
+    Map<String, dynamic> r;
+    try {
+      r = await Isolate.run(() async {
+        final o = await Process.run('powershell', [
+          '-NoLogo',
+          '-NoProfile',
+          '-NonInteractive',
+          '-ExecutionPolicy',
+          'Bypass',
+          '-Command',
+          script,
+        ]);
+        return <String, dynamic>{
+          'code': o.exitCode,
+          'out': o.stdout.toString(),
+          'err': o.stderr.toString(),
+        };
+      });
+    } catch (e) {
+      r = <String, dynamic>{'code': -1, 'out': '', 'err': '$e'};
+    }
+    if (!context.mounted) return;
+    Navigator.of(context, rootNavigator: true).pop();
+    await loading;
+    if (!context.mounted) return;
+    final out = (r['out'] as String).trim();
+    final err = (r['err'] as String).trim();
+    final body = out.isNotEmpty ? out : (err.isNotEmpty ? err : '没有返回内容。');
+    await showDialog<void>(
+      context: context,
+      builder: (_) => QDialog(
+        icon: Icons.monitor_heart_rounded,
+        title: 'QW 安全电脑管家 · $title',
+        body: '只读检测，不会修改系统。',
+        okText: '知道了',
+        child: Container(
+          width: double.infinity,
+          constraints: const BoxConstraints(maxHeight: 420),
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            color: Theme.of(context).brightness == Brightness.dark
+                ? Colors.white.withOpacity(0.05)
+                : Colors.black.withOpacity(0.04),
+          ),
+          child: SingleChildScrollView(
+            child: SelectableText(
+              body.length > 30000 ? '${body.substring(0, 30000)}\n…' : body,
+              style: const TextStyle(
+                fontSize: 11,
+                height: 1.5,
+                fontFamily: 'Consolas',
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _shredder(BuildContext context) async {
@@ -3197,7 +3358,7 @@ class _SettingsPageState extends State<SettingsPage> {
   String _gpuMode = 'auto';
   bool _autoStart = true;
   String _repo = '';
-  String _current = '1.2.1';
+  String _current = '1.3.0';
   String _updateMsg = '';
   List<String> _wl = [];
   String _runtimeMsg = '';
@@ -3239,7 +3400,7 @@ class _SettingsPageState extends State<SettingsPage> {
       _autoStart = sp.getBool('autostart') ?? true;
       _startupSound = sp.getBool('startup_sound') ?? false;
       _repo = sp.getString('github_repo') ?? '';
-      _current = sp.getString('app_version') ?? '1.2.1';
+      _current = sp.getString('app_version') ?? '1.3.0';
       final pending = sp.getString('pending_update') ?? '';
       _updateMsg = pending.isEmpty ? '' : '发现新版本 $pending，点这里更新';
       _desktopFloat = sp.getBool('ui_desktop_float') ?? false;
