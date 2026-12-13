@@ -1,19 +1,20 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:isolate';
+import 'dart:math' as math;
+import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
+import 'package:flutter_acrylic/flutter_acrylic.dart';
+import 'package:window_manager/window_manager.dart';
 
 import 'api.dart';
 import 'state.dart';
 import 'theme.dart';
 import 'update_util.dart';
+import 'install_target.dart';
 
-/// 安装 / 卸载界面
-///
-/// 跟主程序共用同一套 Flutter 引擎和主题，动画完全一致：
-/// 液态玻璃、页面切换、呼吸型光效（这里强制开启，没有开关）。
-/// 配色不跟随软件设置，而是跟随系统深浅色。
+/// 安装 / 卸载界面：与主程序共用引擎和主题，配色跟随系统深浅色。
 class SetupApp extends StatefulWidget {
   final bool uninstall;
 
@@ -37,6 +38,29 @@ class SetupApp extends StatefulWidget {
   State<SetupApp> createState() => _SetupAppState();
 }
 
+/// 后台 isolate 的入口必须只拿可发送的原始值，不能把 State 对象一起带进去。
+/// 之前闭包直接读 `this._dir`，某些 Dart 版本会报 unsendable，安装线程还没跑就失败，
+/// 界面就停在 0%。这里改成顶层函数 + Map 参数。
+Map<String, dynamic> _installWorker(Map<String, Object?> a) {
+  return Api.installRun(
+    a['src']! as String,
+    a['dst']! as String,
+    desktopIcon: a['desktopIcon']! as bool,
+    autostart: a['autostart']! as bool,
+  );
+}
+
+/// 更新包下载也走后台 isolate：30MB 的安装包不能堵住安装器 UI 的消息循环。
+Map<String, dynamic> _downloadWorker(Map<String, Object?> a) {
+  return Api.downloadUpdate(a['url']! as String, a['dst']! as String);
+}
+
+/// 启动检查也要放后台：check_update 内部会起 PowerShell，
+/// 在 UI isolate 同步调用会让安装器窗口先卡住一两秒。
+Map<String, dynamic> _updateWorker(Map<String, Object?> a) {
+  return Api.update(a['repo']! as String, a['current']! as String);
+}
+
 class _SetupAppState extends State<SetupApp> {
   bool _dark = false;
   bool _ready = false;
@@ -48,31 +72,22 @@ class _SetupAppState extends State<SetupApp> {
   /// 首次算出来的推荐路径，用来看当前是不是还被用户改过
   String _recDir = '';
   bool _desktopIcon = true;
-  // 安装过程不再询问自启动；默认开启，装完就写开机启动项（用户可在设置里关）
-  bool _autostart = true;
+  // 安装过程不再询问自启动，装完在设置里开（默认保持关闭，不偷偷写注册表）
+  bool _autostart = false;
   bool _busy = false;
   double _prog = 0.0;
+  // 校验、写入各一条细进度条，主进度条显示整体；用户之前明确要求第二条。
+  double _verifyProg = 0.0;
+  double _copyProg = 0.0;
   String _phase = '准备中';
   String _file = '';
   String _hint = '';
   String _result = '';
-  int _eggClicks = 0;
 
-  /// 安装器标题连点 5 次：安卓 17 风格彩蛋 + 猜数字小游戏。
-  void _eggTap() {
-    _eggClicks++;
-    if (_eggClicks < 5) return;
-    _eggClicks = 0;
-    showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => const _EasterEggGame(),
-    );
-  }
+  /// 安装器启动时只查一次更新，避免重进页面反复弹窗。
+  bool _updateChecked = false;
 
-  /// 上一步到底是成功还是失败。
-  /// 以前没有这个字段，完成页不管结果如何都画绿勾 +「安装完成」，
-  /// 失败原因只塞进正文小字里 —— 用户只看到那四个字，以为装好了。
+  /// 上一次流程是否成功。失败时完成页必须画失败态，别只把原因塞进小字。
   bool _ok = false;
 
   /// 卸载的两层确认
@@ -84,16 +99,50 @@ class _SetupAppState extends State<SetupApp> {
   String _pwdErr = '';
   final TextEditingController _pwdCtrl = TextEditingController();
 
+  /// 安装向导自己驱动全局时钟：--setup 分支提前 return，主程序的 ticker 还没启动。
+  final Stopwatch _clock = Stopwatch();
+  Timer? _ticker;
+
+  void _startAnimations() {
+    _clock
+      ..reset()
+      ..start();
+    // 30fps 足够让极光/玻璃高光动起来，GPU 占用比 60fps 直接减半。
+    _ticker ??= Timer.periodic(const Duration(milliseconds: 33), (_) {
+      if (!mounted) return;
+      Ui.tick.value = _clock.elapsedMicroseconds / 1000000.0;
+    });
+  }
+
   @override
   void initState() {
     super.initState();
+    _startAnimations();
     _init();
   }
 
   @override
   void dispose() {
+    _ticker?.cancel();
+    _clock.stop();
     _pwdCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _applyWindowMaterial(bool dark) async {
+    if (!Platform.isWindows) return;
+    try {
+      await Window.setEffect(effect: WindowEffect.mica, dark: dark);
+    } catch (_) {
+      try {
+        await Window.setEffect(effect: WindowEffect.acrylic, dark: dark);
+      } catch (_) {}
+    }
+    // 同主窗口：材质切换会重设窗口样式，圆角区域必须再补一次。
+    try {
+      await windowManager.setAsFrameless();
+      Api.setWindowCorners('QW 安全电脑管家 · 安装程序');
+    } catch (_) {}
   }
 
   Future<void> _init() async {
@@ -106,11 +155,9 @@ class _SetupAppState extends State<SetupApp> {
         // 提权实例已经拉起，这个普通权限的窗口必须退出，否则它自己也占着文件
         await Future.delayed(const Duration(milliseconds: 500));
         exit(0);
-        return;
       }
       if (d?['elevated'] != true) {
         exit(0);
-        return;
       }
     }
     final t = Api.systemTheme();
@@ -127,17 +174,23 @@ class _SetupAppState extends State<SetupApp> {
       if (rec['success'] == true && rec['data'] is Map) {
         final p = rec['data']['path']?.toString() ?? '';
         if (p.isNotEmpty) {
-          // 推荐盘符 + 固定目录名
-          final base = p.endsWith('\\') || p.endsWith('/')
-              ? p
-              : '$p${Platform.pathSeparator}';
-          dir = '$base${widget.uninstall ? '' : 'QWGuard'}';
-          if (widget.uninstall) {
-            dir = p;
-          }
+          // 新版 Rust 返回排名第一的磁盘根目录 + QWGuard（NVMe/SSD 优先、
+          // 同档避开系统盘、剩余空间最大）；旧 DLL 只返回盘符根，兼容再拼。
+          dir = resolveInstallDir(p, uninstall: widget.uninstall);
+        }
+      }
+      // 推荐接口失败时仍装系统程序目录；安装器已经在管理员上下文里，
+      // 不再退回 LocalAppData，避免“安装、卸载、主程序全程提权”变成一半普通权限。
+      if (dir == _dir) {
+        final pf = Platform.environment['ProgramFiles']?.trim() ?? '';
+        if (pf.isNotEmpty) {
+          dir = '$pf\\QWGuard';
         }
       }
     }
+    if (!mounted) return;
+    // 安装窗口先上云母，再画玻璃；Mica 是 DWM 合成，不额外吃 Flutter 的全屏模糊。
+    await _applyWindowMaterial(dark);
     if (!mounted) return;
     setState(() {
       _dark = dark;
@@ -145,6 +198,15 @@ class _SetupAppState extends State<SetupApp> {
       _recDir = dir;
       _ready = true;
     });
+
+    // 安装器自己启动时检查最新 Release；静默升级和卸载不查，
+    // 否则会被主程序的自动更新再套一层。
+    if (!widget.uninstall && !widget.silent) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _checkInstallerUpdate();
+      });
+    }
+
     if (widget.silent && !widget.uninstall) {
       // 等这一帧把状态落下去再跑安装，避免在 initState 里同步 setState
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -152,8 +214,6 @@ class _SetupAppState extends State<SetupApp> {
       });
     }
   }
-
-  double get _progress => _step == 2 ? 1.0 : 0.0;
 
   /// 高级选项：自定义安装位置（主程序可以改；工具箱里的工具、运行库不允许改）
   Future<void> _pickDir() async {
@@ -188,21 +248,194 @@ class _SetupAppState extends State<SetupApp> {
     if (mounted) setState(() => _dir = p);
   }
 
+  /// 安装器启动时查一次 GitHub Release。网络失败、限流、没有新版本都静默跳过，
+  /// 不能因为检查更新失败就拦住正常安装。
+  Future<void> _checkInstallerUpdate() async {
+    if (_updateChecked || !mounted || !Platform.isWindows) return;
+    _updateChecked = true;
+    try {
+      final r = await compute<Map<String, Object?>, Map<String, dynamic>>(
+        _updateWorker,
+        <String, Object?>{
+          'repo': 'QW351784/QWGuard',
+          'current': UpdateUtil.currentVersion,
+        },
+      );
+      if (r['success'] != true || r['data'] is! Map) return;
+      final d = (r['data'] as Map).cast<String, dynamic>();
+      final latest = d['latest']?.toString().trim() ?? '';
+      final url = d['download_url']?.toString() ?? '';
+      if (latest.isEmpty || url.isEmpty) return;
+      // 安装器用自身 payload 的构建时间做基线：同版本但 Release 重新发布、
+      // 发布时间晚于这个安装包的构建时间，也要提示更新。
+      final exeTime = await File(Platform.resolvedExecutable).lastModified();
+      final has = await UpdateUtil.shouldUpdate(
+        d,
+        baselineOverride: exeTime.toUtc().toIso8601String(),
+      );
+      if (!has) return;
+      // 用户已经点到下一页/开始安装时不再打断。
+      if (!mounted || _busy || _step != 0) return;
+      final yes = await _showUpdatePrompt(
+        latest,
+        d['notes']?.toString() ?? '',
+      );
+      if (yes == true) {
+        await _downloadAndRunUpdate(latest, url, d);
+      }
+    } catch (_) {
+      // 更新检查不是安装前置条件，失败就当没检查到。
+    }
+  }
+
+  Future<bool?> _showUpdatePrompt(String latest, String notes) {
+    final clean = notes.replaceAll('\r', '').trim();
+    final preview = clean.length > 600 ? '${clean.substring(0, 600)}…' : clean;
+    return showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('发现新版本 $latest'),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '当前版本 ${UpdateUtil.currentVersion}，可以现在下载新安装包；'
+                '选择“稍后”会继续用当前版本安装。',
+                style: const TextStyle(fontSize: 12.5, height: 1.55),
+              ),
+              if (preview.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.045),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    preview,
+                    maxLines: 7,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 11, height: 1.5),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('稍后'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('立即更新'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _downloadAndRunUpdate(
+    String latest,
+    String url,
+    Map<String, dynamic> d,
+  ) async {
+    if (!mounted) return;
+    final safe = latest.replaceAll(RegExp(r'[^0-9A-Za-z._-]'), '_');
+    final dst = '${Directory.systemTemp.path}${Platform.pathSeparator}'
+        'QWGuard-Setup-$safe.exe';
+    final progress = showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => AlertDialog(
+        title: const Text('正在下载更新'),
+        content: const SizedBox(
+          width: 360,
+          child: Row(
+            children: [
+              SizedBox(
+                width: 26,
+                height: 26,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+              SizedBox(width: 14),
+              Expanded(
+                child: Text(
+                  '正在从 GitHub 下载新版本，完成后会自动打开新安装包。',
+                  style: TextStyle(fontSize: 12, height: 1.5),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    // 先让进度弹窗真正画出来，再开始同步 FFI 下载。
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+    Map<String, dynamic> r;
+    try {
+      r = await compute<Map<String, Object?>, Map<String, dynamic>>(
+        _downloadWorker,
+        <String, Object?>{'url': url, 'dst': dst},
+      );
+    } catch (e) {
+      r = {'success': false, 'message': '下载线程异常：$e'};
+    }
+    if (!mounted) return;
+    Navigator.of(context, rootNavigator: true).pop();
+    await progress;
+    if (r['success'] != true) {
+      final msg = r['message']?.toString() ?? '下载更新包失败';
+      setState(() {
+        _hint = msg;
+        _step = 0;
+        _busy = false;
+      });
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(msg)),
+        );
+      }
+      return;
+    }
+    final args = <String>['--dir=$_dir'];
+    // 同版本重发时 published_at 可能还是旧时间，资产 updated_at 才是真正的
+    // 新包时间；基线必须写较晚的那个，否则装完主程序会再升级一次。
+    final at = d['download_updated_at']?.toString() ??
+        d['published_at']?.toString() ??
+        '';
+    if (at.isNotEmpty) args.add('--asset-time=$at');
+    await Process.start(dst, args, mode: ProcessStartMode.detached);
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    exit(0);
+  }
+
   Future<void> _doInstall() async {
     setState(() {
       _busy = true;
       _step = 2;
       _hint = '正在复制文件…';
+      _prog = 0;
+      _verifyProg = 0;
+      _copyProg = 0;
     });
+    // 上一次安装的进度文件可能还在 %TEMP%；轮询先于后台 isolate 启动时
+    // 会读到旧的 100%，界面先跳满再回零。开始前先清掉。
+    try {
+      File(
+        '${Directory.systemTemp.path}${Platform.pathSeparator}qwguard-install-progress.json',
+      ).deleteSync();
+    } catch (_) {}
     // 源目录 = 自己所在的目录（安装包就是个完整 Release 目录）
     final exe = Platform.resolvedExecutable;
     final src = File(exe).parent.path;
-    // 静默分支与后台 isolate 都用同一个目标目录，提前取出来，避免作用域错位。
-    final installDir = _dir;
     final pre = Api.installPrecheck(src);
-    // 静默安装不在 UI 层拦截：install_run 会做 manifest 校验并给出明确错误，
-    // 预检失败还停在窗口里只会让无人值守安装永远等不到结果。
-    if (pre['success'] != true && !widget.silent) {
+    if (pre['success'] != true) {
       setState(() {
         _busy = false;
         _step = 1;
@@ -210,77 +443,67 @@ class _SetupAppState extends State<SetupApp> {
       });
       return;
     }
-    // 静默安装没有界面可卡：直接在本 isolate 调 FFI，绕开 isolate 序列化，
-    // 装完写结果并退出。这是自动更新唯一可靠的路径。
-    if (widget.silent) {
-      final r = Api.installRun(
-        src,
-        installDir,
-        desktopIcon: _desktopIcon,
-        autostart: _autostart,
-      );
-      final ok = r['success'] == true;
-      if (ok) {
-        try {
-          final backend = Platform.environment['QWGUARD_RENDER'] ?? 'd3d12';
-          File('$installDir${Platform.pathSeparator}render-backend.txt')
-              .writeAsStringSync(backend);
-        } catch (_) {}
-        await UpdateUtil.writeInstallBaseline(widget.assetTime);
-      }
-      try {
-        File(
-          '${Directory.systemTemp.path}${Platform.pathSeparator}qw_update_result.txt',
-        ).writeAsStringSync('${ok ? 'OK' : 'FAIL'}: ${r['message'] ?? ''}');
-      } catch (_) {}
-      await Future.delayed(const Duration(milliseconds: 600));
-      exit(ok ? 0 : 1);
-    }
-
     // 解压 + 校验 170MB 是纯 CPU/磁盘活，直接在 UI isolate 里调 FFI 会把消息循环堵死，
     // Windows 就给窗口挂上「未响应」。丢到后台 isolate，进度动画继续跑。
     _prog = 0;
+    _verifyProg = 0;
+    _copyProg = 0;
     _phase = '正在校验安装文件';
-    // 每 80ms 读一次 Rust 侧的进度。Rust 给的是跨阶段单调递增的 overall，
-    // 校验和写入不会再各跑一遍进度条。
-    final timer = Timer.periodic(const Duration(milliseconds: 80), (_) {
+    // 每 120ms 读一次 Rust 侧的计数器：文件数 + 当前阶段
+    final timer = Timer.periodic(const Duration(milliseconds: 120), (_) {
       final p = Api.installProgress();
       if (!mounted) return;
       if (p['success'] == true && p['data'] is Map) {
-        final d = p['data'] as Map;
-        final overall = (d['progress'] as num?)?.toDouble();
+        // 兼容两种返回：正常是 {copied,total,phase,file}；
+        // 旧版/异常时可能还套了一层 {data:{...}}，这里一并拆开。
+        var d = p['data'] as Map;
+        if (d['data'] is Map) d = d['data'] as Map;
         final total = (d['total'] as num?)?.toDouble() ?? 0;
         final copied = (d['copied'] as num?)?.toDouble() ?? 0;
-        final next = overall != null
-            ? overall
-            : (total <= 0 ? 0.0 : (copied / total).clamp(0.0, 1.0));
+        final value = total <= 0 ? 0.0 : (copied / total).clamp(0.0, 1.0);
+        final phase = d['phase']?.toString() ?? _phase;
+        // 主进度按阶段加权，不再让“校验 100% -> 写入 0%”看起来像倒退：
+        // 校验 0~42%，写入 42~92%，收尾 92~100%。
+        final overall = phase.contains('校验')
+            ? value * 0.42
+            : phase.contains('写入')
+            ? 0.42 + value * 0.50
+            : phase.contains('快捷方式') || phase.contains('完成')
+            ? 0.94 + value * 0.06
+            : value * 0.42;
         setState(() {
-          // 只增不减：并发复制完成顺序乱、阶段切换时都不会倒退
-          _prog = next.clamp(_prog, 1.0);
-          _phase = d['phase']?.toString() ?? _phase;
+          _prog = math.max(_prog, overall).clamp(0.0, 1.0);
+          _phase = phase;
           _file = d['file']?.toString() ?? '';
+          if (phase.contains('校验')) _verifyProg = value;
+          if (phase.contains('写入')) _copyProg = value;
+          if (phase.contains('快捷方式') || phase.contains('完成')) {
+            _copyProg = 1.0;
+          }
         });
       }
     });
-    // Isolate.run 会序列化闭包；不能让它捕获 State（内部有动画/绘制对象）。
+    final srcPath = src;
+    final dstPath = _dir;
     final desktopIcon = _desktopIcon;
     final autostart = _autostart;
     Map<String, dynamic> r;
-    final rp = ReceivePort();
     try {
-      // Isolate.run 仍会把闭包的上下文一起序列化；在 Flutter 里闭包很容易
-      // 间接带上 State / FocusNode。改成顶层函数 + 显式消息，只传字符串和 bool。
-      await Isolate.spawn<List<Object?>>(_installEntry, [
-        rp.sendPort,
-        src,
-        installDir,
-        desktopIcon,
-        autostart,
-      ]);
-      final msg = await rp.first;
-      r = (msg as Map).cast<String, dynamic>();
+      // 不能再把闭包送进 isolate：闭包上下文会带上 _SetupAppState 和
+      // 这里的 Timer，Dart 会直接报 “object is unsendable”，安装线程还没跑
+      // 就变成安装失败。compute 只发送顶层函数和原始值 Map。
+      r = await compute<Map<String, Object?>, Map<String, dynamic>>(
+        _installWorker,
+        <String, Object?>{
+          'src': srcPath,
+          'dst': dstPath,
+          'desktopIcon': desktopIcon,
+          'autostart': autostart,
+        },
+      );
+    } catch (e) {
+      r = {'success': false, 'message': '安装线程异常：$e'};
     } finally {
-      rp.close();
       timer.cancel();
     }
     final ok = r['success'] == true;
@@ -289,33 +512,18 @@ class _SetupAppState extends State<SetupApp> {
       _step = 3;
       _ok = ok;
       _prog = ok ? 1.0 : _prog;
+      if (ok) {
+        _verifyProg = 1.0;
+        _copyProg = 1.0;
+      }
       _result = ok
           ? '已写入 ${r['data']?['copied'] ?? 0} 个文件'
           : (r['message']?.toString() ?? '安装失败');
     });
     if (ok && !widget.uninstall) {
-      // qw_setup 探测出的后端通过环境变量传进来：落到安装目录，
-      // 之后从快捷方式冷启动也能读到同一份降级结果。
-      try {
-        final backend = Platform.environment['QWGUARD_RENDER'] ?? 'd3d12';
-        File('$installDir${Platform.pathSeparator}render-backend.txt')
-            .writeAsStringSync(backend);
-      } catch (_) {}
       // 无论手动装还是静默升级，成功后都把这次包的发布时间记下来。
       // 下次同版本重发时，发布时间晚于这个基线才会再次升级。
       await UpdateUtil.writeInstallBaseline(widget.assetTime);
-      // 完成页停留 1.2 秒让用户看到结果，然后自动拉起主程序。
-      if (!widget.silent && mounted) {
-        await Future.delayed(const Duration(milliseconds: 1200));
-        if (mounted && _step == 3 && _ok) {
-          final err = await _launchInstalled();
-          if (err == null) {
-            exit(0);
-          } else if (mounted) {
-            setState(() => _result = err);
-          }
-        }
-      }
     }
     if (widget.silent) {
       // 静默升级没有界面可看，失败原因写到临时文件，方便排查
@@ -332,8 +540,7 @@ class _SetupAppState extends State<SetupApp> {
   /// 点「确认卸载」后先查密码状态：开了密码保护就先弹输入页
   Future<void> _beforeUninstall() async {
     final st = Api.passwordState();
-    final has =
-        st['success'] == true &&
+    final has = st['success'] == true &&
         st['data'] is Map &&
         (st['data'] as Map)['has_password'] == true;
     if (!has) {
@@ -384,63 +591,459 @@ class _SetupAppState extends State<SetupApp> {
       debugShowCheckedModeBanner: false,
       theme: theme,
       home: Scaffold(
-        // 这里是安装器自己的窗口。_setupWindow() 里没给 WindowOptions 设不透明底，
+        // 这里是安装器自己的窗口；Scaffold 透明，下面由 Mica 和极光层托底。
         // Scaffold 再写 transparent，整个向导就会透出桌面。必须自己画底色。
-        backgroundColor: _dark
-            ? const Color(0xFF14171D)
-            : const Color(0xFFF4F7FB),
+        // 透明底给 DWM 的 Mica 留出通道；真正的不透明兜底画在 _body/加载层里。
+        backgroundColor: Colors.transparent,
         body: _ready
-            ? _body()
-            : const Center(child: CircularProgressIndicator()),
+            ? ClipPath(
+                clipper: const SquircleClipper(34),
+                child: _body(),
+              )
+            : ColoredBox(
+                color:
+                    _dark ? const Color(0xE614171D) : const Color(0xE6F4F7FB),
+                child: const Center(child: CircularProgressIndicator()),
+              ),
       ),
     );
   }
 
   Widget _body() {
-    final accent = widget.uninstall
-        ? const Color(0xFFFF6B6B)
-        : const Color(0xFF2F7BFF);
-    final brightness = _dark ? Brightness.dark : Brightness.light;
+    final accent =
+        widget.uninstall ? const Color(0xFFFF6B6B) : const Color(0xFF2F7BFF);
 
     return Stack(
       children: [
+        // 底层：极光 + 两个呼吸光统一放进一层 ImageFiltered。
+        // 安装/卸载向导也改成「页面级玻璃」：整页只糊一次背景，
+        // 上面的卡片不再各自开 BackdropFilter。
         Positioned.fill(
-          child: DecoratedBox(decoration: AppTheme.background(brightness)),
+          child: ImageFiltered(
+            imageFilter: ui.ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: _InstallerBackdrop(dark: _dark, accent: accent),
+                ),
+                Positioned(
+                  top: -150,
+                  right: -130,
+                  child: BreathingGlow(
+                    color: accent,
+                    size: 430,
+                    forceOn: true,
+                  ),
+                ),
+                Positioned(
+                  bottom: -210,
+                  left: -150,
+                  child: BreathingGlow(
+                    color: accent.withValues(alpha: 0.72),
+                    size: 500,
+                    forceOn: true,
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
-        // 呼吸光效：安装/卸载强制开启
+        // 无边框窗口的自绘拖动条：顶部一条透明区域可拖，右上角给关闭按钮。
         Positioned(
-          top: -140,
-          right: -120,
-          child: BreathingGlow(color: accent, size: 460, forceOn: true),
+          top: 0,
+          left: 0,
+          right: 44,
+          height: 34,
+          child: GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onPanStart: (_) {
+              if (Platform.isWindows) windowManager.startDragging();
+            },
+          ),
         ),
         Positioned(
-          bottom: -180,
-          left: -140,
-          child: BreathingGlow(
-            color: accent.withOpacity(0.7),
-            size: 520,
-            forceOn: true,
+          top: 10,
+          right: 12,
+          child: IconButton(
+            tooltip: '关闭',
+            iconSize: 16,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+            icon: Icon(
+              Icons.close_rounded,
+              color: _dark ? Colors.white54 : const Color(0xFF7A8498),
+            ),
+            onPressed: () async {
+              await windowManager.close();
+            },
           ),
         ),
         Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 520),
+            constraints: const BoxConstraints(maxWidth: 860, maxHeight: 560),
             child: LiquidGlass(
-              radius: 28,
+              radius: 34,
               forceGlass: true,
-              padding: const EdgeInsets.all(30),
-              child: AnimatedSwitcher(
-                duration: const Duration(milliseconds: 320),
-                switchInCurve: Ui.spring,
-                child: KeyedSubtree(
-                  key: ValueKey('$_step-${widget.uninstall}-$_confirm2'),
-                  child: _content(accent),
+              // 只保留外层这一张玻璃的折射/高光；它的背景已经由 Mica 和极光层提供。
+              // 逐卡 BackdropFilter 是上一版 GPU 高的主因，这里直接关掉。
+              blur: false,
+              padding: EdgeInsets.zero,
+              child: SizedBox(
+                height: 560,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _rail(accent),
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(24, 22, 24, 22),
+                        child: ClipPath(
+                          clipper: const SquircleClipper(24),
+                          child: Container(
+                            padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
+                            decoration: BoxDecoration(
+                              // 柔光玻璃：磨砂白，不做第二层实时模糊。
+                              gradient: LinearGradient(
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                                colors: _dark
+                                    ? [
+                                        Colors.white.withValues(alpha: 0.08),
+                                        const Color(0xFF1B2435)
+                                            .withValues(alpha: 0.22),
+                                      ]
+                                    : [
+                                        Colors.white.withValues(alpha: 0.66),
+                                        const Color(0xFFEAF1FF)
+                                            .withValues(alpha: 0.30),
+                                      ],
+                              ),
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 
+                                  _dark ? 0.14 : 0.34,
+                                ),
+                                width: 0.9,
+                              ),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Text(
+                                      widget.uninstall ? '卸载向导' : '安装向导',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        letterSpacing: 2.2,
+                                        fontWeight: FontWeight.w600,
+                                        color: _dark
+                                            ? Colors.white54
+                                            : const Color(0xFF65708A),
+                                      ),
+                                    ),
+                                    const Spacer(),
+                                    _tinyPill(
+                                      widget.uninstall
+                                          ? 'UNINSTALL'
+                                          : 'SETUP 1.3.0',
+                                      accent,
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 14),
+                                Expanded(
+                                  child: SingleChildScrollView(
+                                    padding: const EdgeInsets.only(bottom: 6),
+                                    child: AnimatedSwitcher(
+                                      duration: const Duration(
+                                        milliseconds: 420,
+                                      ),
+                                      switchInCurve: Ui.spring,
+                                      switchOutCurve: Curves.easeOutCubic,
+                                      child: KeyedSubtree(
+                                        key: ValueKey(
+                                          '$_step-${widget.uninstall}-$_confirm2',
+                                        ),
+                                        child: _content(accent),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
           ),
         ),
       ],
+    );
+  }
+
+  Widget _rail(Color accent) {
+    final activeUninstall = widget.uninstall
+        ? (_confirm2 ? 2 : (_confirm1 ? 1 : (_needPwd ? 0 : 0)))
+        : -1;
+    final active = widget.uninstall ? activeUninstall : _step.clamp(0, 3);
+    final labels = widget.uninstall
+        ? ['确认卸载', '再次确认', '完成']
+        : ['欢迎', '安装选项', '写入文件', '完成'];
+
+    return Container(
+      width: 274,
+      padding: const EdgeInsets.fromLTRB(24, 26, 20, 20),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: _dark
+              ? [accent.withValues(alpha: 0.20), Colors.white.withValues(alpha: 0.015)]
+              : [accent.withValues(alpha: 0.16), Colors.white.withValues(alpha: 0.06)],
+        ),
+        border: Border(
+          right: BorderSide(
+            color: Colors.white.withValues(alpha: _dark ? 0.10 : 0.42),
+            width: 0.8,
+          ),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Container(
+                width: 54,
+                height: 54,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [Colors.white.withValues(alpha: 0.92), accent],
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: accent.withValues(alpha: 0.38),
+                      blurRadius: 20,
+                      offset: const Offset(0, 7),
+                    ),
+                  ],
+                ),
+                child: Icon(
+                  widget.uninstall
+                      ? Icons.delete_outline_rounded
+                      : Icons.shield_rounded,
+                  color: Colors.white,
+                  size: 27,
+                ),
+              ),
+              Positioned(
+                right: -5,
+                top: -5,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 7,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: _dark ? const Color(0xFF1A2436) : Colors.white,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.24),
+                      width: 0.8,
+                    ),
+                  ),
+                  child: Text(
+                    '1.3.0',
+                    style: TextStyle(
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w700,
+                      color: _dark ? Colors.white70 : const Color(0xFF526078),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 18),
+          const Text(
+            'QW 安全电脑管家',
+            style: TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.w700,
+              height: 1.2,
+            ),
+          ),
+          const SizedBox(height: 7),
+          Text(
+            widget.uninstall ? '把保护从这台电脑上撤掉' : '硬件、垃圾、查杀、工具，一套装齐',
+            style: TextStyle(
+              fontSize: 11.5,
+              height: 1.55,
+              color: _dark ? Colors.white54 : const Color(0xFF6B7690),
+            ),
+          ),
+          const SizedBox(height: 34),
+          ...List.generate(labels.length, (i) {
+            return _railStep(
+              index: i,
+              label: labels[i],
+              active: i == active,
+              done: i < active,
+              accent: accent,
+              last: i == labels.length - 1,
+            );
+          }),
+          const Spacer(),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              color: Colors.white.withValues(alpha: _dark ? 0.045 : 0.24),
+              border: Border.all(
+                color: Colors.white.withValues(alpha: _dark ? 0.08 : 0.32),
+                width: 0.8,
+              ),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.layers_rounded, size: 14, color: accent),
+                const SizedBox(width: 7),
+                Expanded(
+                  child: Text(
+                    'Mica 云母 + 液态玻璃\nWindows 10 / 11 x64',
+                    style: TextStyle(
+                      fontSize: 10,
+                      height: 1.45,
+                      color: _dark ? Colors.white54 : const Color(0xFF68748E),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _railStep({
+    required int index,
+    required String label,
+    required bool active,
+    required bool done,
+    required Color accent,
+    required bool last,
+  }) {
+    final fg = active
+        ? (_dark ? Colors.white : const Color(0xFF15213A))
+        : (_dark ? Colors.white.withValues(alpha: 0.48) : const Color(0xFF7B859B));
+    return Padding(
+      padding: EdgeInsets.only(bottom: last ? 8 : 15),
+      child: Stack(
+        children: [
+          Positioned(
+            left: 15,
+            top: 28,
+            bottom: last ? 0 : -15,
+            child: Container(
+              width: 1,
+              color: Colors.white.withValues(alpha: _dark ? 0.10 : 0.34),
+            ),
+          ),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 320),
+                curve: Curves.easeOutCubic,
+                width: 31,
+                height: 31,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: active
+                      ? accent.withValues(alpha: _dark ? 0.30 : 0.16)
+                      : Colors.white.withValues(alpha: _dark ? 0.04 : 0.24),
+                  border: Border.all(
+                    color: active
+                        ? accent.withValues(alpha: 0.72)
+                        : Colors.white.withValues(alpha: _dark ? 0.14 : 0.40),
+                    width: active ? 1.2 : 0.8,
+                  ),
+                  boxShadow: active
+                      ? [
+                          BoxShadow(
+                            color: accent.withValues(alpha: 0.28),
+                            blurRadius: 14,
+                            spreadRadius: 1,
+                          ),
+                        ]
+                      : null,
+                ),
+                child: Center(
+                  child: done
+                      ? Icon(Icons.check_rounded, size: 16, color: accent)
+                      : Text(
+                          '0${index + 1}',
+                          style: TextStyle(
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w700,
+                            color: active ? accent : fg,
+                          ),
+                        ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                    color: fg,
+                  ),
+                ),
+              ),
+              if (active)
+                Container(
+                  width: 5,
+                  height: 5,
+                  decoration: BoxDecoration(
+                    color: accent,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _tinyPill(String text, Color accent) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(20),
+        color: accent.withValues(alpha: _dark ? 0.16 : 0.10),
+        border: Border.all(color: accent.withValues(alpha: 0.22), width: 0.8),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(
+          fontSize: 9,
+          letterSpacing: 1.0,
+          fontWeight: FontWeight.w700,
+          color: accent,
+        ),
+      ),
     );
   }
 
@@ -465,58 +1068,145 @@ class _SetupAppState extends State<SetupApp> {
   // ---------- 安装 ----------
 
   Widget _welcome(Color accent) {
+    final features = <(IconData, String)>[
+      (Icons.memory_rounded, '硬件检测'),
+      (Icons.cleaning_services_rounded, '垃圾清理'),
+      (Icons.shield_moon_rounded, '病毒查杀'),
+      (Icons.inventory_2_rounded, '隔离库'),
+    ];
     return Column(
-      mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        GestureDetector(
-          onTap: _eggTap,
-          behavior: HitTestBehavior.opaque,
-          child: Row(
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(20),
+            color: accent.withValues(alpha: _dark ? 0.14 : 0.09),
+            border: Border.all(color: accent.withValues(alpha: 0.22), width: 0.8),
+          ),
+          child: Text(
+            widget.uninstall ? 'QW GUARD · 安全卸载' : 'QW GUARD · 1.3.0',
+            style: TextStyle(
+              fontSize: 9.5,
+              letterSpacing: 1.5,
+              fontWeight: FontWeight.w700,
+              color: accent,
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
+        Text(
+          widget.uninstall ? '确定要撤掉这道保护吗？' : '把安全管家装进这台电脑',
+          style: const TextStyle(
+            fontSize: 27,
+            height: 1.22,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        const SizedBox(height: 10),
+        Text(
+          widget.uninstall
+              ? '将移除程序、隔离库与开机启动项，并清除配置。'
+              : '包含硬件检测、清理、查杀、隔离库与工具集。安装后原目录可删除，程序独立运行。',
+          style: TextStyle(
+            fontSize: 12.5,
+            height: 1.65,
+            color: _dark ? Colors.white60 : const Color(0xFF58647D),
+          ),
+        ),
+        const SizedBox(height: 22),
+        if (!widget.uninstall)
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
             children: [
-              Container(
-                width: 46,
-                height: 46,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: LinearGradient(
-                    colors: [accent.withOpacity(0.9), accent],
+              for (final f in features)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 11,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(12),
+                    color: Colors.white.withValues(alpha: _dark ? 0.055 : 0.32),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: _dark ? 0.10 : 0.42),
+                      width: 0.8,
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(f.$1, size: 14, color: accent),
+                      const SizedBox(width: 6),
+                      Text(
+                        f.$2,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                child: const Icon(
-                  Icons.shield_rounded,
-                  color: Colors.white,
-                  size: 24,
+            ],
+          ),
+        if (!widget.uninstall) const SizedBox(height: 18),
+        Container(
+          padding: const EdgeInsets.fromLTRB(13, 11, 13, 11),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            color: Colors.white.withValues(alpha: _dark ? 0.04 : 0.26),
+            border: Border.all(
+              color: Colors.white.withValues(alpha: _dark ? 0.08 : 0.38),
+              width: 0.8,
+            ),
+          ),
+          child: Row(
+            children: [
+              Icon(Icons.folder_special_rounded, size: 16, color: accent),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      widget.uninstall ? '卸载目录' : '默认安装位置',
+                      style: TextStyle(
+                        fontSize: 10,
+                        color: _dark ? Colors.white38 : const Color(0xFF7A8498),
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      _dir,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 10.5, height: 1.35),
+                    ),
+                  ],
                 ),
-              ),
-              const SizedBox(width: 14),
-              const Text(
-                'QW 安全电脑管家',
-                style: TextStyle(fontSize: 21, fontWeight: FontWeight.w700),
               ),
             ],
           ),
         ),
-        const SizedBox(height: 18),
-        const Text(
-          '安装程序会把这套安全管家装到你的电脑上：硬件检测、垃圾清理、病毒查杀、隔离库和一整套小工具。',
-          style: TextStyle(fontSize: 13.5, height: 1.6),
-        ),
-        const SizedBox(height: 10),
-        const Text(
-          '装完之后原来的解压目录可以删掉，程序会独立运行。',
-          style: TextStyle(fontSize: 12.5, height: 1.6),
-        ),
-        const SizedBox(height: 26),
+        const SizedBox(height: 24),
         Row(
-          mainAxisAlignment: MainAxisAlignment.end,
           children: [
             TextButton(onPressed: () => exit(0), child: const Text('取消')),
-            const SizedBox(width: 8),
+            const Spacer(),
             LiquidButton(
-              text: '下一步',
-              icon: Icons.arrow_forward_rounded,
-              onTap: () => setState(() => _step = 1),
+              text: widget.uninstall ? '开始卸载' : '下一步',
+              icon: widget.uninstall
+                  ? Icons.delete_outline_rounded
+                  : Icons.arrow_forward_rounded,
+              onTap: () {
+                if (widget.uninstall) {
+                  setState(() => _confirm1 = true);
+                } else {
+                  setState(() => _step = 1);
+                }
+              },
             ),
           ],
         ),
@@ -525,78 +1215,199 @@ class _SetupAppState extends State<SetupApp> {
   }
 
   Widget _options(Color accent) {
+    final custom = _dir != _recDir;
     return Column(
-      mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const Text(
           '安装选项',
-          style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700),
-        ),
-        const SizedBox(height: 16),
-        const Text(
-          '安装位置',
-          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-        ),
-        const SizedBox(height: 8),
-        InkWell(
-          borderRadius: BorderRadius.circular(12),
-          onTap: _busy ? null : _pickDir,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(12),
-              color: _dark
-                  ? Colors.white.withOpacity(0.07)
-                  : Colors.black.withOpacity(0.04),
-            ),
-            child: Row(
-              children: [
-                const Icon(Icons.folder_rounded, size: 18),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(_dir, style: const TextStyle(fontSize: 12.5)),
-                ),
-                Text(
-                  _dir == _recDir ? '推荐' : '自定义',
-                  style: TextStyle(fontSize: 11, color: accent),
-                ),
-                const SizedBox(width: 8),
-                Text('更改', style: TextStyle(fontSize: 11.5, color: accent)),
-              ],
-            ),
+          style: TextStyle(
+            fontSize: 25,
+            fontWeight: FontWeight.w700,
+            height: 1.2,
           ),
         ),
         const SizedBox(height: 6),
         Text(
-          '高级选项：点上面的路径可以自定义安装位置，默认装系统盘的程序目录。',
+          '安装到系统程序目录，需要管理员权限。',
           style: TextStyle(
-            fontSize: 11,
-            color: _dark ? Colors.white38 : Colors.black45,
+            fontSize: 11.5,
+            height: 1.55,
+            color: _dark ? Colors.white54 : const Color(0xFF66718A),
           ),
         ),
+        const SizedBox(height: 22),
+        Row(
+          children: [
+            Text(
+              '安装位置',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: _dark ? Colors.white70 : const Color(0xFF39445A),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(20),
+                color: accent.withValues(alpha: _dark ? 0.14 : 0.09),
+              ),
+              child: Text(
+                custom ? '自定义' : '推荐',
+                style: TextStyle(
+                  fontSize: 9.5,
+                  color: accent,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 9),
+        InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: _busy ? null : _pickDir,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(16),
+              gradient: LinearGradient(
+                colors: _dark
+                    ? [
+                        Colors.white.withValues(alpha: 0.06),
+                        Colors.white.withValues(alpha: 0.02),
+                      ]
+                    : [
+                        Colors.white.withValues(alpha: 0.56),
+                        Colors.white.withValues(alpha: 0.24),
+                      ],
+              ),
+              border: Border.all(
+                color: Colors.white.withValues(alpha: _dark ? 0.12 : 0.46),
+                width: 0.9,
+              ),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 30,
+                  height: 30,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(8),
+                    color: accent.withValues(alpha: _dark ? 0.16 : 0.10),
+                  ),
+                  child: Icon(Icons.folder_rounded, size: 17, color: accent),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    _dir,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 11.5, height: 1.35),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  '更改',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: accent,
+                  ),
+                ),
+                Icon(
+                  Icons.chevron_right_rounded,
+                  size: 16,
+                  color: accent.withValues(alpha: 0.85),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 9),
+        Row(
+          children: [
+            Icon(
+              Icons.verified_user_outlined,
+              size: 12,
+              color: _dark ? Colors.white38 : const Color(0xFF7A8499),
+            ),
+            const SizedBox(width: 5),
+            Expanded(
+              child: Text(
+                '默认选择 NVMe/SSD、非系统盘、剩余空间最大的磁盘。可点击路径修改。',
+                style: TextStyle(
+                  fontSize: 10,
+                  height: 1.45,
+                  color: _dark ? Colors.white38 : const Color(0xFF7A8499),
+                ),
+              ),
+            ),
+          ],
+        ),
         const SizedBox(height: 18),
-        _check(
-          '创建桌面快捷方式',
-          _desktopIcon,
-          (v) => setState(() => _desktopIcon = v),
+        Container(
+          padding: const EdgeInsets.fromLTRB(10, 4, 12, 4),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            color: Colors.white.withValues(alpha: _dark ? 0.035 : 0.22),
+            border: Border.all(
+              color: Colors.white.withValues(alpha: _dark ? 0.07 : 0.34),
+              width: 0.8,
+            ),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: CheckboxListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  visualDensity: const VisualDensity(
+                    horizontal: -3,
+                    vertical: -3,
+                  ),
+                  value: _desktopIcon,
+                  onChanged: _busy
+                      ? null
+                      : (v) => setState(() => _desktopIcon = v ?? false),
+                  title: const Text(
+                    '创建桌面快捷方式',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  subtitle: Text(
+                    '安装完成后可从桌面打开',
+                    style: TextStyle(
+                      fontSize: 9.5,
+                      color: _dark ? Colors.white38 : const Color(0xFF8892A6),
+                    ),
+                  ),
+                  controlAffinity: ListTileControlAffinity.leading,
+                ),
+              ),
+            ],
+          ),
         ),
         if (_hint.isNotEmpty) ...[
           const SizedBox(height: 10),
           Text(
             _hint,
-            style: TextStyle(fontSize: 11.5, color: Colors.redAccent),
+            style: const TextStyle(fontSize: 11.5, color: Color(0xFFE5484D)),
           ),
         ],
-        const SizedBox(height: 22),
+        const SizedBox(height: 24),
         Row(
-          mainAxisAlignment: MainAxisAlignment.end,
           children: [
             TextButton(
               onPressed: _busy ? null : () => setState(() => _step = 0),
               child: const Text('上一步'),
             ),
-            const SizedBox(width: 8),
+            const Spacer(),
             LiquidButton(
               text: '开始安装',
               icon: Icons.download_rounded,
@@ -611,184 +1422,301 @@ class _SetupAppState extends State<SetupApp> {
   Widget _progressView(Color accent) {
     final pct = (_prog * 100).clamp(0, 100).toStringAsFixed(0);
     return Column(
-      mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
           children: [
             Text(
-              widget.uninstall ? '正在卸载' : '正在安装',
-              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-            ),
-            const Spacer(),
-            Text(
-              '$pct%',
+              pct,
               style: TextStyle(
-                fontSize: 16,
+                fontSize: 46,
+                height: 0.95,
                 fontWeight: FontWeight.w800,
                 color: accent,
               ),
             ),
-          ],
-        ),
-        const SizedBox(height: 14),
-        _GlowProgress(value: _prog, color: accent),
-        const SizedBox(height: 12),
-        Row(
-          children: [
-            Icon(
-              widget.uninstall
-                  ? Icons.folder_delete_outlined
-                  : Icons.folder_open_rounded,
-              size: 13,
-              color: _dark ? Colors.white54 : Colors.black45,
-            ),
-            const SizedBox(width: 6),
-            Expanded(
+            Padding(
+              padding: const EdgeInsets.only(left: 4, bottom: 5),
               child: Text(
-                '${widget.uninstall ? '卸载目录' : '安装目录'}：$_dir',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+                '%',
                 style: TextStyle(
-                  fontSize: 11,
-                  color: _dark ? Colors.white60 : Colors.black54,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: accent.withValues(alpha: 0.8),
                 ),
               ),
             ),
-          ],
-        ),
-        const SizedBox(height: 6),
-        Text(
-          _phase,
-          style: TextStyle(
-            fontSize: 12.5,
-            color: _dark ? Colors.white70 : Colors.black54,
-          ),
-        ),
-        if (_file.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: 3),
-            child: Text(
-              '正在处理：$_file',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 10.5,
-                color: _dark ? Colors.white38 : Colors.black38,
+            const Spacer(),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(20),
+                color: Colors.white.withValues(alpha: _dark ? 0.055 : 0.30),
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: _dark ? 0.10 : 0.38),
+                  width: 0.8,
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SizedBox(
+                    width: 8,
+                    height: 8,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 1.6,
+                      color: accent,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    widget.uninstall ? '正在卸载' : '正在安装',
+                    style: const TextStyle(
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
               ),
             ),
-          ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        _GlowProgress(value: _prog, color: accent),
+        const SizedBox(height: 8),
+        _StageBar(label: '校验', value: _verifyProg, color: accent),
         const SizedBox(height: 4),
+        _StageBar(label: '写入', value: _copyProg, color: accent),
+        const SizedBox(height: 18),
         Text(
-          '这段时间请不要关闭窗口',
+          _phase,
+          style: const TextStyle(
+            fontSize: 13.5,
+            fontWeight: FontWeight.w700,
+            height: 1.3,
+          ),
+        ),
+        if (_file.isNotEmpty) ...[
+          const SizedBox(height: 5),
+          Text(
+            _file,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 10.5,
+              color: _dark ? Colors.white54 : const Color(0xFF7A8498),
+            ),
+          ),
+        ],
+        const SizedBox(height: 18),
+        Container(
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            color: Colors.white.withValues(alpha: _dark ? 0.04 : 0.26),
+            border: Border.all(
+              color: Colors.white.withValues(alpha: _dark ? 0.08 : 0.36),
+              width: 0.8,
+            ),
+          ),
+          child: Row(
+            children: [
+              Icon(
+                widget.uninstall
+                    ? Icons.folder_delete_outlined
+                    : Icons.folder_open_rounded,
+                size: 15,
+                color: accent,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  '${widget.uninstall ? '卸载' : '安装'}到 $_dir',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 10.5, height: 1.4),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+        Text(
+          '这段时间请不要关闭窗口。进度会按文件逐个推进，不会停在 0%。',
           style: TextStyle(
-            fontSize: 11,
-            color: _dark ? Colors.white38 : Colors.black45,
+            fontSize: 10,
+            color: _dark ? Colors.white38 : const Color(0xFF7A8498),
           ),
         ),
       ],
     );
   }
 
-  /// 找安装目录里真实存在的主程序并拉起。返回 null 表示成功，否则返回错误文案。
-  Future<String?> _launchInstalled() async {
-    String? exe;
-    for (final name in ['QWGuard.exe', 'system_toolbox.exe']) {
-      final f = File('$_dir\\$name');
-      if (f.existsSync()) {
-        exe = f.path;
-        break;
-      }
-    }
-    if (exe == null) {
-      final dir = Directory(_dir);
-      if (dir.existsSync()) {
-        for (final f in dir.listSync()) {
-          final n = f.path.toLowerCase();
-          if (f is File &&
-              n.endsWith('.exe') &&
-              !n.contains('setup') &&
-              !n.contains('uninstall')) {
-            exe = f.path;
-            break;
-          }
-        }
-      }
-    }
-    if (exe == null) return '安装目录里找不到主程序 exe：$_dir';
-    try {
-      await Process.start(
-        exe,
-        const [],
-        workingDirectory: _dir,
-        mode: ProcessStartMode.detached,
-      );
-      return null;
-    } catch (e) {
-      return '启动失败：$e';
-    }
-  }
-
   Widget _done(Color accent) {
-    // 成不成功必须一眼看出来：失败是红叉 +「安装失败」，不是绿勾 +「安装完成」。
-    // 之前不管结果都画绿勾，用户装坏了也以为装好了。
     final failed = !_ok;
     final color = failed ? const Color(0xFFE5484D) : accent;
     final title = failed
         ? (widget.uninstall ? '卸载失败' : '安装失败')
         : (widget.uninstall ? '卸载完成' : '安装完成');
+    final subtitle = failed
+        ? '这次没有写入成功。错误详情如下：'
+        : (widget.uninstall ? '程序、隔离库和启动项已经清理。' : '已安装到本机，并创建桌面快捷方式。');
 
     return Column(
-      mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        Container(
+          width: 58,
+          height: 58,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: color.withValues(alpha: _dark ? 0.16 : 0.10),
+            border: Border.all(color: color.withValues(alpha: 0.32), width: 1),
+            boxShadow: [
+              BoxShadow(
+                color: color.withValues(alpha: 0.22),
+                blurRadius: 26,
+                spreadRadius: 2,
+              ),
+            ],
+          ),
+          child: Icon(
+            failed ? Icons.close_rounded : Icons.check_rounded,
+            color: color,
+            size: 30,
+          ),
+        ),
+        const SizedBox(height: 18),
+        Text(
+          title,
+          style: const TextStyle(
+            fontSize: 27,
+            fontWeight: FontWeight.w700,
+            height: 1.2,
+          ),
+        ),
+        const SizedBox(height: 7),
+        Text(
+          subtitle,
+          style: TextStyle(
+            fontSize: 12,
+            height: 1.55,
+            color: _dark ? Colors.white54 : const Color(0xFF66718A),
+          ),
+        ),
+        const SizedBox(height: 20),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.fromLTRB(13, 11, 13, 11),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            color: failed
+                ? color.withValues(alpha: _dark ? 0.08 : 0.06)
+                : Colors.white.withValues(alpha: _dark ? 0.04 : 0.26),
+            border: Border.all(
+              color: failed
+                  ? color.withValues(alpha: 0.24)
+                  : Colors.white.withValues(alpha: _dark ? 0.08 : 0.36),
+              width: 0.8,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                failed ? '错误详情' : '安装结果',
+                style: TextStyle(
+                  fontSize: 9.5,
+                  letterSpacing: 1.2,
+                  fontWeight: FontWeight.w700,
+                  color: failed ? color : accent,
+                ),
+              ),
+              const SizedBox(height: 5),
+              Text(_result, style: const TextStyle(fontSize: 11, height: 1.6)),
+              if (!widget.uninstall && _ok) ...[
+                const SizedBox(height: 7),
+                Text(
+                  '安装目录：$_dir',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 9.5,
+                    height: 1.4,
+                    color: _dark ? Colors.white38 : const Color(0xFF7A8498),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 24),
         Row(
           children: [
-            Icon(
-              failed ? Icons.error_rounded : Icons.check_circle_rounded,
-              color: color,
-              size: 26,
-            ),
-            const SizedBox(width: 10),
-            Text(
-              title,
-              style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700),
-            ),
-          ],
-        ),
-        const SizedBox(height: 14),
-        Text(_result, style: const TextStyle(fontSize: 13, height: 1.6)),
-        const SizedBox(height: 24),
-        Align(
-          alignment: Alignment.centerRight,
-          child: failed
-              // 失败就给「返回重试」，不给「立即启动」——
-              // 装坏了还让人去启动，等于把人往坑里推
-              ? LiquidButton(
-                  text: '返回重试',
-                  icon: Icons.refresh_rounded,
-                  onTap: () => setState(() {
-                    _step = 1;
-                    _result = '';
-                  }),
-                )
-              : LiquidButton(
-                  text: widget.uninstall ? '关闭' : '立即启动',
-                  icon: widget.uninstall
-                      ? Icons.close_rounded
-                      : Icons.play_arrow_rounded,
-                  onTap: () async {
-                    if (widget.uninstall) {
+            if (!failed && !widget.uninstall)
+              TextButton(onPressed: () => exit(0), child: const Text('稍后启动')),
+            const Spacer(),
+            failed
+                ? LiquidButton(
+                    text: '返回重试',
+                    icon: Icons.refresh_rounded,
+                    onTap: () => setState(() {
+                      _step = 1;
+                      _result = '';
+                    }),
+                  )
+                : LiquidButton(
+                    text: widget.uninstall ? '关闭' : '立即启动',
+                    icon: widget.uninstall
+                        ? Icons.close_rounded
+                        : Icons.play_arrow_rounded,
+                    onTap: () async {
+                      if (widget.uninstall) {
+                        exit(0);
+                      }
+                      String? exe;
+                      for (final name in [
+                        'QWGuard.exe',
+                        'system_toolbox.exe',
+                      ]) {
+                        final f = File('$_dir\\$name');
+                        if (f.existsSync()) {
+                          exe = f.path;
+                          break;
+                        }
+                      }
+                      if (exe == null) {
+                        final dir = Directory(_dir);
+                        if (dir.existsSync()) {
+                          for (final f in dir.listSync()) {
+                            if (f is File &&
+                                f.path.toLowerCase().endsWith('.exe')) {
+                              exe = f.path;
+                              break;
+                            }
+                          }
+                        }
+                      }
+                      if (exe == null) {
+                        setState(() => _result = '安装目录里找不到主程序 exe：$_dir');
+                        return;
+                      }
+                      try {
+                        await Process.start(
+                          exe,
+                          const [],
+                          workingDirectory: _dir,
+                          mode: ProcessStartMode.detached,
+                        );
+                      } catch (e) {
+                        setState(() => _result = '启动失败：$e');
+                        return;
+                      }
                       exit(0);
-                    }
-                    final err = await _launchInstalled();
-                    if (err != null) {
-                      setState(() => _result = err);
-                      return;
-                    }
-                    exit(0);
-                  },
-                ),
+                    },
+                  ),
+          ],
         ),
       ],
     );
@@ -898,7 +1826,7 @@ class _SetupAppState extends State<SetupApp> {
         ),
         const SizedBox(height: 16),
         const Text(
-          '卸载之后，这台电脑将处于危险环境之中，实时防护、病毒查杀和垃圾清理都会一并取消，不会再有人替你盯着。',
+          '卸载会移除实时防护、病毒查杀与清理功能。',
           style: TextStyle(
             fontSize: 13.5,
             height: 1.7,
@@ -930,25 +1858,199 @@ class _SetupAppState extends State<SetupApp> {
       ],
     );
   }
+}
 
-  Widget _check(String label, bool value, ValueChanged<bool> onChanged) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
-      child: Row(
-        children: [
-          Checkbox(
-            value: value,
-            onChanged: (v) => onChanged(v ?? false),
-            visualDensity: VisualDensity.compact,
-          ),
-          Expanded(child: Text(label, style: const TextStyle(fontSize: 12.5))),
-        ],
+/// 安装页底层：Mica 上方的低透明度极光。只画一层渐变 + 3 个径向光斑，
+/// 不做 BackdropFilter；动画时每帧只重绘这一层，卡片和文字不跟着重画。
+class _InstallerBackdrop extends StatefulWidget {
+  final bool dark;
+  final Color accent;
+  const _InstallerBackdrop({required this.dark, required this.accent});
+
+  @override
+  State<_InstallerBackdrop> createState() => _InstallerBackdropState();
+}
+
+class _InstallerBackdropState extends State<_InstallerBackdrop> {
+  // 不用 AnimationController：它按 vsync 每帧推进，等于强制 60fps。
+  // 这里用 30fps 定时器推相位，极光仍然连续，但重绘次数减半。
+  Timer? _timer;
+  double _t = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(milliseconds: 33), (_) {
+      if (!mounted) return;
+      setState(() => _t = (_t + 33 / 22000) % 1.0);
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return RepaintBoundary(
+      child: CustomPaint(
+        painter: _InstallerBackdropPainter(
+          t: _t,
+          dark: widget.dark,
+          accent: widget.accent,
+        ),
+        child: const SizedBox.expand(),
       ),
     );
   }
 }
 
+class _InstallerBackdropPainter extends CustomPainter {
+  final double t;
+  final bool dark;
+  final Color accent;
+  _InstallerBackdropPainter({
+    required this.t,
+    required this.dark,
+    required this.accent,
+  });
+
+  void _blob(Canvas canvas, Offset center, double radius, Color color) {
+    final shader = RadialGradient(
+      colors: [color, color.withValues(alpha: 0.0)],
+      stops: const [0.0, 1.0],
+    ).createShader(Rect.fromCircle(center: center, radius: radius));
+    canvas.drawCircle(center, radius, Paint()..shader = shader);
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final bg = LinearGradient(
+      begin: Alignment.topLeft,
+      end: Alignment.bottomRight,
+      colors: dark
+          ? [
+              const Color(0xD9070B16),
+              const Color(0xD9111C31),
+              const Color(0xD91B1327),
+            ]
+          : [
+              const Color(0xDDF7FAFF),
+              const Color(0xDDE7EFFF),
+              const Color(0xDDF6EEFF),
+            ],
+      stops: const [0.0, 0.54, 1.0],
+    ).createShader(rect);
+    canvas.drawRect(rect, Paint()..shader = bg);
+
+    final tau = math.pi * 2;
+    final drift = t * tau;
+    final a = 0.20 + 0.08 * math.sin(drift * 0.7);
+    final b = 0.16 + 0.06 * math.cos(drift * 0.55);
+
+    _blob(
+      canvas,
+      Offset(
+        size.width * 0.74 + math.sin(drift) * 34,
+        size.height * 0.18 + math.cos(drift * 0.8) * 24,
+      ),
+      size.width * 0.54,
+      accent.withValues(alpha: dark ? a : a + 0.08),
+    );
+    _blob(
+      canvas,
+      Offset(
+        size.width * 0.16 + math.cos(drift * 0.6) * 30,
+        size.height * 0.76 + math.sin(drift * 0.9) * 28,
+      ),
+      size.width * 0.50,
+      (dark ? const Color(0xFF8C5CFF) : const Color(0xFFB69CFF)).withValues(alpha: 
+        dark ? b : b + 0.06,
+      ),
+    );
+    _blob(
+      canvas,
+      Offset(
+        size.width * 0.52 + math.sin(drift * 0.45) * 44,
+        size.height * 0.55,
+      ),
+      size.width * 0.42,
+      (dark ? const Color(0xFF35D6FF) : const Color(0xFF8DE4FF)).withValues(alpha: 
+        dark ? 0.08 : 0.10,
+      ),
+    );
+
+    // 顶部一道很淡的收光，让 Mica 的边沿有“玻璃压上去”的层次。
+    final top = LinearGradient(
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
+      colors: [
+        Colors.white.withValues(alpha: dark ? 0.06 : 0.26),
+        Colors.transparent,
+      ],
+    ).createShader(Rect.fromLTWH(0, 0, size.width, size.height * 0.34));
+    canvas.drawRect(
+      Rect.fromLTWH(0, 0, size.width, size.height * 0.34),
+      Paint()..shader = top,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _InstallerBackdropPainter old) =>
+      old.t != t || old.dark != dark || old.accent != accent;
+}
+
 /// 带光效的进度条：底色玻璃槽 + 已写入部分的渐变 + 一道循环扫过的高光
+/// 第二条/第三条细进度：校验阶段和写入阶段各自独立，主条仍是整体。
+class _StageBar extends StatelessWidget {
+  final String label;
+  final double value;
+  final Color color;
+  const _StageBar(
+      {required this.label, required this.value, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    final v = value.clamp(0.0, 1.0).toDouble();
+    return Row(
+      children: [
+        SizedBox(
+          width: 26,
+          child: Text(
+            label,
+            style: const TextStyle(fontSize: 9.5, fontWeight: FontWeight.w600),
+          ),
+        ),
+        const SizedBox(width: 6),
+        Expanded(
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(3),
+            child: LinearProgressIndicator(
+              value: v,
+              minHeight: 3,
+              backgroundColor: Colors.white.withValues(alpha: 0.20),
+              valueColor:
+                  AlwaysStoppedAnimation<Color>(color.withValues(alpha: 0.75)),
+            ),
+          ),
+        ),
+        const SizedBox(width: 6),
+        SizedBox(
+          width: 30,
+          child: Text(
+            '${(v * 100).toStringAsFixed(0)}%',
+            textAlign: TextAlign.right,
+            style: const TextStyle(fontSize: 8.5, fontWeight: FontWeight.w600),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _GlowProgress extends StatefulWidget {
   final double value;
   final Color color;
@@ -1014,8 +2116,8 @@ class _GlowBarPainter extends CustomPainter {
       r,
       Paint()
         ..color = dark
-            ? Colors.white.withOpacity(0.10)
-            : Colors.black.withOpacity(0.08),
+            ? Colors.white.withValues(alpha: 0.10)
+            : Colors.black.withValues(alpha: 0.08),
     );
     if (value <= 0) return;
     final w = size.width * value;
@@ -1026,7 +2128,7 @@ class _GlowBarPainter extends CustomPainter {
     canvas.save();
     canvas.clipRRect(fill);
     final g = LinearGradient(
-      colors: [color.withOpacity(0.65), color, color.withOpacity(0.75)],
+      colors: [color.withValues(alpha: 0.65), color, color.withValues(alpha: 0.75)],
       begin: Alignment.centerLeft,
       end: Alignment.centerRight,
     ).createShader(Offset.zero & size);
@@ -1036,9 +2138,9 @@ class _GlowBarPainter extends CustomPainter {
     final band = Paint()
       ..shader = LinearGradient(
         colors: [
-          Colors.white.withOpacity(0.0),
-          Colors.white.withOpacity(0.55),
-          Colors.white.withOpacity(0.0),
+          Colors.white.withValues(alpha: 0.0),
+          Colors.white.withValues(alpha: 0.55),
+          Colors.white.withValues(alpha: 0.0),
         ],
       ).createShader(Rect.fromLTWH(bandX, 0, 60, size.height))
       ..blendMode = BlendMode.plus;
@@ -1053,9 +2155,9 @@ class _GlowBarPainter extends CustomPainter {
         ..blendMode = BlendMode.plus
         ..shader = LinearGradient(
           colors: [
-            Colors.white.withOpacity(0),
-            Colors.white.withOpacity(0.38),
-            Colors.white.withOpacity(0),
+            Colors.white.withValues(alpha: 0),
+            Colors.white.withValues(alpha: 0.38),
+            Colors.white.withValues(alpha: 0),
           ],
         ).createShader(Rect.fromLTWH(x - 18, 0, 36, size.height));
       canvas.drawRect(Rect.fromLTWH(x - 18, 1, 36, size.height - 2), streak);
@@ -1065,14 +2167,14 @@ class _GlowBarPainter extends CustomPainter {
       Offset(0.5, 2),
       Offset(0.5, size.height - 2),
       Paint()
-        ..color = const Color(0xFFFF5A5A).withOpacity(0.35)
+        ..color = const Color(0xFFFF5A5A).withValues(alpha: 0.35)
         ..blendMode = BlendMode.plus,
     );
     canvas.drawLine(
       Offset(w - 1, 2),
       Offset(w - 1, size.height - 2),
       Paint()
-        ..color = const Color(0xFF5AD8FF).withOpacity(0.35)
+        ..color = const Color(0xFF5AD8FF).withValues(alpha: 0.35)
         ..blendMode = BlendMode.plus,
     );
     // 光线聚中：前缘一团白热光核
@@ -1085,8 +2187,8 @@ class _GlowBarPainter extends CustomPainter {
           ..blendMode = BlendMode.plus
           ..shader = RadialGradient(
             colors: [
-              Colors.white.withOpacity(0.55),
-              color.withOpacity(0.18),
+              Colors.white.withValues(alpha: 0.55),
+              color.withValues(alpha: 0.18),
               Colors.transparent,
             ],
           ).createShader(Rect.fromCircle(center: focus, radius: 15)),
@@ -1094,7 +2196,7 @@ class _GlowBarPainter extends CustomPainter {
       canvas.drawCircle(
         focus,
         2.6,
-        Paint()..color = Colors.white.withOpacity(0.9),
+        Paint()..color = Colors.white.withValues(alpha: 0.9),
       );
     }
   }
@@ -1105,91 +2207,4 @@ class _GlowBarPainter extends CustomPainter {
       old.t != t ||
       old.color != color ||
       old.dark != dark;
-}
-
-/// 顶层入口：只接收可发送的基本类型，避免闭包捕获 UI 对象。
-void _installEntry(List<Object?> args) {
-  final port = args[0] as SendPort;
-  try {
-    final r = Api.installRun(
-      args[1] as String,
-      args[2] as String,
-      desktopIcon: args[3] as bool,
-      autostart: args[4] as bool,
-    );
-    port.send(r);
-  } catch (e) {
-    port.send(<String, dynamic>{'success': false, 'message': '安装失败：$e'});
-  }
-}
-
-/// 安装器 5 连点彩蛋：猜 1~100，5 次机会。
-class _EasterEggGame extends StatefulWidget {
-  const _EasterEggGame();
-
-  @override
-  State<_EasterEggGame> createState() => _EasterEggGameState();
-}
-
-class _EasterEggGameState extends State<_EasterEggGame> {
-  late int _target = DateTime.now().microsecondsSinceEpoch.abs() % 100 + 1;
-  final _input = TextEditingController();
-  String _tip = '想个 1~100 的数，看看你几次能猜中。';
-  int _left = 5;
-
-  @override
-  void dispose() {
-    _input.dispose();
-    super.dispose();
-  }
-
-  void _guess() {
-    final n = int.tryParse(_input.text.trim());
-    if (n == null || n < 1 || n > 100) {
-      setState(() => _tip = '请输入 1~100 的整数。');
-      return;
-    }
-    if (n == _target) {
-      setState(() => _tip = '中了！彩蛋归你：QW 永远不偷看你的文件。');
-      return;
-    }
-    _left--;
-    if (_left <= 0) {
-      setState(() => _tip = '机会用完啦，答案是 $_target。再来一次？');
-      _left = 5;
-      _target = DateTime.now().microsecondsSinceEpoch.abs() % 100 + 1;
-      return;
-    }
-    setState(() => _tip = n < _target ? '小了，还剩 $_left 次。' : '大了，还剩 $_left 次。');
-    _input.clear();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('QW 彩蛋 · 猜数字'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(_tip),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _input,
-            autofocus: true,
-            keyboardType: TextInputType.number,
-            decoration: const InputDecoration(hintText: '1~100'),
-            onSubmitted: (_) => _guess(),
-          ),
-        ],
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('关闭'),
-        ),
-        FilledButton(onPressed: _guess, child: const Text('猜')),
-      ],
-    );
-  }
 }
