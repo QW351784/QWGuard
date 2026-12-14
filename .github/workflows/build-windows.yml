@@ -56,9 +56,11 @@ jobs:
         working-directory: native
         shell: pwsh
         run: |
-          cargo +nightly build --release --target x86_64-pc-windows-msvc -Z build-std=std,panic_abort
-          Get-ChildItem 'target\x86_64-pc-windows-msvc\release' -Filter '*.dll' | Select-Object Name, Length
-          Get-ChildItem 'target\x86_64-pc-windows-msvc\release' -Filter '*.exe' | Select-Object Name, Length
+          rustc +nightly --print target-list | Select-String 'win7'
+          if (-not (rustc +nightly --print target-list | Select-String 'x86_64-win7-windows-msvc')) { throw 'nightly 不提供 x86_64-win7-windows-msvc，需要自定义 target JSON' }
+          cargo +nightly build --release --target x86_64-win7-windows-msvc -Z build-std=std,panic_abort
+          Get-ChildItem 'target\x86_64-win7-windows-msvc\release' -Filter '*.dll' | Select-Object Name, Length
+          Get-ChildItem 'target\x86_64-win7-windows-msvc\release' -Filter '*.exe' | Select-Object Name, Length
 
       - name: Verify runtime-sync imports（不得静态导入 SRW/CondVar）
         shell: pwsh
@@ -66,7 +68,7 @@ jobs:
           $dumpbin = Get-ChildItem "${env:ProgramFiles}\Microsoft Visual Studio" -Recurse -Filter dumpbin.exe -ErrorAction SilentlyContinue | Select-Object -First 1
           if (-not $dumpbin) { throw 'dumpbin.exe not found' }
           $bad = 0
-          foreach ($f in @('native\target\x86_64-pc-windows-msvc\release\toolkit_native.dll', 'native\target\x86_64-pc-windows-msvc\release\qw_setup.exe')) {
+          foreach ($f in @('native\target\x86_64-win7-windows-msvc\release\toolkit_native.dll', 'native\target\x86_64-win7-windows-msvc\release\qw_setup.exe')) {
             $hit = & $dumpbin.FullName /imports $f | Select-String -Pattern 'AcquireSRWLock|ReleaseSRWLock|TryAcquireSRWLock|SleepConditionVariable|WakeConditionVariable|WakeAllConditionVariable|InitializeConditionVariable'
             if ($hit) { Write-Host "FAIL: $f"; $hit; $bad = 1 } else { Write-Host "OK: $f 无双路径上游静态导入" }
           }
@@ -91,8 +93,8 @@ jobs:
         shell: pwsh
         run: |
           $rel = 'app\build\windows\x64\runner\Release'
-          Copy-Item native\target\x86_64-pc-windows-msvc\release\toolkit_native.dll $rel -Force
-          Copy-Item native\target\x86_64-pc-windows-msvc\release\qw_mcp.exe $rel -Force
+          Copy-Item native\target\x86_64-win7-windows-msvc\release\toolkit_native.dll $rel -Force
+          Copy-Item native\target\x86_64-win7-windows-msvc\release\qw_mcp.exe $rel -Force
           # Flutter 的工程名是 system_toolbox，产出的 exe 也叫 system_toolbox.exe。
           # 安装器/快捷方式/自启动都按 QWGuard.exe 找，名字不改就“点立即启动直接消失”。
           if (Test-Path "$rel\system_toolbox.exe") {
@@ -147,7 +149,7 @@ jobs:
           if (Test-Path 'payload.zip') { Remove-Item 'payload.zip' -Force }
           Compress-Archive -Path "$rel\*" -DestinationPath 'payload.zip' -CompressionLevel Optimal
           $out = 'QWGuard-Setup-1.3.0.exe'
-          Copy-Item 'native\target\x86_64-pc-windows-msvc\release\qw_setup.exe' $out -Force
+          Copy-Item 'native\target\x86_64-win7-windows-msvc\release\qw_setup.exe' $out -Force
           $payload = [IO.File]::ReadAllBytes('payload.zip')
           $fs = [IO.File]::Open($out, 'Append', 'Write')
           $off = [uint64]$fs.Length
