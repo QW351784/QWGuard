@@ -103,6 +103,20 @@ jobs:
         working-directory: app
         run: flutter build linux --release -v
 
+      - name: AOT stderr probe
+        if: always()
+        working-directory: app
+        run: |
+          G="/opt/flutter/bin/cache/artifacts/engine/linux-arm64-release/gen_snapshot"
+          flutter assemble -dTargetPlatform=linux-arm64 -dBuildMode=release --output=build \
+            --define=BuildMode=release --define=TargetPlatform=linux-arm64 kernel_snapshot 2>&1 | tail -30 || echo "assemble exit=$?"
+          DILL="build/kernel_snapshot.dill"
+          ls -l "$DILL" 2>/dev/null || echo "no dill"
+          if [ -f "$DILL" ]; then
+            "$G" --snapshot_kind=app-aot-elf --elf=/tmp/libapp.so --strip "$DILL" 2>&1 | tail -25 || echo "manual AOT exit=$?"
+            ls -l /tmp/libapp.so 2>/dev/null || true
+          fi
+
       - name: Stage ARM64 bundle
         run: |
           BUNDLE="app/build/linux/arm64/release/bundle"
