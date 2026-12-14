@@ -1620,7 +1620,7 @@ fn scan_roots(roots: Vec<PathBuf>, scope: String, buf: *mut u8, len: usize) -> i
     // 之前的 16 是对 24/32 线程机器留的保守护栏，在 20 线程的机器上
     // 等于白白切掉 4 个核。线程数超过核心数并不会更快——一个核同一时刻
     // 只跑一个线程，多出来的只会在「抢占-切换-缓存失效」之间空转。
-    let threads = std::thread::available_parallelism()
+    let logical = std::thread::available_parallelism()
         .map(|n| n.get())
         .unwrap_or(4)
         .max(1);
@@ -1631,7 +1631,15 @@ fn scan_roots(roots: Vec<PathBuf>, scope: String, buf: *mut u8, len: usize) -> i
     let full_speed = load_config()
         .get("scan_full_speed")
         .and_then(|v| v.as_bool())
-        .unwrap_or(true);
+        .unwrap_or(false);
+    // 默认只吃「逻辑核心 - 1」：永远留一个核给 Flutter UI、DWM 和前台程序。
+    // 以前默认 NORMAL + 全核，全盘扫描时 UI 线程排不上队，用户看到的就是
+    // 「点一下卡三秒 / 标题栏未响应」。全速模式仍可手动打开。
+    let threads = if full_speed {
+        logical
+    } else {
+        logical.saturating_sub(1).max(1)
+    };
     let pool = rayon::ThreadPoolBuilder::new()
         .num_threads(threads)
         .thread_name(|i| format!("qw-scan-{}", i))

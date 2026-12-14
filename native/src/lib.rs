@@ -361,9 +361,13 @@ fn nvidia_stats() -> (Option<f32>, Option<f32>) {
     static C: OnceLock<Mutex<(u64, Option<f32>, Option<f32>)>> = OnceLock::new();
     let c = C.get_or_init(|| Mutex::new((0, None, None)));
     let now = util::now_secs();
-    let mut g = c.lock().unwrap_or_else(|e| e.into_inner());
-    if g.0 != 0 && now.saturating_sub(g.0) < 8 {
-        return (g.1, g.2);
+    {
+        // 只读缓存时持锁；真正起进程之前先放开，否则 nvidia-smi 卡住的 200ms
+        // 会连累所有等这个锁的监控线程，界面就一顿一顿的。
+        let g = c.lock().unwrap_or_else(|e| e.into_inner());
+        if g.0 != 0 && now.saturating_sub(g.0) < 8 {
+            return (g.1, g.2);
+        }
     }
     let mut load = None;
     let mut temp = None;
@@ -383,15 +387,25 @@ fn nvidia_stats() -> (Option<f32>, Option<f32>) {
             }
         }
     }
-    *g = (now.max(1), load, temp);
+    {
+        let mut g = c.lock().unwrap_or_else(|e| e.into_inner());
+        *g = (now.max(1), load, temp);
+    }
     (load, temp)
 }
 
 fn hw_temps() -> (Option<f32>, Option<f32>, Option<f32>) {
     let cache = HW_TEMPS.get_or_init(|| Mutex::new((0, None, None, None)));
     let now = util::now_secs();
-    let mut g = cache.lock().unwrap_or_else(|e| e.into_inner());
-    if g.0 == 0 || now.saturating_sub(g.0) >= 5 {
+    {
+        // 命中缓存就走，不持锁做重活：Components 枚举 + PowerShell 兜底加起来
+        // 可能上百毫秒，锁内做会让并发的监控窗一起排队，表现就是界面卡顿。
+        let g = cache.lock().unwrap_or_else(|e| e.into_inner());
+        if g.0 != 0 && now.saturating_sub(g.0) < 5 {
+            return (g.1, g.2, g.3);
+        }
+    }
+    {
         let comps = Components::new_with_refreshed_list();
         let (mut cpu, mut gpu, mut disk) = (None, None, None);
         for c in comps.list() {
@@ -414,9 +428,15 @@ fn hw_temps() -> (Option<f32>, Option<f32>, Option<f32>) {
             let (_, t) = nvidia_stats();
             gpu = t;
         }
+        #[cfg(windows)]
+        let cpu = match cpu {
+            Some(v) => Some(v),
+            None => wmi_cpu_temp(),
+        };
+        let mut g = cache.lock().unwrap_or_else(|e| e.into_inner());
         *g = (now.max(1), cpu, gpu, disk);
+        (g.1, g.2, g.3)
     }
-    (g.1, g.2, g.3)
 }
 
 /// Windows 上 sysinfo 经常读不到 CPU 温度（需要管理员/驱动支持）。
