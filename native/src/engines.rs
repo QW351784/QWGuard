@@ -200,8 +200,62 @@ pub(crate) fn signature_scan(path: &str) -> (bool, Vec<String>) {
     (!threats.is_empty(), threats)
 }
 
-/// 启发式引擎：看文件结构而不是特征码，专门抓免杀和未知样本
+/// 一条启发式信号的权重。
+///
+/// 以前是「命中任意一条就报毒」，装个 Inno Setup 打包的软件都能被
+/// HEUR.Packed + HEUR.Overlay 两条打上。现在改成加权求和：
+///   - 注入 / 释放器这种强特征单条就够（6 分）
+///   - 加壳、覆盖层、双扩展名这种弱特征单独出现不报（2~3 分）
+/// 阈值 6 分，等于「两个中等特征」或「一个强特征」才判定。
+fn signal_weight(rule: &str) -> u32 {
+    if rule.starts_with("HEUR.Inject.") || rule.starts_with("HEUR.Dropper.") {
+        6
+    } else if rule.starts_with("HEUR.WX.Section") {
+        4
+    } else if rule.starts_with("HEUR.PackedEntropy") {
+        3
+    } else if rule.starts_with("HEUR.DoubleExt") {
+        3
+    } else if rule.starts_with("HEUR.Script.LongBase64")
+        || rule.starts_with("HEUR.Script.EncodedArg")
+        || rule.starts_with("HEUR.Script.Base64Decode")
+        || rule.starts_with("HEUR.Script.InvokeExpr")
+        || rule.starts_with("HEUR.Script.DownloadExec")
+    {
+        3
+    } else if rule.starts_with("HEUR.Packed.") || rule.starts_with("HEUR.Overlay.") {
+        2
+    } else {
+        2
+    }
+}
+
+/// 判定阈值：低于这个分数的信号只记录不举报。
+pub(crate) const HEUR_THRESHOLD: u32 = 6;
+
+fn score_of(threats: &[String]) -> u32 {
+    threats.iter().map(|t| signal_weight(t)).sum()
+}
+
+/// 带分数的启发式：scan_one_file 用它把分数写进结果，方便判断是否卡在阈值边上。
+pub(crate) fn heuristic_scan_scored(path: &str) -> (bool, Vec<String>, u32) {
+    let (_, all) = heuristic_collect(path);
+    let score = score_of(&all);
+    if score >= HEUR_THRESHOLD {
+        (true, all, score)
+    } else {
+        (false, Vec::new(), score)
+    }
+}
+
+/// 兼容旧调用：只要「是不是毒 + 规则名」。
 pub(crate) fn heuristic_scan(path: &str) -> (bool, Vec<String>) {
+    let (hit, threats, _) = heuristic_scan_scored(path);
+    (hit, threats)
+}
+
+/// 启发式引擎：看文件结构而不是特征码，专门抓免杀和未知样本
+fn heuristic_collect(path: &str) -> (bool, Vec<String>) {
     let p = Path::new(path);
     let mut threats = Vec::new();
     if !p.is_file() {
@@ -261,6 +315,36 @@ pub(crate) fn heuristic_scan(path: &str) -> (bool, Vec<String>) {
     }
 
     (!threats.is_empty(), threats)
+}
+
+#[cfg(test)]
+mod heur_score_tests {
+    use super::*;
+
+    fn v(items: &[&str]) -> Vec<String> {
+        items.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn single_weak_signal_does_not_flag() {
+        // 安装包最常见的组合：加壳 + 覆盖层 = 4 分，不该报毒
+        assert_eq!(score_of(&v(&["HEUR.Packed..UPX0", "HEUR.Overlay.120KB"])), 4);
+        assert!(score_of(&v(&["HEUR.Overlay.120KB"])) < HEUR_THRESHOLD);
+        assert!(score_of(&v(&["HEUR.DoubleExt.pdf.exe"])) < HEUR_THRESHOLD);
+    }
+
+    #[test]
+    fn strong_signal_flags_alone() {
+        assert!(score_of(&v(&["HEUR.Inject.WPM+CRT"])) >= HEUR_THRESHOLD);
+        assert!(score_of(&v(&["HEUR.Dropper.EmbeddedPE"])) >= HEUR_THRESHOLD);
+    }
+
+    #[test]
+    fn medium_signals_accumulate() {
+        // 双扩展名 + 高熵 = 6 分，够线
+        let s = score_of(&v(&["HEUR.DoubleExt.pdf.exe", "HEUR.PackedEntropy.7.61"]));
+        assert!(s >= HEUR_THRESHOLD);
+    }
 }
 
 fn script_checks(text: &str, out: &mut Vec<String>) {

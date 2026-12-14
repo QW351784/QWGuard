@@ -394,6 +394,46 @@ fn nvidia_stats() -> (Option<f32>, Option<f32>) {
     (load, temp)
 }
 
+/// 通用 GPU 占用：不认厂商，直接读 Windows 的性能计数器（GPU Engine 3D 引擎求和）。
+///
+/// 之前只有 `nvidia-smi` 一条路，AMD 的 R9 / RX 系列永远是空白 —— 用户说的
+/// 「R9 专门适配」就是这个缺口。性能计数器从 Win10 1709 起对所有 WDDM 显卡都开，
+/// N 卡、A 卡、核显都能读到，代价是要起一次 PowerShell，所以按 8 秒缓存。
+#[cfg(windows)]
+fn gpu_util_generic() -> Option<f32> {
+    use std::sync::Mutex;
+    static CACHE: Mutex<(u64, Option<f32>)> = Mutex::new((0, None));
+    let now = crate::util::now_secs();
+    if let Ok(g) = CACHE.lock() {
+        if now.saturating_sub(g.0) < 8 {
+            return g.1;
+        }
+    }
+    let out = crate::proc::cmd("powershell")
+        .args([
+            "-NoProfile",
+            "-WindowStyle",
+            "Hidden",
+            "-Command",
+            "$s=(Get-Counter '\\GPU Engine(*engtype_3D)\\Utilization Percentage' -ErrorAction SilentlyContinue).CounterSamples | Measure-Object -Property CookedValue -Sum; if($s){[math]::Round($s.Sum,1)}else{''}",
+        ])
+        .output()
+        .ok();
+    let val = out.and_then(|o| {
+        let t = String::from_utf8_lossy(&o.stdout).trim().to_string();
+        let v = t.parse::<f32>().ok()?;
+        if v.is_finite() && (0.0..=1000.0).contains(&v) {
+            Some(v.min(100.0))
+        } else {
+            None
+        }
+    });
+    if let Ok(mut g) = CACHE.lock() {
+        *g = (now.max(1), val);
+    }
+    val
+}
+
 fn hw_temps() -> (Option<f32>, Option<f32>, Option<f32>) {
     let cache = HW_TEMPS.get_or_init(|| Mutex::new((0, None, None, None)));
     let now = util::now_secs();
@@ -596,7 +636,12 @@ pub extern "C" fn get_hardware_metrics(buf: *mut u8, len: usize) -> i32 {
             cpu_temp = wmi_cpu_temp();
         }
         #[cfg(windows)]
-        let (gpu_load, nv_temp) = nvidia_stats();
+        let (mut gpu_load, nv_temp) = nvidia_stats();
+        #[cfg(windows)]
+        if gpu_load.is_none() {
+            // N 卡读不到（或者根本不是 N 卡）时走通用计数器，AMD R9 / 核显也能出数。
+            gpu_load = gpu_util_generic();
+        }
         #[cfg(not(windows))]
         let (gpu_load, nv_temp): (Option<f32>, Option<f32>) = (None, None);
         ok(

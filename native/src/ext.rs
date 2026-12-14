@@ -1574,12 +1574,12 @@ fn scan_one_file(
         push_found(&s, "signature", &th);
         threats.push(json!({"file": s, "engine": "signature", "threats": th}));
     }
-    let (heu, hth) = crate::engines::heuristic_scan(&s);
+    let (heu, hth, score) = crate::engines::heuristic_scan_scored(&s);
     if heu {
         *heu_hits += 1;
         SCAN_HITS.fetch_add(1, Ordering::Relaxed);
         push_found(&s, "heuristic", &hth);
-        threats.push(json!({"file": s, "engine": "heuristic", "threats": hth}));
+        threats.push(json!({"file": s, "engine": "heuristic", "score": score, "threats": hth}));
         if suspects.len() < 300 {
             suspects.push(f.to_path_buf());
         }
@@ -1647,15 +1647,27 @@ fn scan_roots(roots: Vec<PathBuf>, scope: String, buf: *mut u8, len: usize) -> i
             #[cfg(windows)]
             unsafe {
                 use windows::Win32::System::Threading::{
-                    GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL,
-                    THREAD_PRIORITY_NORMAL,
+                    GetCurrentThread, GetThreadGroupAffinity, SetThreadAffinityMask,
+                    SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL, THREAD_PRIORITY_NORMAL,
                 };
+                use windows::Win32::System::SystemInformation::GROUP_AFFINITY;
                 let p = if full_speed {
                     THREAD_PRIORITY_NORMAL
                 } else {
                     THREAD_PRIORITY_BELOW_NORMAL
                 };
                 let _ = SetThreadPriority(GetCurrentThread(), p);
+
+                // 把 0 号逻辑核留给 UI 线程 / DWM / 前台程序。
+                // 线程数已经是 N-1，再把它们钉在 1..N-1 上，每个线程独占一个核，
+                // 不会和 Flutter 的渲染线程抢同一个核 —— 这是「扫描时窗口不动」的关键。
+                let mut ga = GROUP_AFFINITY::default();
+                if GetThreadGroupAffinity(GetCurrentThread(), &mut ga).as_bool() {
+                    let mask = ga.Mask & !1usize;
+                    if mask != 0 {
+                        let _ = SetThreadAffinityMask(GetCurrentThread(), mask);
+                    }
+                }
             }
             #[cfg(not(windows))]
             let _ = full_speed;
