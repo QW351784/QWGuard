@@ -107,14 +107,20 @@ jobs:
         if: always()
         working-directory: app
         run: |
+          set +e
           G="/opt/flutter/bin/cache/artifacts/engine/linux-arm64-release/gen_snapshot"
-          flutter assemble -dTargetPlatform=linux-arm64 -dBuildMode=release --output=build \
-            --define=BuildMode=release --define=TargetPlatform=linux-arm64 kernel_snapshot 2>&1 | tail -30 || echo "assemble exit=$?"
-          DILL="build/kernel_snapshot.dill"
-          ls -l "$DILL" 2>/dev/null || echo "no dill"
-          if [ -f "$DILL" ]; then
-            "$G" --snapshot_kind=app-aot-elf --elf=/tmp/libapp.so --strip "$DILL" 2>&1 | tail -25 || echo "manual AOT exit=$?"
-            ls -l /tmp/libapp.so 2>/dev/null || true
+          DILL=$(ls -S .dart_tool/flutter_build/*/app.dill 2>/dev/null | head -1)
+          echo "G=$G"; echo "DILL=$DILL"; ls -l "$DILL" 2>/dev/null
+          echo "--- ldd ---"; ldd "$G" 2>&1 | head -20
+          echo "--- version probe ---"; "$G" --snapshot_kind=app-aot-elf --elf=/tmp/x.so /dev/null 2>&1 | head -15; echo "nullin exit=$?"
+          if [ -n "$DILL" ]; then
+            echo "--- real AOT run ---"
+            "$G" --deterministic --snapshot_kind=app-aot-elf --elf=/tmp/app.so --strip "$DILL" 2>&1 | tail -40
+            echo "aot exit=${PIPESTATUS[0]}"
+            ls -l /tmp/app.so 2>/dev/null
+            echo "--- assembly variant ---"
+            "$G" --deterministic --snapshot_kind=app-aot-assembly --assembly=/tmp/app.S --strip "$DILL" 2>&1 | tail -20
+            echo "asm exit=${PIPESTATUS[0]}"
           fi
 
       - name: Stage ARM64 bundle
