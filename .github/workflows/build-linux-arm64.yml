@@ -34,9 +34,10 @@ jobs:
           sudo mkdir -p /opt
           sudo tar xf /tmp/flutter.tar.xz -C /opt
           sudo chown -R "$USER":"$USER" /opt/flutter
-          # 官方 Linux 归档只带 x64 Dart，ARM64 runner 上直接换成 ARM64 Dart，
-          # 避免 flutter 工具在 qemu 里跑 Dart JIT 时 SIGSEGV。
-          curl -L --retry 3 -o /tmp/dart-sdk.zip https://storage.googleapis.com/dart-archive/channels/stable/release/3.14.2/sdk/dartsdk-linux-arm64-release.zip
+          # 官方 Linux 归档只带 x64 Dart，ARM64 runner 上换成 ARM64 Dart。
+          # 版本必须与引擎内嵌 Dart 完全一致（Flutter 3.50.3 引擎是 Dart 3.14.3），
+          # 否则 gen_snapshot 读 3.14.2 产出的 dill 会直接 exit 254。
+          curl -L --retry 3 -o /tmp/dart-sdk.zip https://storage.googleapis.com/dart-archive/channels/stable/release/3.14.3/sdk/dartsdk-linux-arm64-release.zip
           rm -rf /opt/flutter/bin/cache/dart-sdk
           unzip -q -o /tmp/dart-sdk.zip -d /opt/flutter/bin/cache
           chown -R "$USER":"$USER" /opt/flutter/bin/cache/dart-sdk
