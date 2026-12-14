@@ -890,7 +890,9 @@ class _ButtonGlowPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     if (!Ui.isOn('glow')) return;
     final t = Ui.tick.value;
-    final pulse = 0.58 + 0.42 * math.sin(t * 2.05);
+    // 基础呼吸 + 声音峰值叠加：有音乐时辉光跟着跳，安静时退回慢呼吸
+    final level = Ui.audio.value;
+    final pulse = (0.58 + 0.42 * math.sin(t * 2.05)) * (1.0 + level * 1.6);
     final rrect = RRect.fromRectAndRadius(
       Offset.zero & size,
       Radius.circular(size.height / 2),

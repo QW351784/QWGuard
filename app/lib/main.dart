@@ -691,11 +691,36 @@ class _ShellState extends State<Shell>
       _tickerTimer = Timer.periodic(const Duration(milliseconds: 160), (_) {
         if (!Ui.tick.hasListeners) return;
         Ui.tick.value = _clock.elapsedMicroseconds / 1000000.0;
+        _pollAudioLevel();
       });
     } else if (!need && _tickerTimer != null) {
       _tickerTimer!.cancel();
       _tickerTimer = null;
     }
+  }
+
+  /// 音频律动：只有开关打开时才去读电平，否则清零，别白花 CPU。
+  /// 峰值本身在 Rust 里 60ms 缓存，这里 160ms 跟 ticker 同频，够跟得上鼓点。
+  bool _audioPolling = false;
+  void _pollAudioLevel() {
+    if (!Ui.isOn('audioglow')) {
+      if (Ui.audio.value != 0) Ui.audio.value = 0;
+      return;
+    }
+    if (_audioPolling) return;
+    _audioPolling = true;
+    Native.audioPeakAsync().then((r) {
+      _audioPolling = false;
+      if (!mounted) return;
+      final d = r['data'];
+      if (d is Map) {
+        final v = (d['peak'] as num?)?.toDouble() ?? 0.0;
+        // 平滑一下，避免电平抖动导致光晕一跳一跳
+        Ui.audio.value = Ui.audio.value * 0.45 + v * 0.55;
+      }
+    }).catchError((_) {
+      _audioPolling = false;
+    });
   }
 
   Future<void> _pollUsb() async {

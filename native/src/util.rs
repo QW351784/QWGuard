@@ -12,6 +12,13 @@ pub(crate) fn now_secs() -> u64 {
         .unwrap_or(0)
 }
 
+pub(crate) fn now_millis() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
 /// 系统关键位置：清理 / 粉碎都走这一套，避免两边判得不一样。
 pub(crate) fn is_protected(p: &Path) -> bool {
     let t = p

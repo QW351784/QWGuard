@@ -100,6 +100,24 @@ class Native {
   static Future<Map<String, dynamic>> hardwareAsync() => Isolate.run(
       () => _callBuf('get_hardware_info', cap: 65536) ?? <String, dynamic>{});
 
+  /// CPU 跑分（单核/多核固定整数负载）
+  static Future<Map<String, dynamic>> cpuBenchAsync() =>
+      Isolate.run(() => _callBuf('cpu_bench', cap: 8192) ?? <String, dynamic>{});
+
+  /// 系统输出音量峰值（0~1），律动光效用
+  static Map<String, dynamic> audioPeak() =>
+      _callBuf('audio_peak', cap: 512) ?? <String, dynamic>{};
+  static Future<Map<String, dynamic>> audioPeakAsync() =>
+      Isolate.run(() => audioPeak());
+
+  /// PCIe 链路宽度/速率
+  static Future<Map<String, dynamic>> pcieAsync() =>
+      Isolate.run(() => _callBuf('pcie_info', cap: 32768) ?? <String, dynamic>{});
+
+  /// SMART 原始值
+  static Future<Map<String, dynamic>> smartAsync() =>
+      Isolate.run(() => _callBuf('smart_raw', cap: 32768) ?? <String, dynamic>{});
+
   /// 规则库状态：哈希条数 / 文件名条数 / 内置 YARA 是否就绪
   static Map<String, dynamic> rulesStatus() =>
       _callBuf('rules_status', cap: 8192) ?? <String, dynamic>{};

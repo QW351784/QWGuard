@@ -143,6 +143,43 @@ jobs:
           }
           Get-ChildItem $rel | Select-Object Name, Length
           if (-not (Test-Path "$rel\QWGuard.exe")) { throw "QWGuard.exe missing" }
+          # 安装器按 manifest.json 逐项校验，ARM64 也要有
+          $abs = (Resolve-Path $rel).Path
+          $items = Get-ChildItem $abs -Recurse -File -Force |
+            Where-Object { $_.Name -ne 'manifest.json' } |
+            ForEach-Object {
+              [pscustomobject]@{
+                path   = $_.FullName.Substring($abs.Length + 1).Replace('\','/')
+                sha256 = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
+                size   = $_.Length
+              }
+            }
+          @{ version = '1.3.1'; files = $items } |
+            ConvertTo-Json -Depth 4 |
+            Set-Content (Join-Path $abs 'manifest.json') -Encoding utf8
+          Write-Host "清单条目数：$($items.Count)"
+
+      - name: Build single-file installer (Rust SFX, ARM64)
+        shell: pwsh
+        run: |
+          $rel = 'app\build\windows\arm64\runner\Release'
+          if (Test-Path 'payload-arm64.zip') { Remove-Item 'payload-arm64.zip' -Force }
+          Compress-Archive -Path "$rel\*" -DestinationPath 'payload-arm64.zip' -CompressionLevel Optimal
+          $setup = 'native\target\aarch64-pc-windows-msvc\release\qw_setup.exe'
+          if (-not (Test-Path $setup)) { throw "ARM64 qw_setup.exe missing: $setup" }
+          $out = 'QWGuard-Setup-1.3.1-arm64.exe'
+          Copy-Item $setup $out -Force
+          $payload = [IO.File]::ReadAllBytes('payload-arm64.zip')
+          $fs = [IO.File]::Open($out, 'Append', 'Write')
+          $off = [uint64]$fs.Length
+          $fs.Write($payload, 0, $payload.Length)
+          $tr = New-Object byte[] 24
+          [BitConverter]::GetBytes([uint64]$off).CopyTo($tr, 0)
+          [BitConverter]::GetBytes([uint64]$payload.Length).CopyTo($tr, 8)
+          [Text.Encoding]::ASCII.GetBytes('QWPAY1!!').CopyTo($tr, 16)
+          $fs.Write($tr, 0, 24)
+          $fs.Close()
+          Get-Item $out | Select-Object Name, Length
 
       - name: Upload Windows ARM64
         uses: actions/upload-artifact@v4
@@ -150,5 +187,6 @@ jobs:
           name: qwguard-windows-arm64
           if-no-files-found: error
           path: |
+            QWGuard-Setup-1.3.1-arm64.exe
             app/build/windows/arm64/runner/Release
             native/target/aarch64-pc-windows-msvc/release/toolkit_native.dll

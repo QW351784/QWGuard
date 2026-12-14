@@ -14,6 +14,10 @@ class AnimDef {
 /// 全局 UI 状态
 /// 动画默认全部开启，只有用户明确要求默认关闭的（悬浮窗）才关
 class Ui {
+  /// 系统输出声音的峰值电平（0.0~1.0），律动光效用。
+  /// 只有动画开关里打开「音频律动」才有值，其余时候恒为 0。
+  static final audio = ValueNotifier<double>(0);
+
   /// 当前主题：设置页改它，ToolboxApp 监听后切 MaterialApp.themeMode。
   /// 智能档会在 06:00 / 18:00 由 ToolboxApp 的定时器重算。
   static final theme = ValueNotifier<ThemeOption>(ThemeOption.system);
@@ -41,6 +45,8 @@ class Ui {
     AnimDef('breathing', '呼吸型动态光效', 'Breathing glow'),
     AnimDef('glow', '辉光动画', 'Glow'),
     AnimDef('aurora', '背景动态流光', 'Aurora flow'),
+    // 火绒式律动：跟着系统输出的声音跳，默认关（不是所有人都想要屏在跳）
+    AnimDef('audioglow', '音频律动光效', 'Audio-reactive glow', defaultOn: false),
   ];
 
   static final Map<String, ValueNotifier<bool>> _map = {

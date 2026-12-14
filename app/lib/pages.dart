@@ -2421,6 +2421,10 @@ class _ToolsPageState extends State<ToolsPage> {
     ('显卡详情', Icons.videogame_asset_rounded, '独显/核显、驱动、显存', '硬件检测'),
     ('硬盘健康', Icons.storage_rounded, '健康度、温度、通电时间、磨损', '硬件检测'),
     ('显示器信息', Icons.monitor_rounded, '面板型号、分辨率、刷新率', '硬件检测'),
+    ('CPU 跑分', Icons.speed_rounded, '单核/多核固定负载基准，看并行效率', '硬件检测'),
+    ('PCIe 链路', Icons.cable_rounded, '显卡/硬盘实际宽度与速率，查插槽降速', '硬件检测'),
+    ('SMART 原始值', Icons.health_and_safety_rounded, '通电次数、写入量、温度、磨损', '硬件检测'),
+    ('屏幕坏点测试', Icons.grid_on_rounded, '纯色轮播，找坏点/亮点/漏光', '硬件检测'),
     ('驱动列表', Icons.system_update_alt_rounded, '已安装驱动版本与签名状态', '硬件检测'),
     ('启动项管理', Icons.toggle_on_rounded, '查看和管理开机启动的程序', '系统优化'),
     ('进程管理', Icons.bar_chart_rounded, '看谁在吃 CPU 和内存', '系统优化'),
@@ -2583,6 +2587,20 @@ Get-CimInstance -Namespace root\wmi -ClassName WmiMonitorID | ForEach-Object {
 Get-CimInstance Win32_VideoController | Select-Object Name,CurrentHorizontalResolution,CurrentVerticalResolution,CurrentRefreshRate | Format-List
 ''');
         break;
+      case 'CPU 跑分':
+        await _cpuBench(context);
+        break;
+      case 'PCIe 链路':
+        await _nativeInfo(context, name, Native.pcieAsync);
+        break;
+      case 'SMART 原始值':
+        await _nativeInfo(context, name, Native.smartAsync);
+        break;
+      case '屏幕坏点测试':
+        await Navigator.of(context).push(MaterialPageRoute<void>(
+          builder: (_) => const _DeadPixelTestPage(),
+        ));
+        break;
       case '驱动列表':
         await _psInfo(context, name, r'''
 Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
@@ -2653,6 +2671,84 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       context: context,
       builder: (_) => QDialog(
         icon: Icons.monitor_heart_rounded,
+        title: 'QW 安全电脑管家 · $title',
+        body: '只读检测，不会修改系统。',
+        okText: '知道了',
+        child: Container(
+          width: double.infinity,
+          constraints: const BoxConstraints(maxHeight: 420),
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            color: Theme.of(context).brightness == Brightness.dark
+                ? Colors.white.withOpacity(0.05)
+                : Colors.black.withOpacity(0.04),
+          ),
+          child: SingleChildScrollView(
+            child: SelectableText(
+              body.length > 30000 ? '${body.substring(0, 30000)}\n…' : body,
+              style: const TextStyle(
+                fontSize: 11,
+                height: 1.5,
+                fontFamily: 'Consolas',
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// CPU 跑分：单核 / 多核跑一遍，把分数和并行加速比摆出来
+  Future<void> _cpuBench(BuildContext context) async {
+    final r = await Native.cpuBenchAsync();
+    if (!context.mounted) return;
+    final d = (r['data'] as Map?)?.cast<String, dynamic>() ?? <String, dynamic>{};
+    final threads = d['threads'] ?? '?';
+    final single = d['single_score'] ?? '-';
+    final multi = d['multi_score'] ?? '-';
+    final scaling = d['scaling'] ?? '-';
+    final body = StringBuffer()
+      ..writeln('逻辑处理器：$threads')
+      ..writeln('单核分数：$single')
+      ..writeln('多核分数：$multi')
+      ..writeln('并行加速比：$scaling（越接近 $threads 越说明多核没被限死）')
+      ..writeln('单核耗时：${d['single_ms']} ms')
+      ..writeln('多核耗时：${d['multi_ms']} ms')
+      ..writeln()
+      ..writeln('跑的是固定整数负载，同一台机器重复跑误差很小。');
+    await showDialog<void>(
+      context: context,
+      builder: (_) => QDialog(
+        icon: Icons.speed_rounded,
+        title: 'QW 安全电脑管家 · CPU 跑分',
+        body: '固定整数负载基准，只跑一次性计算，不改系统。',
+        okText: '知道了',
+        child: SelectableText(
+          body.toString(),
+          style: const TextStyle(fontSize: 12, height: 1.6),
+        ),
+      ),
+    );
+  }
+
+  /// 调原生接口并把 JSON 摆成可读文本（PCIe / SMART 共用）
+  Future<void> _nativeInfo(
+    BuildContext context,
+    String title,
+    Future<Map<String, dynamic>> Function() fn,
+  ) async {
+    final r = await fn();
+    if (!context.mounted) return;
+    final data = r['data'];
+    final ok = r['success'] == true;
+    final body = ok
+        ? const JsonEncoder.withIndent('  ').convert(data)
+        : '${r['message'] ?? '读取失败'}';
+    await showDialog<void>(
+      context: context,
+      builder: (_) => QDialog(
+        icon: Icons.memory_rounded,
         title: 'QW 安全电脑管家 · $title',
         body: '只读检测，不会修改系统。',
         okText: '知道了',
@@ -5541,6 +5637,59 @@ class _EntranceState extends State<_Entrance>
           end: Offset.zero,
         ).animate(curved),
         child: widget.child,
+      ),
+    );
+  }
+}
+
+
+/// 屏幕坏点测试：纯色全屏轮播，点一下换一色，长按退出。
+class _DeadPixelTestPage extends StatefulWidget {
+  const _DeadPixelTestPage();
+
+  @override
+  State<_DeadPixelTestPage> createState() => _DeadPixelTestPageState();
+}
+
+class _DeadPixelTestPageState extends State<_DeadPixelTestPage> {
+  static const List<(String, Color)> _colors = [
+    ('纯白', Color(0xFFFFFFFF)),
+    ('纯黑', Color(0xFF000000)),
+    ('纯红', Color(0xFFFF0000)),
+    ('纯绿', Color(0xFF00FF00)),
+    ('纯蓝', Color(0xFF0000FF)),
+    ('灰阶 50%', Color(0xFF808080)),
+  ];
+  int _i = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = _colors[_i];
+    return Scaffold(
+      backgroundColor: c.$2,
+      body: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => setState(() => _i = (_i + 1) % _colors.length),
+        onLongPress: () => Navigator.of(context).maybePop(),
+        child: Stack(
+          children: [
+            Align(
+              alignment: Alignment.topCenter,
+              child: Padding(
+                padding: const EdgeInsets.only(top: 28),
+                child: Text(
+                  '${c.$1}　·　轻点换色　·　长按退出',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: c.$2 == const Color(0xFFFFFFFF)
+                        ? Colors.black54
+                        : Colors.white54,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

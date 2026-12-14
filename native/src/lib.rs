@@ -1244,6 +1244,220 @@ pub extern "C" fn rules_status(buf: *mut u8, len: usize) -> i32 {
     })
 }
 
+/// 系统输出声音的峰值电平（0.0 ~ 1.0）。
+///
+/// 火绒那种「跟着声音跳」的光效，本质上就是拿 IAudioMeterInformation
+/// 的峰值。不录声音、不做回环采集，只读电平表，隐私上干净得多。
+#[cfg(windows)]
+fn audio_peak_level() -> Option<f32> {
+    use windows::Win32::Media::Audio::{
+        eConsole, eRender, IMMDeviceEnumerator, MMDeviceEnumerator,
+    };
+    use windows::Win32::System::Com::{
+        CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_ALL, COINIT_MULTITHREADED,
+    };
+    unsafe {
+        // 已经初始化过会返回 S_FALSE，这里忽略返回值即可
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let en: Result<IMMDeviceEnumerator, _> =
+            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL);
+        let out = (|| {
+            let en = en.ok()?;
+            let dev = en.GetDefaultAudioEndpoint(eRender, eConsole).ok()?;
+            // Activate 出来的是 IAudioMeterInformation，方法表只用到 GetPeakValue
+            let meter: windows::Win32::Media::Audio::Endpoints::IAudioMeterInformation =
+                dev.Activate(CLSCTX_ALL, None).ok()?;
+            meter.GetPeakValue().ok()
+        })();
+        CoUninitialize();
+        out.filter(|v| v.is_finite()).map(|v| v.clamp(0.0, 1.0))
+    }
+}
+
+/// 光效电平：给 Flutter 的律动光效用，60ms 缓存，避免每帧都过 COM。
+#[no_mangle]
+pub extern "C" fn audio_peak(buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        #[cfg(windows)]
+        {
+            use std::sync::Mutex;
+            static CACHE: Mutex<(u64, Option<f32>)> = Mutex::new((0, None));
+            let now = crate::util::now_millis();
+            let mut peak = None;
+            if let Ok(g) = CACHE.lock() {
+                if now.saturating_sub(g.0) < 60 {
+                    peak = g.1;
+                }
+            }
+            if peak.is_none() {
+                peak = audio_peak_level();
+                if let Ok(mut g) = CACHE.lock() {
+                    *g = (now.max(1), peak);
+                }
+            }
+            let p = peak.unwrap_or(0.0);
+            ok(
+                buf,
+                len,
+                "音量电平",
+                serde_json::json!({ "peak": p, "level": (p * 100.0).round() }),
+            )
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (buf, len);
+            ok(buf, len, "非 Windows 平台不支持", serde_json::json!({ "peak": 0.0, "level": 0.0 }))
+        }
+    })
+}
+
+/// CPU 跑分：单核 / 多核各跑一遍固定整数负载，用「每秒完成轮数」当分数。
+///
+/// 图吧工具箱那种跑分（CPU-Z / Cinebench）本质就是这个：同样的算法，
+/// 时间越短分越高。这里用 xorshift64 的混合运算，纯整数、不吃浮点、
+/// 不会被编译器的自动向量化拉偏，同一颗 U 反复跑分数稳定。
+fn bench_chunk(rounds: u64, seed: u64) -> u64 {
+    let mut x = seed | 1;
+    let mut acc = 0u64;
+    for _ in 0..rounds {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        acc = acc.wrapping_add(x);
+    }
+    acc
+}
+
+#[no_mangle]
+pub extern "C" fn cpu_bench(buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        use std::time::Instant;
+        // 单核：跑 3000 万轮（老机器约 300~600ms，足够稳定又不至于让人等）
+        let rounds: u64 = 30_000_000;
+        let t0 = Instant::now();
+        let acc = bench_chunk(rounds, 88172645463325252);
+        let single_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+        let threads = std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(4)
+            .max(1);
+        let t1 = Instant::now();
+        let total: u64 = (0..threads)
+            .map(|i| {
+                let s = std::thread::spawn(move || {
+                    bench_chunk(rounds, 0x9E3779B97F4A7C15u64.wrapping_mul(i as u64 + 1))
+                });
+                s
+            })
+            .map(|h| h.join().unwrap_or(0))
+            .fold(0u64, |a, b| a.wrapping_add(b));
+        let multi_ms = t1.elapsed().as_secs_f64() * 1000.0;
+        let _ = (acc, total);
+
+        let single_score = (rounds as f64 / single_ms * 1000.0 / 1_000_000.0);
+        let multi_score = rounds as f64 * threads as f64 / multi_ms * 1000.0 / 1_000_000.0;
+        let ratio = if single_ms > 0.0 { multi_ms / single_ms } else { 1.0 };
+
+        ok(
+            buf,
+            len,
+            "CPU 跑分完成",
+            serde_json::json!({
+                "threads": threads,
+                "rounds": rounds,
+                "single_ms": (single_ms * 10.0).round() / 10.0,
+                "multi_ms": (multi_ms * 10.0).round() / 10.0,
+                "single_score": (single_score * 100.0).round() / 100.0,
+                "multi_score": (multi_score * 100.0).round() / 100.0,
+                // 多核加速比：越接近线程数说明并行效率越高，掉到 1 附近说明在抢同一个核
+                "scaling": (ratio * 100.0).round() / 100.0,
+            }),
+        )
+    })
+}
+
+/// PCIe 链路：每块显卡/硬盘当前实际跑的宽度和速率。
+/// 图吧里那种「x16 4.0 但实际跑 x4 3.0」的坑，就是靠这个查出来的。
+#[no_mangle]
+pub extern "C" fn pcie_info(buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        #[cfg(windows)]
+        {
+            let script = r#"
+$out = @()
+foreach ($d in Get-PnpDevice -PresentOnly | Where-Object { $_.Class -in @('Display','SCSIAdapter','DiskDrive','Net') }) {
+  $w = (Get-PnpDeviceProperty -InstanceId $d.InstanceId -KeyName 'DEVPKEY_PciDevice_CurrentLinkWidth' -ErrorAction SilentlyContinue).Data
+  $s = (Get-PnpDeviceProperty -InstanceId $d.InstanceId -KeyName 'DEVPKEY_PciDevice_CurrentLinkSpeed' -ErrorAction SilentlyContinue).Data
+  if ($w -or $s) {
+    $out += [pscustomobject]@{ Device = $d.FriendlyName; Width = "x$w"; Speed = "$s GT/s" }
+  }
+}
+$out | ConvertTo-Json -Compress
+"#;
+            match crate::proc::ps_json(script) {
+                Ok(v) => {
+                    let list = match v {
+                        serde_json::Value::Array(a) => a,
+                        other => vec![other],
+                    };
+                    ok(buf, len, "PCIe 链路读取完成", serde_json::json!({ "devices": list }))
+                }
+                Err(e) => fail(buf, len, -3, &format!("PCIe 查询失败: {e}")),
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (buf, len);
+            fail(buf, len, -2, "PCIe 链路仅支持 Windows")
+        }
+    })
+}
+
+/// SMART 原始值：通电次数、通电小时、写入量、温度、磨损。
+#[no_mangle]
+pub extern "C" fn smart_raw(buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        #[cfg(windows)]
+        {
+            let script = r#"
+$out = @()
+foreach ($d in Get-PhysicalDisk) {
+  $r = $d | Get-StorageReliabilityCounter -ErrorAction SilentlyContinue
+  $out += [pscustomobject]@{
+    Name        = $d.FriendlyName
+    Media       = "$($d.MediaType)"
+    Health      = "$($d.HealthStatus)"
+    SizeGB      = [math]::Round($d.Size/1GB,1)
+    Temperature = $r.Temperature
+    PowerOnHours= $r.PowerOnHours
+    StartStops  = $r.StartStopCycles
+    ReadErrors  = $r.ReadErrorsTotal
+    WriteErrors = $r.WriteErrorsTotal
+    Wear        = $r.Wear
+  }
+}
+$out | ConvertTo-Json -Compress
+"#;
+            match crate::proc::ps_json(script) {
+                Ok(v) => {
+                    let list = match v {
+                        serde_json::Value::Array(a) => a,
+                        other => vec![other],
+                    };
+                    ok(buf, len, "SMART 读取完成", serde_json::json!({ "disks": list }))
+                }
+                Err(e) => fail(buf, len, -3, &format!("SMART 查询失败: {e}")),
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (buf, len);
+            fail(buf, len, -2, "SMART 仅支持 Windows")
+        }
+    })
+}
+
 /// 从本地 txt 导入 SHA-256 黑名单（参数：文件路径）
 #[no_mangle]
 pub extern "C" fn rules_import(src: *const c_char, buf: *mut u8, len: usize) -> i32 {
