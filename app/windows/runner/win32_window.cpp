@@ -12,51 +12,104 @@
 namespace {
 
 constexpr int kWindowCornerRadiusDip = 20;
-constexpr int kSquircleSegments = 20;
 constexpr double kPi = 3.14159265358979323846;
+/// 与 Dart 端 theme.dart 的 squirclePath 完全同一套算法（figma-squircle，
+/// corner smoothing = 0.6）。之前 C++ 这边用超椭圆 n=5 近似，算出来的轮廓
+/// 和 Flutter 画的边框、阴影不是同一条曲线 —— 圆角处边框被 region 裁掉一截，
+/// 用户看到的就是「角是圆的，但边框没有了」。
+struct SqPoint {
+  double x, y;
+};
 
-/// 苹果那种连续曲率 squircle：|x|^n + |y|^n = 1，n 取 5 比正圆更接近 macOS。
-/// 这里把四个角离散成多边形，交给 SetWindowRgn 真正裁窗口，
-/// 不再使用 DWM 的 DWMWCP_ROUND（那只是正圆角，用户明确不要）。
+void AppendCubic(std::vector<SqPoint>& out, SqPoint p0, SqPoint p1, SqPoint p2,
+                 SqPoint p3, int steps) {
+  for (int i = 1; i <= steps; ++i) {
+    const double t = static_cast<double>(i) / steps;
+    const double u = 1.0 - t;
+    const double x = u * u * u * p0.x + 3 * u * u * t * p1.x +
+                     3 * u * t * t * p2.x + t * t * t * p3.x;
+    const double y = u * u * u * p0.y + 3 * u * u * t * p1.y +
+                     3 * u * t * t * p2.y + t * t * t * p3.y;
+    out.push_back({x, y});
+  }
+}
+
+void AppendArc(std::vector<SqPoint>& out, SqPoint c, double r, double a0_deg,
+               double sweep_deg, int steps) {
+  for (int i = 1; i <= steps; ++i) {
+    const double a = (a0_deg + sweep_deg * i / steps) * kPi / 180.0;
+    out.push_back({c.x + r * std::cos(a), c.y + r * std::sin(a)});
+  }
+}
+
+/// 生成一个角的采样点（局部坐标：角的顶点在原点，形状朝 -x/+y 方向鼓起）。
+/// 起点 (-pLen, 0) 在上/右边缘，终点 (0, pLen) 在另一条边，顺序固定。
+std::vector<SqPoint> SquircleCorner(double radius, double budget) {
+  std::vector<SqPoint> pts;
+  const double rr = radius;
+  const double pLen = std::min((1.0 + 0.6) * rr, budget);
+  const double sEff = pLen <= rr ? 0.0 : (pLen / rr - 1.0);
+  const double arcMeasure = 90.0 * (1.0 - sEff);
+  const double arcLen = std::sin(arcMeasure / 2.0 * kPi / 180.0) * rr * std::sqrt(2.0);
+  const double angleAlpha = (90.0 - arcMeasure) / 2.0;
+  const double p3p4 = rr * std::tan(angleAlpha / 2.0 * kPi / 180.0);
+  const double angleBeta = 45.0 * sEff;
+  const double cc = p3p4 * std::cos(angleBeta * kPi / 180.0);
+  const double dd = cc * std::tan(angleBeta * kPi / 180.0);
+  const double bb = (pLen - arcLen - cc - dd) / 3.0;
+  const double aa = 2.0 * bb;
+
+  // 起点：x = -pLen, y = 0
+  pts.push_back({-pLen, 0.0});
+  // 第一段三次贝塞尔
+  AppendCubic(pts, {-pLen, 0.0}, {-pLen + aa, 0.0}, {-pLen + aa + bb, 0.0},
+              {-pLen + aa + bb + cc, dd}, 12);
+  // 圆弧
+  const SqPoint arcStart = pts.back();
+  const SqPoint arcEnd{arcStart.x + arcLen, arcStart.y + arcLen};
+  const double cx = arcStart.x - rr * std::sin(angleAlpha * kPi / 180.0);
+  const double cy = arcStart.y + rr * std::cos(angleAlpha * kPi / 180.0);
+  const double a0 = std::atan2(arcStart.y - cy, arcStart.x - cx) * 180.0 / kPi;
+  AppendArc(pts, {cx, cy}, rr, a0, arcMeasure, 12);
+  // 第二段三次贝塞尔
+  const SqPoint p3{0.0, pLen};
+  AppendCubic(pts, arcEnd, {0.0, arcEnd.y + cc}, {0.0, arcEnd.y + bb + cc}, p3,
+              12);
+  return pts;
+}
+
 HRGN CreateSquircleRegion(int width, int height, int radius) {
   if (width <= 0 || height <= 0) return nullptr;
-  const double r = std::min<double>(radius, std::min(width, height) / 2.0);
-  if (r <= 0.5) return nullptr;
-  const double n = 5.0;
-  const double exp = 2.0 / n;
+  const double budget = std::min(width, height) / 2.0;
+  const double rr = std::min<double>(radius, budget);
+  if (rr <= 0.5) return nullptr;
+
+  const std::vector<SqPoint> corner = SquircleCorner(rr, budget);
   std::vector<POINT> pts;
-  pts.reserve(kSquircleSegments * 4 + 8);
-  auto add = [&](double x, double y) {
-    POINT p{static_cast<LONG>(std::llround(x)),
-            static_cast<LONG>(std::llround(y))};
-    if (pts.empty() || pts.back().x != p.x || pts.back().y != p.y) {
-      pts.push_back(p);
-    }
-  };
-  auto corner = [&](double cx, double cy, double start, double end) {
-    for (int i = 0; i <= kSquircleSegments; ++i) {
-      const double t = start + (end - start) * i / kSquircleSegments;
-      const double c = std::cos(t);
-      const double s = std::sin(t);
-      const double sx = std::copysign(std::pow(std::abs(c), exp), c);
-      const double sy = std::copysign(std::pow(std::abs(s), exp), s);
-      add(cx + r * sx, cy + r * sy);
-    }
-  };
+  pts.reserve(corner.size() * 4 + 8);
 
-  add(r, 0);
-  add(width - r, 0);
-  corner(width - r, r, -kPi / 2, 0);
-  add(width, height - r);
-  corner(width - r, height - r, 0, kPi / 2);
-  add(r, height);
-  corner(r, height - r, kPi / 2, kPi);
-  add(0, r);
-  corner(r, r, kPi, kPi * 1.5);
-
-  HRGN region = CreatePolygonRgn(pts.data(), static_cast<int>(pts.size()),
-                                 WINDING);
-  return region;
+  auto push = [&](double x, double y) {
+    POINT p{static_cast<LONG>(std::llround(x)), static_cast<LONG>(std::llround(y))};
+    if (pts.empty() || pts.back().x != p.x || pts.back().y != p.y) pts.push_back(p);
+  };
+  // 四个角的顶点 + 旋转角度（顺时针：右上 → 右下 → 左下 → 左上）
+  const double w = width, h = height;
+  const SqPoint corners[4] = {{w, 0}, {w, h}, {0, h}, {0, 0}};
+  for (int c = 0; c < 4; ++c) {
+    const SqPoint o = corners[c];
+    for (std::size_t i = 0; i < corner.size(); ++i) {
+      const double x = corner[i].x, y = corner[i].y;
+      double tx = x, ty = y;
+      switch (c) {
+        case 0: tx = x; ty = y; break;            // 右上：直接映射
+        case 1: tx = -y; ty = x; break;           // 右下：顺时针 90°
+        case 2: tx = -x; ty = -y; break;          // 左下：180°
+        case 3: tx = y; ty = -x; break;           // 左上：270°
+      }
+      push(o.x + tx, o.y + ty);
+    }
+  }
+  return CreatePolygonRgn(pts.data(), static_cast<int>(pts.size()), WINDING);
 }
 
 /// 统一给顶层窗口钉上「squircle + 可见边框」。
