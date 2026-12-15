@@ -1810,6 +1810,33 @@ pub extern "C" fn driver_restore(src: *const c_char, buf: *mut u8, len: usize) -
     })
 }
 
+/// 保存文本文件（CSV 导出用）：路径 + 内容，UTF-8 带 BOM，
+/// 这样 Excel 双击打开中文表头不会乱码。
+#[no_mangle]
+pub extern "C" fn save_text(
+    path: *const c_char,
+    content: *const c_char,
+    buf: *mut u8,
+    len: usize,
+) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        let (Some(p), Some(c)) = (cstr(path), cstr(content)) else {
+            return fail(buf, len, -1, "参数为空");
+        };
+        let mut text = String::from("\u{feff}");
+        text.push_str(&c);
+        match write_atomic(Path::new(&p), &text) {
+            Ok(_) => ok(
+                buf,
+                len,
+                "已保存",
+                serde_json::json!({ "path": p, "bytes": text.len() }),
+            ),
+            Err(e) => fail(buf, len, -3, &format!("写入失败: {e}")),
+        }
+    })
+}
+
 /// 从本地 txt 导入 SHA-256 黑名单（参数：文件路径）
 #[no_mangle]
 pub extern "C" fn rules_import(src: *const c_char, buf: *mut u8, len: usize) -> i32 {

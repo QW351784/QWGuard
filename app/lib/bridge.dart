@@ -128,6 +128,10 @@ class Native {
   static Future<Map<String, dynamic>> driverRestoreAsync(String dir) =>
       Isolate.run(() => _str1('driver_restore', dir));
 
+  /// 保存文本文件（CSV 导出）
+  static Future<Map<String, dynamic>> saveTextAsync(String path, String content) =>
+      Isolate.run(() => _str2('save_text', path, content));
+
   /// SMART 原始值
   static Future<Map<String, dynamic>> smartAsync() =>
       Isolate.run(() => _callBuf('smart_raw', cap: 32768) ?? <String, dynamic>{});
@@ -163,6 +167,36 @@ class Native {
       return {'success': false, 'message': e.toString()};
     } finally {
       calloc.free(a);
+      calloc.free(buf);
+    }
+  }
+
+  static Map<String, dynamic> _str2(String fn, String a1, String a2,
+      {int cap = 65536}) {
+    final l = lib;
+    if (l == null)
+      return {
+        'success': false,
+        'message': loadError ?? 'native library missing'
+      };
+    final f = l.lookupFunction<
+        ffi.Int32 Function(ffi.Pointer<ffi.Char>, ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Uint8>, ffi.Size),
+        int Function(ffi.Pointer<ffi.Char>, ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Uint8>, int)>(fn);
+    final s1 = a1.toNativeUtf8();
+    final s2 = a2.toNativeUtf8();
+    final buf = calloc<ffi.Uint8>(cap);
+    try {
+      final ret = f(s1.cast(), s2.cast(), buf, cap);
+      final text = buf.cast<ffi.Char>().cast<Utf8>().toDartString();
+      if (text.trim().isEmpty) return {'success': false, 'code': ret};
+      return jsonDecode(text) as Map<String, dynamic>;
+    } catch (e) {
+      return {'success': false, 'message': e.toString()};
+    } finally {
+      calloc.free(s1);
+      calloc.free(s2);
       calloc.free(buf);
     }
   }

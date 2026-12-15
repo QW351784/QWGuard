@@ -2421,6 +2421,7 @@ class _ToolsPageState extends State<ToolsPage> {
     ('显卡详情', Icons.videogame_asset_rounded, '独显/核显、驱动、显存', '硬件检测'),
     ('硬盘健康', Icons.storage_rounded, '健康度、温度、通电时间、磨损', '硬件检测'),
     ('显示器信息', Icons.monitor_rounded, '面板型号、分辨率、刷新率', '硬件检测'),
+    ('传感器曲线', Icons.show_chart_rounded, '采样 20 秒导出 CSV，看温度/占用走势', '硬件检测'),
     ('显存带宽', Icons.sd_card_rounded, '显存位宽、带宽、显存频率', '硬件检测'),
     ('驱动备份', Icons.save_alt_rounded, '整机第三方驱动导出到本地目录', '系统优化'),
     ('驱动还原', Icons.restore_rounded, '把备份目录里的驱动逐个装回', '系统优化'),
@@ -2597,6 +2598,9 @@ Get-CimInstance Win32_VideoController | Select-Object Name,CurrentHorizontalReso
       case '显存带宽':
         await _nativeInfo(context, name, Native.gpuMemAsync);
         break;
+      case '传感器曲线':
+        await _sensorLog(context);
+        break;
       case '驱动备份':
         await _driverBackup(context, restore: false);
         break;
@@ -2710,6 +2714,94 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+
+  /// 传感器曲线：20 秒每秒采一条，导成 CSV（UTF-8 BOM，Excel 双击不乱码）
+  Future<void> _sensorLog(BuildContext context) async {
+    final ctrl = TextEditingController(text: r'C:\QWGuard-Sensors.csv');
+    final path = await showDialog<String>(
+      context: context,
+      builder: (_) => QDialog(
+        icon: Icons.show_chart_rounded,
+        title: '传感器曲线导出',
+        body: '连续采样 20 秒，每秒一条，记录 CPU 占用/温度、GPU 占用/温度、内存占用。采样期间别关窗口。',
+        okText: '开始采样',
+        cancelText: '取消',
+        child: TextField(
+          controller: ctrl,
+          decoration: const InputDecoration(hintText: '保存路径', isDense: true),
+        ),
+      ),
+    );
+    final p = (path ?? '').trim();
+    ctrl.dispose();
+    if (p.isEmpty || !context.mounted) return;
+
+    final done = ValueNotifier<int>(0);
+    const total = 20;
+    if (!context.mounted) return;
+    // 进度弹窗：不阻塞采样循环，用 ValueListenableBuilder 刷新
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => QDialog(
+        icon: Icons.hourglass_bottom_rounded,
+        title: '正在采样',
+        body: '保持窗口别关',
+        okText: '',
+        child: ValueListenableBuilder<int>(
+          valueListenable: done,
+          builder: (_, v, __) => Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              LinearProgressIndicator(value: v / total),
+              const SizedBox(height: 8),
+              Text('$v / $total 秒'),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    final rows = <String>[
+      '时间,CPU占用(%),CPU温度(℃),GPU占用(%),GPU温度(℃),内存已用(GB)'
+    ];
+    final t0 = DateTime.now();
+    for (var i = 0; i < total; i++) {
+      final m = await Native.hardwareMetricsAsync();
+      final d = (m['data'] as Map?)?.cast<String, dynamic>() ?? <String, dynamic>{};
+      final ts = DateTime.now().toIso8601String().substring(11, 19);
+      rows.add([
+        ts,
+        d['cpu_load'] ?? '',
+        d['cpu_temp'] ?? '',
+        d['gpu_load'] ?? '',
+        d['gpu_temp'] ?? '',
+        d['memory_used_gb'] ?? d['mem_used_gb'] ?? '',
+      ].join(','));
+      done.value = i + 1;
+      await Future<void>.delayed(const Duration(milliseconds: 1000));
+    }
+    done.dispose();
+    if (!context.mounted) return;
+    Navigator.of(context).pop();
+
+    final r = await Native.saveTextAsync(p, rows.join('\r\n'));
+    if (!context.mounted) return;
+    final took = DateTime.now().difference(t0).inSeconds;
+    await showDialog<void>(
+      context: context,
+      builder: (_) => QDialog(
+        icon: Icons.show_chart_rounded,
+        title: 'QW 安全电脑管家 · 传感器曲线',
+        body: r['success'] == true ? '采样 $took 秒，已写入 ${rows.length - 1} 条。' : '${r['message'] ?? '保存失败'}',
+        okText: '知道了',
+        child: SelectableText(
+          '文件：$p',
+          style: const TextStyle(fontSize: 12, height: 1.6),
         ),
       ),
     );
