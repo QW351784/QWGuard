@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:isolate';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:flutter/material.dart';
@@ -2431,6 +2432,9 @@ class _ToolsPageState extends State<ToolsPage> {
     ('SMART 原始值', Icons.health_and_safety_rounded, '通电次数、写入量、温度、磨损', '硬件检测'),
     ('屏幕坏点测试', Icons.grid_on_rounded, '纯色轮播，找坏点/亮点/漏光', '硬件检测'),
     ('驱动列表', Icons.system_update_alt_rounded, '已安装驱动版本与签名状态', '硬件检测'),
+    ('安全体检', Icons.health_and_safety_rounded, 'Defender/防火墙/UAC/自动播放，跨平台', '系统优化'),
+    ('驱动检测', Icons.memory_rounded, '是否官方驱动、签名状态、风险分档', '硬件检测'),
+    ('内存安全', Icons.developer_board_rounded, '内存条信息、HVCI、双通道与频率一致性', '硬件检测'),
     ('AI 搜索', Icons.travel_explore_rounded, '输入文件路径，查哈希/规则/启发式证据', '系统优化'),
     ('实时防护', Icons.radar_rounded, '新进程起来就按规则打分，默认开启', '系统优化'),
     ('启动项管理', Icons.toggle_on_rounded, '查看和管理开机启动的程序', '系统优化'),
@@ -2623,6 +2627,15 @@ Get-CimInstance Win32_VideoController | Select-Object Name,CurrentHorizontalReso
           builder: (_) => const _DeadPixelTestPage(),
         ));
         break;
+      case '安全体检':
+        await _securityPosture(context);
+        break;
+      case '驱动检测':
+        await _driverCheck(context);
+        break;
+      case '内存安全':
+        await _memCheck(context);
+        break;
       case 'AI 搜索':
         await _aiSearch(context);
         break;
@@ -2722,6 +2735,141 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+
+  /// 安全体检：跨平台读系统自带防护状态
+  Future<void> _securityPosture(BuildContext context) async {
+    final r = await Native.securityPostureAsync();
+    if (!context.mounted) return;
+    final d = (r['data'] as Map?)?.cast<String, dynamic>() ?? <String, dynamic>{};
+    final issues = (d['issues'] as List?)?.map((e) => '· $e').join('\n') ?? '';
+    final okFlag = r['success'] == true;
+    final body = StringBuffer();
+    if (!okFlag) {
+      body.writeln(r['message'] ?? '体检失败');
+    } else {
+      final p = d['platform'] ?? '';
+      if (p == 'windows') {
+        body
+          ..writeln('Defender 防病毒：${d['av_on'] == true ? '已启用' : '未启用'}')
+          ..writeln('实时保护：${d['realtime_on'] == true ? '已开启' : '未开启'}')
+          ..writeln('病毒库：${d['signature_age_days']} 天前')
+          ..writeln('防火墙：${d['firewall_all_on'] == true ? '全部开启' : '有档位未开'}')
+          ..writeln('UAC：${d['uac'] == true ? '开启' : '关闭'}　SmartScreen：${d['smartscreen'] == true ? '开启' : '关闭'}')
+          ..writeln('自动播放：${d['autoplay_disabled'] == true ? '已关闭' : '未关闭'}')
+          ..writeln('启动方式：${d['firmware'] ?? '-'}　Secure Boot：${d['secure_boot'] == 1 ? '开启' : (d['secure_boot'] == 0 ? '关闭' : '不支持')}')
+          ..writeln('TPM：${d['tpm_present'] == true ? (d['tpm_ready'] == true ? '已就绪' : '存在但未启用') : '未检测到'}');
+      } else if (p == 'linux') {
+        body
+          ..writeln('ufw：${d['ufw'] == true ? 'active' : '未启用'}　firewalld：${d['firewalld'] == true ? 'active' : '未启用'}')
+          ..writeln('SELinux：${d['selinux'] ?? '-'}　AppArmor：${d['apparmor'] == true ? '启用' : '未启用'}')
+          ..writeln('自动挂载：${d['automount'] == true ? '开启' : '关闭'}');
+      } else {
+        body
+          ..writeln('应用防火墙：${d['firewall'] == true ? '开启' : '关闭'}')
+          ..writeln('Gatekeeper：${d['gatekeeper'] == true ? '开启' : '关闭'}　SIP：${d['sip'] == true ? '开启' : '关闭'}')
+          ..writeln('FileVault：${d['filevault'] == true ? '开启' : '关闭'}');
+      }
+      body
+        ..writeln()
+        ..writeln(issues.isEmpty ? '没有发现问题。' : '发现 ${issues.split('\n').length} 项：\n$issues');
+    }
+    await showDialog<void>(
+      context: context,
+      builder: (_) => QDialog(
+        icon: Icons.health_and_safety_rounded,
+        title: 'QW 安全电脑管家 · 安全体检',
+        body: '只读取系统状态，不改配置',
+        okText: '知道了',
+        child: SelectableText(
+          body.toString(),
+          style: const TextStyle(fontSize: 12, height: 1.6),
+        ),
+      ),
+    );
+  }
+
+  /// 驱动检测：列出高风险/非官方驱动
+  Future<void> _driverCheck(BuildContext context) async {
+    final r = await Native.driverCheckAsync();
+    if (!context.mounted) return;
+    final d = (r['data'] as Map?)?.cast<String, dynamic>() ?? <String, dynamic>{};
+    final items = (d['items'] as List?) ?? const [];
+    final risky = items.where((e) {
+      final m = (e as Map).cast<String, dynamic>();
+      return m['risk'] == '高' || m['risk'] == '中';
+    }).toList();
+    final body = StringBuffer();
+    if (r['success'] != true) {
+      body.writeln(r['message'] ?? '检测失败');
+    } else {
+      body
+        ..writeln('共 ${d['total']} 个驱动：高风险 ${d['high']}，中风险 ${d['mid']}，正常 ${d['low']}')
+        ..writeln();
+      if (risky.isEmpty) {
+        body.writeln('没有非官方或未签名驱动。');
+      } else {
+        for (final e in risky.take(25)) {
+          final m = (e as Map).cast<String, dynamic>();
+          final rs = (m['reasons'] as List?)?.join('；') ?? '';
+          body.writeln('· [${m['risk']}] ${m['name']}（${m['provider']}）$rs');
+        }
+      }
+      body
+        ..writeln()
+        ..writeln('${d['note'] ?? ''}');
+    }
+    await showDialog<void>(
+      context: context,
+      builder: (_) => QDialog(
+        icon: Icons.memory_rounded,
+        title: 'QW 安全电脑管家 · 驱动检测',
+        body: '只读枚举，不装不卸',
+        okText: '知道了',
+        child: SelectableText(
+          body.toString(),
+          style: const TextStyle(fontSize: 12, height: 1.6),
+        ),
+      ),
+    );
+  }
+
+  /// 内存安全：内存条、HVCI、双通道
+  Future<void> _memCheck(BuildContext context) async {
+    final r = await Native.memCheckAsync();
+    if (!context.mounted) return;
+    final d = (r['data'] as Map?)?.cast<String, dynamic>() ?? <String, dynamic>{};
+    final mods = (d['modules'] as List?) ?? const [];
+    final risks = (d['risks'] as List?) ?? const [];
+    final body = StringBuffer();
+    if (r['success'] != true) {
+      body.writeln(r['message'] ?? '检测失败');
+    } else {
+      body
+        ..writeln('内存总量：${d['total_gb']} GB（${d['module_count']} 条），已用 ${d['used_gb']} GB')
+        ..writeln('内存完整性(HVCI)：${d['hvci'] == true ? '运行中' : '未运行'}')
+        ..writeln();
+      for (final m in mods) {
+        final x = (m as Map).cast<String, dynamic>();
+        body.writeln('· ${x['slot']}：${x['size_gb']}GB ${x['speed']}MHz ${x['maker']} ${x['part']}');
+      }
+      body
+        ..writeln()
+        ..writeln(risks.isEmpty ? '没有发现风险项。' : '风险：\n${risks.map((e) => '· $e').join('\n')}');
+    }
+    await showDialog<void>(
+      context: context,
+      builder: (_) => QDialog(
+        icon: Icons.developer_board_rounded,
+        title: 'QW 安全电脑管家 · 内存安全',
+        body: '读 SPD 与系统状态，不跑压力测试',
+        okText: '知道了',
+        child: SelectableText(
+          body.toString(),
+          style: const TextStyle(fontSize: 12, height: 1.6),
         ),
       ),
     );
@@ -4253,6 +4401,8 @@ class _SettingsPageState extends State<SettingsPage> {
   String _usbMsg = '';
   String _cpuMsg = '';
   bool _desktopFloat = false;
+  bool _usbGuard = true;
+  bool _autoplayOff = false;
   String _renderMsg = '';
   List<Map<String, dynamic>> _gpus = [];
   String _virusAction = 'ask';
@@ -4379,6 +4529,13 @@ class _SettingsPageState extends State<SettingsPage> {
 
   @override
   void initState() {
+    SharedPreferences.getInstance().then((sp) {
+      if (!mounted) return;
+      setState(() {
+        _usbGuard = sp.getBool('usb_guard') ?? true;
+        _autoplayOff = sp.getBool('autoplay_off') ?? false;
+      });
+    });
     super.initState();
     _loadAll();
   }
@@ -4488,6 +4645,77 @@ class _SettingsPageState extends State<SettingsPage> {
                   (v) async {
                     setState(() => Ui.lowGpu.value = v);
                     _saveBool('ui_lowgpu', v);
+                  },
+                )),
+                _anchored('U 盘防护', _switchRow(
+                  Icons.usb_rounded,
+                  '插入 U 盘自动查杀（默认开）',
+                  _usbGuard,
+                  (v) async {
+                    setState(() => _usbGuard = v);
+                    final sp = await SharedPreferences.getInstance();
+                    await sp.setBool('usb_guard', v);
+                  },
+                )),
+                _anchored('自定义字体', _switchRow(
+                  Icons.font_download_rounded,
+                  Ui.fontPath.value.isEmpty
+                      ? '自定义字体（当前：系统/内置）'
+                      : '自定义字体（当前：${Ui.fontPath.value.split(Platform.pathSeparator).last}）',
+                  Ui.fontPath.value.isNotEmpty,
+                  (v) async {
+                    if (!v) {
+                      Ui.fontPath.value = '';
+                      final sp = await SharedPreferences.getInstance();
+                      await sp.remove('font_path');
+                      if (mounted) setState(() {});
+                      return;
+                    }
+                    final ctrl = TextEditingController(text: Ui.fontPath.value);
+                    final path = await showDialog<String>(
+                      context: context,
+                      builder: (_) => QDialog(
+                        icon: Icons.font_download_rounded,
+                        title: '导入字体',
+                        body: '填一个 .ttf/.otf 的完整路径（例如 C:\\Windows\\Fonts\\msyh.ttc）。导入后界面立刻换字体。',
+                        okText: '应用',
+                        cancelText: '取消',
+                        child: TextField(
+                          controller: ctrl,
+                          decoration: const InputDecoration(
+                            hintText: r'C:\Windows\Fonts\simhei.ttf',
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                    );
+                    final fp = (path ?? '').trim();
+                    ctrl.dispose();
+                    if (fp.isEmpty) return;
+                    try {
+                      final bytes = await File(fp).readAsBytes();
+                      final loader = FontLoader('QwCustomFont')
+                        ..addFont(Future.value(ByteData.view(bytes.buffer)));
+                      await loader.load();
+                      Ui.fontPath.value = fp;
+                      final sp = await SharedPreferences.getInstance();
+                      await sp.setString('font_path', fp);
+                      if (mounted) setState(() {});
+                    } catch (e) {
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text('字体加载失败：$e')));
+                      }
+                    }
+                  },
+                )),
+                _anchored('自动播放', _switchRow(
+                  Icons.play_circle_outline_rounded,
+                  '关闭自动播放（插盘不自动运行）',
+                  _autoplayOff,
+                  (v) async {
+                    setState(() => _autoplayOff = v);
+                    await Native.autoplaySetAsync(v);
                   },
                 )),
                 _anchored('界面主题', _themeRow()),
@@ -5504,11 +5732,32 @@ class _SettingsPageState extends State<SettingsPage> {
         await sp.setBool('ui_glass', v);
         if (Platform.isWindows) {
           try {
-            await Window.setEffect(
-              effect: currentMatStyle() == MatStyle.solid
-                  ? WindowEffect.solid
-                  : WindowEffect.mica,
-            );
+            // 以前这里不管开还是关，都按当前材质直接调一次窗口特效，
+            // 结果「开玻璃」反而把窗口刷成了普通/纯色底，看起来像被改回普安。
+            // 现在只在关闭时降级为纯色；开启时按用户选的材质给对应特效，
+            // 绝不偷偷把材质档改成 solid。
+            final style = currentMatStyle();
+            final WindowEffect eff;
+            if (!v) {
+              eff = WindowEffect.solid;
+            } else {
+              switch (style) {
+                case MatStyle.glass:
+                case MatStyle.auto:
+                  eff = WindowEffect.mica;
+                  break;
+                case MatStyle.aero:
+                  eff = WindowEffect.aero;
+                  break;
+                case MatStyle.mica:
+                  eff = WindowEffect.mica;
+                  break;
+                case MatStyle.solid:
+                  eff = WindowEffect.solid;
+                  break;
+              }
+            }
+            await Window.setEffect(effect: eff);
           } catch (_) {}
         }
       }

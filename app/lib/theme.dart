@@ -276,7 +276,7 @@ class AppTheme {
       // 写成透明以后，凡是没自己画底色的页面（OOBE、安装向导）一律透出桌面。
       scaffoldBackgroundColor:
           isDark ? const Color(0xFF14171D) : const Color(0xFFF4F7FB),
-      fontFamily: 'NotoSansSC',
+      fontFamily: Ui.fontPath.value.isNotEmpty ? 'QwCustomFont' : 'NotoSansSC',
       // 只挂一个 NotoSansSC 太单薄：这个子集字体不含 emoji、部分数学符号和生僻标点，
       // 遇到就走 .notdef（豆腐块）或者引擎的缺字形回退 —— 用户看到的就是文字下面
       // 的怪线条。补上系统自带的中英文字体做兜底。
@@ -452,6 +452,7 @@ class LiquidGlass extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final scheme = Theme.of(context).colorScheme;
     final s = currentMatStyle();
     // auto（智能搭配）= 半透明玻璃面 + 系统 Mica 底。
     // 它不走 BackdropFilter（模糊交给 DWM），但必须保留边缘折射和扫光带，
@@ -589,18 +590,23 @@ class LiquidGlass extends StatelessWidget {
               // 再压一档：玻璃的「质感」来自背景被折射出来的层次，
               // 面填得越白越像塑料。0.34/0.14 让模糊后的背景能透上来，
               // 亮部交给下面 _Refraction 的边缘反射去做。
+              // 三家的长处拼一张面：
+              //  · 酷安：整面够透，靠边线立住轮廓，不靠白底
+              //  · MD3 Music 6.5：用主题色做一层很淡的色调罩（tonal tint），
+              //    暗色下偏蓝紫、亮色下偏奶蓝，随种子色走
+              //  · 小米柔光玻璃：右上角压一层奶白柔光，边界发虚而不是发亮
               colors: isDark
                   ? [
-                      Colors.white.withOpacity(0.34),
-                      Colors.white.withOpacity(0.14),
-                      const Color(0xFF3A5E96).withOpacity(0.24),
+                      Colors.white.withOpacity(0.26),
+                      scheme.primary.withOpacity(0.10),
+                      const Color(0xFF2A3550).withOpacity(0.30),
                     ]
                   : [
-                      Colors.white.withOpacity(0.62),
-                      Colors.white.withOpacity(0.28),
-                      const Color(0xFFE8F2FF).withOpacity(0.42),
+                      Colors.white.withOpacity(0.52),
+                      scheme.primary.withOpacity(0.06),
+                      const Color(0xFFF3F7FF).withOpacity(0.36),
                     ],
-              stops: const [0.0, 0.55, 1.0],
+              stops: const [0.0, 0.58, 1.0],
             )
           : null;
       // 玻璃档阴影分三层，全部中性灰，不掺蓝：
@@ -626,6 +632,11 @@ class LiquidGlass extends StatelessWidget {
                     blurRadius: 38,
                     offset: const Offset(0, 16),
                   ),
+                  BoxShadow(
+                    color: scheme.primary.withOpacity(0.16),
+                    blurRadius: 30,
+                    spreadRadius: -2,
+                  ),
                 ]
               : [
                   BoxShadow(
@@ -642,6 +653,12 @@ class LiquidGlass extends StatelessWidget {
                     color: Colors.black.withOpacity(0.05),
                     blurRadius: 38,
                     offset: const Offset(0, 16),
+                  ),
+                  // 小米柔光：不是投影，是卡片自己在发光，边界糊开
+                  BoxShadow(
+                    color: scheme.primary.withOpacity(0.10),
+                    blurRadius: 26,
+                    spreadRadius: -2,
                   ),
                 ])
           : [
@@ -670,6 +687,15 @@ class LiquidGlass extends StatelessWidget {
           decoration: BoxDecoration(
             color: tint != null ? null : fill,
             gradient: tint ?? grad,
+            // 酷安的轮廓感：0.9px 高光边，上亮下淡，比加白底更像玻璃
+            border: glass
+                ? Border.all(
+                    width: 0.9,
+                    color: isDark
+                        ? Colors.white.withOpacity(0.16)
+                        : Colors.white.withOpacity(0.72),
+                  )
+                : null,
           ),
           child: child,
         ),
@@ -944,11 +970,18 @@ class ParticleLayer extends StatefulWidget {
 /// 鸿蒙 7「沉浸光感」粒子：平时屏幕是干净的，点按/拖动才从指尖喷一簇光，
 /// 900ms 内向外飘散、变淡、熄灭。没有粒子时控制器停着，零重绘。
 class _ParticleLayerState extends State<ParticleLayer>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   late final AnimationController _c = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 900),
   );
+  // 鸿蒙式拖动光粒：记录最近 700ms 的指针点，按年龄淡出
+  late final AnimationController _trailC = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 700),
+  );
+  final List<(Offset, double)> _trail = [];
+  int _trailSeq = 0;
   Offset _origin = Offset.zero;
   int _seq = 0;
 
@@ -957,6 +990,23 @@ class _ParticleLayerState extends State<ParticleLayer>
     super.initState();
     _seq = Ui.burstSeq.value;
     Ui.burstSeq.addListener(_onBurst);
+    _trailSeq = Ui.trailSeq.value;
+    Ui.trailSeq.addListener(_onTrail);
+  }
+
+  void _onTrail() {
+    if (!mounted) return;
+    if (!Ui.isOn('particles')) return;
+    if (Ui.trailSeq.value == _trailSeq) return;
+    _trailSeq = Ui.trailSeq.value;
+    final now = DateTime.now().millisecondsSinceEpoch.toDouble();
+    _trail.add((Ui.trailAt.value, now));
+    // 只留 700ms 内的点，最多 40 个
+    _trail.removeWhere((e) => now - e.$2 > 700);
+    if (_trail.length > 40) _trail.removeAt(0);
+    if (!_trailC.isAnimating) {
+      _trailC.forward(from: 0);
+    }
   }
 
   void _onBurst() {
@@ -971,7 +1021,9 @@ class _ParticleLayerState extends State<ParticleLayer>
   @override
   void dispose() {
     Ui.burstSeq.removeListener(_onBurst);
+    Ui.trailSeq.removeListener(_onTrail);
     _c.dispose();
+    _trailC.dispose();
     super.dispose();
   }
 
@@ -982,7 +1034,14 @@ class _ParticleLayerState extends State<ParticleLayer>
     return IgnorePointer(
       child: RepaintBoundary(
         child: CustomPaint(
-          painter: _BurstPainter(_c, _origin, widget.count, dark),
+          painter: _BurstPainter(
+            _c,
+            _origin,
+            widget.count,
+            dark,
+            trailC: _trailC,
+            trail: _trail,
+          ),
           size: Size.infinite,
         ),
       ),
@@ -995,10 +1054,45 @@ class _BurstPainter extends CustomPainter {
   final Offset origin;
   final int count;
   final bool dark;
-  _BurstPainter(this.c, this.origin, this.count, this.dark) : super(repaint: c);
+  final AnimationController trailC;
+  final List<(Offset, double)> trail;
+  _BurstPainter(
+    this.c,
+    this.origin,
+    this.count,
+    this.dark, {
+    required this.trailC,
+    required this.trail,
+  }) : super(repaint: Listenable.merge([c, trailC]));
+
+  /// 鸿蒙 7 拖动光粒：沿着指针路径留下细碎光点，700ms 内淡出
+  void _paintTrail(Canvas canvas) {
+    if (trail.isEmpty) return;
+    final now = DateTime.now().millisecondsSinceEpoch.toDouble();
+    for (final e in trail) {
+      final age = ((now - e.$2) / 700).clamp(0.0, 1.0);
+      final fade = (1 - age) * (1 - age);
+      if (fade <= 0.02) continue;
+      final p = e.$1;
+      final jitter = math.sin(p.dx * 0.07 + p.dy * 0.05) * 2.2;
+      canvas.drawCircle(
+        p + Offset(jitter, jitter * 0.5),
+        5.2 * (0.6 + 0.4 * (1 - age)),
+        Paint()
+          ..blendMode = BlendMode.plus
+          ..color = const Color(0xFF9BDCFF).withOpacity(0.16 * fade),
+      );
+      canvas.drawCircle(
+        p + Offset(jitter, jitter * 0.5),
+        1.6,
+        Paint()..color = Colors.white.withOpacity(0.75 * fade),
+      );
+    }
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
+    _paintTrail(canvas);
     final t = c.value;
     if (t <= 0 || t >= 1) return;
     final rnd = math.Random(0x51F7 + count);
@@ -1929,7 +2023,7 @@ class QDialog extends StatelessWidget {
                   height: 1.65,
                   // 截图里“退出后实时防护...”回退成了宋体。这里显式指定
                   // 跟界面一致的 Noto Sans SC，禁止中文走衬线回退。
-                  fontFamily: 'NotoSansSC',
+                  fontFamily: Ui.fontPath.value.isNotEmpty ? 'QwCustomFont' : 'NotoSansSC',
                   fontFamilyFallback: const ['Microsoft YaHei', 'Segoe UI'],
                   color: isDark ? Colors.white70 : Colors.black87,
                 ),

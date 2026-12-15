@@ -1836,6 +1836,709 @@ fn run_key_contains(path: &str) -> bool {
     }
 }
 
+/// 程序自检：启动第一件事，确认自己没被改过。
+/// 比对安装目录 manifest.json 里每个文件的 SHA-256，再读 Windows 数字签名状态。
+/// 任何一项对不上就返回 ok=false + 可疑文件列表，前端直接拦在启动页。
+#[no_mangle]
+pub extern "C" fn self_check(buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        let exe = std::env::current_exe().unwrap_or_default();
+        let dir = exe.parent().map(|p| p.to_path_buf()).unwrap_or_default();
+        let manifest = dir.join("manifest.json");
+        let mut bad: Vec<String> = Vec::new();
+        let mut checked = 0usize;
+        let mut manifest_found = false;
+
+        if manifest.exists() {
+            manifest_found = true;
+            if let Ok(text) = fs::read_to_string(&manifest) {
+                if let Ok(v) = serde_json::from_str::<Value>(&text) {
+                    if let Some(files) = v.get("files").and_then(|f| f.as_array()) {
+                        for f in files {
+                            let rel = f.get("path").and_then(|x| x.as_str()).unwrap_or("");
+                            let want = f.get("sha256").and_then(|x| x.as_str()).unwrap_or("");
+                            if rel.is_empty() || want.is_empty() {
+                                continue;
+                            }
+                            let full = dir.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR));
+                            if !full.exists() {
+                                bad.push(format!("{rel} 缺失"));
+                                continue;
+                            }
+                            if let Ok(h) = crate::engines::sha256_file(&full) {
+                                checked += 1;
+                                if !h.eq_ignore_ascii_case(want) {
+                                    bad.push(format!("{rel} 哈希不符"));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        let mut sig_status = String::from("未校验");
+        #[cfg(windows)]
+        {
+            let script = format!(
+                "try {{ $s = Get-AuthenticodeSignature -FilePath '{}';                  [pscustomobject]@{{ status = \"$($s.Status)\"; signer = \"$($s.SignerCertificate.Subject)\" }}                  | ConvertTo-Json -Compress }} catch {{ '{{}}' }}",
+                exe.to_string_lossy().replace('\'', "''")
+            );
+            if let Ok(v) = crate::proc::ps_json(&script) {
+                sig_status = v
+                    .get("status")
+                    .and_then(|x| x.as_str())
+                    .unwrap_or("Unknown")
+                    .to_string();
+            }
+        }
+
+        let exe_sha = crate::engines::sha256_file(&exe).unwrap_or_default();
+        let ok_flag = bad.is_empty();
+        ok(
+            buf,
+            len,
+            if ok_flag { "自检通过" } else { "自检发现文件被改动" },
+            serde_json::json!({
+                "ok": ok_flag,
+                "exe": exe.to_string_lossy(),
+                "sha256": exe_sha,
+                "manifest": manifest_found,
+                "files_checked": checked,
+                "bad": bad,
+                "signature": sig_status,
+                "note": "哈希比对依赖安装目录的 manifest.json；源码版没有清单时只做签名与自身哈希显示",
+            }),
+        )
+    })
+}
+
+/// 安全体检：系统自带防护有没有开、有没有报错、自动播放关没关。
+/// Windows 看安全中心/Defender/防火墙/UAC/SmartScreen/自动播放；
+/// Linux 看 ufw/firewalld/SELinux/AppArmor 与自动挂载；
+/// macOS 看应用防火墙/Gatekeeper/SIP/FileVault/安全下载自动打开。
+#[no_mangle]
+pub extern "C" fn security_posture(buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        let mut issues: Vec<String> = Vec::new();
+
+        #[cfg(windows)]
+        {
+            let script = r#"
+$mp = $null
+try { $mp = Get-MpComputerStatus } catch {}
+$fw = @()
+try { $fw = Get-NetFirewallProfile | ForEach-Object { @{ name = $_.Name; on = [bool]$_.Enabled } } } catch {}
+$av = @()
+try { $av = Get-CimInstance -Namespace root/SecurityCenter2 -ClassName AntiVirusProduct | ForEach-Object { @{ name = $_.displayName; state = $_.productState } } } catch {}
+$uac = 1
+try { $uac = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System').EnableLUA } catch {}
+$ss = 1
+try { $ss = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\AppHost' -Name EnableWebContentEvaluation -EA SilentlyContinue).EnableWebContentEvaluation } catch {}
+$ap = 0
+try { $ap = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\AutoplayHandlers' -Name DisableAutoplay -EA SilentlyContinue).DisableAutoplay } catch {}
+$fwtype = "$env:firmware_type"
+$sb = -1
+try { $sb = [int](Confirm-SecureBootUEFI) } catch { $sb = -1 }
+$tpm = 0
+$tpmpresent = $false
+try {
+  $t = Get-Tpm
+  $tpmpresent = [bool]$t.TpmPresent
+  $tpm = if ($t.TpmEnabled -and $t.TpmActivated) { 1 } else { 0 }
+} catch {
+  try {
+    $w = Get-CimInstance -Namespace root\CIMV2\Security\MicrosoftTpm -ClassName Win32_Tpm -EA SilentlyContinue
+    $tpmpresent = ($null -ne $w)
+    $tpm = if ($w -and $w.IsEnabled_InitialValue -and $w.IsActivated_InitialValue) { 1 } else { 0 }
+  } catch {}
+}
+[pscustomobject]@{
+  av_on = if ($mp) { [bool]$mp.AntivirusEnabled } else { $false }
+  rt_on = if ($mp) { [bool]$mp.RealTimeProtectionEnabled } else { $false }
+  sig_age = if ($mp) { [int]$mp.AntivirusSignatureAge } else { -1 }
+  tamper = if ($mp) { [bool]$mp.IsTamperProtected } else { $false }
+  fw = $fw
+  products = $av
+  uac = [int]$uac
+  smartscreen = [int]$ss
+  autoplay_disabled = [int]$ap
+  firmware = $fwtype
+  secure_boot = $sb
+  tpm_present = $tpmpresent
+  tpm_ready = [int]$tpm
+} | ConvertTo-Json -Compress -Depth 4
+"#;
+            let v = match crate::proc::ps_json(script) {
+                Ok(v) => v,
+                Err(e) => return fail(buf, len, -3, &format!("安全体检失败: {e}")),
+            };
+            let av_on = v.get("av_on").and_then(|x| x.as_bool()).unwrap_or(false);
+            let rt_on = v.get("rt_on").and_then(|x| x.as_bool()).unwrap_or(false);
+            let sig_age = v.get("sig_age").and_then(|x| x.as_i64()).unwrap_or(-1);
+            let uac = v.get("uac").and_then(|x| x.as_i64()).unwrap_or(1);
+            let ss = v.get("smartscreen").and_then(|x| x.as_i64()).unwrap_or(1);
+            let ap = v.get("autoplay_disabled").and_then(|x| x.as_i64()).unwrap_or(0);
+
+            let fw_list = v.get("fw").cloned().unwrap_or(Value::Array(vec![]));
+            let fw_arr = match fw_list {
+                Value::Array(a) => a,
+                other => vec![other],
+            };
+            let mut fw_on_all = !fw_arr.is_empty();
+            for f in fw_arr.iter() {
+                let on = f.get("on").and_then(|x| x.as_bool()).unwrap_or(false);
+                let n = f.get("name").and_then(|x| x.as_str()).unwrap_or("");
+                if !on {
+                    fw_on_all = false;
+                    issues.push(format!("防火墙 {n} 档未开启"));
+                }
+            }
+            if !av_on {
+                issues.push("Defender 防病毒未启用".into());
+            }
+            if !rt_on {
+                issues.push("Defender 实时保护未开启".into());
+            }
+            if sig_age > 3 {
+                issues.push(format!("病毒库已 {sig_age} 天未更新"));
+            }
+            if uac == 0 {
+                issues.push("UAC 用户账户控制已关闭".into());
+            }
+            if ss == 0 {
+                issues.push("SmartScreen 已关闭".into());
+            }
+            if ap == 0 {
+                issues.push("自动播放未关闭（U 盘插入会自动运行）".into());
+            }
+            let firmware = v.get("firmware").and_then(|x| x.as_str()).unwrap_or("").to_string();
+            let sb = v.get("secure_boot").and_then(|x| x.as_i64()).unwrap_or(-1);
+            let tpm_present = v.get("tpm_present").and_then(|x| x.as_bool()).unwrap_or(false);
+            let tpm_ready = v.get("tpm_ready").and_then(|x| x.as_i64()).unwrap_or(0) == 1;
+            let legacy_boot = firmware.eq_ignore_ascii_case("Legacy") || firmware.is_empty();
+            if legacy_boot {
+                issues.push("当前是 Legacy/BIOS 启动；若主板支持 UEFI，建议进 BIOS 改成 UEFI 启动（UEFI+GPT+Secure Boot 能挡引导区病毒）".into());
+            } else if sb == 0 {
+                issues.push("UEFI 已启用但 Secure Boot 关闭，建议在 BIOS 里打开".into());
+            }
+            if !tpm_present {
+                issues.push("未检测到 TPM；较新主板可在 BIOS 里打开 TPM/PTT/fTPM 以支持 BitLocker 与 Win11".into());
+            } else if !tpm_ready {
+                issues.push("TPM 已存在但未启用/未激活，建议在 BIOS 里开启或清除后重新激活".into());
+            }
+
+            ok(
+                buf,
+                len,
+                if issues.is_empty() { "安全体检通过" } else { "安全体检发现问题" },
+                serde_json::json!({
+                    "platform": "windows",
+                    "av_on": av_on,
+                    "realtime_on": rt_on,
+                    "signature_age_days": sig_age,
+                    "firewall_all_on": fw_on_all,
+                    "uac": uac == 1,
+                    "smartscreen": ss == 1,
+                    "autoplay_disabled": ap == 1,
+                    "firmware": firmware,
+                    "secure_boot": sb,
+                    "tpm_present": tpm_present,
+                    "tpm_ready": tpm_ready,
+                    "issues": issues,
+                }),
+            )
+        }
+
+        #[cfg(target_os = "linux")]
+        {
+            let run = |args: &[&str]| -> String {
+                crate::proc::cmd(args[0])
+                    .args(&args[1..])
+                    .output()
+                    .map(|o| {
+                        let mut t = String::from_utf8_lossy(&o.stdout).to_string();
+                        t.push_str(&String::from_utf8_lossy(&o.stderr));
+                        t
+                    })
+                    .unwrap_or_default()
+            };
+            let ufw_txt = run(&["ufw", "status"]);
+            let ufw_on = ufw_txt.to_ascii_lowercase().contains("status: active");
+            let fwd_txt = run(&["systemctl", "is-active", "firewalld"]);
+            let fwd_on = fwd_txt.trim() == "active";
+            let selinux = run(&["getenforce"]).trim().to_string();
+            let apparmor = run(&["aa-status", "--enabled"]).trim().to_string();
+            let automount = run(&["gsettings", "get", "org.gnome.desktop.media-handling", "automount"]);
+            let automount_on = automount.trim() == "true";
+
+            if !ufw_on && !fwd_on {
+                issues.push("ufw 与 firewalld 都没有启用".into());
+            }
+            if selinux.is_empty() || selinux.eq_ignore_ascii_case("disabled") {
+                if apparmor.is_empty() {
+                    issues.push("SELinux/AppArmor 都没有启用".into());
+                }
+            }
+            if automount_on {
+                issues.push("自动挂载已开启，插盘会自动挂上".into());
+            }
+            let efi = Path::new("/sys/firmware/efi").exists();
+            let tpm = Path::new("/dev/tpm0").exists() || Path::new("/dev/tpmrm0").exists();
+            if !efi {
+                issues.push("当前是 Legacy 引导；支持 UEFI 的机器建议改用 UEFI 引导".into());
+            }
+            if !tpm {
+                issues.push("未发现 TPM 设备（/dev/tpm0），可在 BIOS 中开启 fTPM/PTT".into());
+            }
+            ok(
+                buf,
+                len,
+                if issues.is_empty() { "安全体检通过" } else { "安全体检发现问题" },
+                serde_json::json!({
+                    "platform": "linux",
+                    "ufw": ufw_on,
+                    "firewalld": fwd_on,
+                    "selinux": selinux,
+                    "apparmor": !apparmor.is_empty(),
+                    "automount": automount_on,
+                    "efi": efi,
+                    "tpm": tpm,
+                    "issues": issues,
+                }),
+            )
+        }
+
+        #[cfg(target_os = "macos")]
+        {
+            let run = |args: &[&str]| -> String {
+                crate::proc::cmd(args[0])
+                    .args(&args[1..])
+                    .output()
+                    .map(|o| {
+                        let mut t = String::from_utf8_lossy(&o.stdout).to_string();
+                        t.push_str(&String::from_utf8_lossy(&o.stderr));
+                        t
+                    })
+                    .unwrap_or_default()
+            };
+            let fw = run(&["/usr/libexec/ApplicationFirewall/socketfilterfw", "--getglobalstate"]);
+            let fw_on = fw.contains("enabled") && !fw.contains("disabled");
+            let gk = run(&["spctl", "--status"]);
+            let gk_on = gk.contains("enabled");
+            let sip = run(&["csrutil", "status"]);
+            let sip_on = sip.contains("enabled");
+            let fv = run(&["fdesetup", "status"]);
+            let fv_on = fv.contains("On");
+            let auto_open = run(&["defaults", "read", "com.apple.Safari", "AutoOpenSafeDownloads"]);
+            let auto_on = auto_open.trim() == "1";
+
+            if !fw_on {
+                issues.push("应用防火墙未开启".into());
+            }
+            if !gk_on {
+                issues.push("Gatekeeper 未开启".into());
+            }
+            if !sip_on {
+                issues.push("SIP 系统完整性保护未开启".into());
+            }
+            if !fv_on {
+                issues.push("FileVault 磁盘加密未开启".into());
+            }
+            if auto_on {
+                issues.push("Safari 会自动打开“安全的”下载文件".into());
+            }
+            let efi = Path::new("/sys/firmware/efi").exists() || cfg!(target_arch = "aarch64");
+            if !efi {
+                issues.push("未检测到 UEFI 固件信息（旧款 Intel Mac）".into());
+            }
+            ok(
+                buf,
+                len,
+                if issues.is_empty() { "安全体检通过" } else { "安全体检发现问题" },
+                serde_json::json!({
+                    "platform": "macos",
+                    "firewall": fw_on,
+                    "gatekeeper": gk_on,
+                    "sip": sip_on,
+                    "filevault": fv_on,
+                    "auto_open_downloads": auto_on,
+                    "efi": efi,
+                    "issues": issues,
+                }),
+            )
+        }
+
+        #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+        {
+            let _ = (buf, len);
+            fail(buf, len, -2, "当前系统不支持安全体检")
+        }
+    })
+}
+
+/// 关闭/开启自动播放（Windows 写 HKCU，Linux 改 GNOME 自动挂载，macOS 改 Safari 自动打开）
+#[no_mangle]
+pub extern "C" fn autoplay_set(off: i32, buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        let want_off = off != 0;
+        #[cfg(windows)]
+        {
+            let val = if want_off { "1" } else { "0" };
+            let o = crate::proc::cmd("reg")
+                .args([
+                    "add",
+                    r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\AutoplayHandlers",
+                    "/v",
+                    "DisableAutoplay",
+                    "/t",
+                    "REG_DWORD",
+                    "/d",
+                    val,
+                    "/f",
+                ])
+                .output();
+            match o {
+                Ok(x) if x.status.success() => ok(
+                    buf,
+                    len,
+                    if want_off { "已关闭自动播放" } else { "已开启自动播放" },
+                    serde_json::json!({ "autoplay_disabled": want_off }),
+                ),
+                _ => fail(buf, len, -3, "写入注册表失败（可能需要管理员）"),
+            }
+        }
+        #[cfg(target_os = "linux")]
+        {
+            let v = if want_off { "false" } else { "true" };
+            let o = crate::proc::cmd("gsettings")
+                .args(["set", "org.gnome.desktop.media-handling", "automount", v])
+                .output();
+            match o {
+                Ok(x) if x.status.success() => ok(
+                    buf,
+                    len,
+                    if want_off { "已关闭自动挂载" } else { "已开启自动挂载" },
+                    serde_json::json!({ "automount": !want_off }),
+                ),
+                _ => fail(buf, len, -3, "gsettings 执行失败"),
+            }
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let v = if want_off { "false" } else { "true" };
+            let o = crate::proc::cmd("defaults")
+                .args(["write", "com.apple.Safari", "AutoOpenSafeDownloads", "-bool", v])
+                .output();
+            match o {
+                Ok(x) if x.status.success() => ok(
+                    buf,
+                    len,
+                    if want_off { "已关闭自动打开下载文件" } else { "已开启自动打开下载文件" },
+                    serde_json::json!({ "auto_open": !want_off }),
+                ),
+                _ => fail(buf, len, -3, "defaults 执行失败"),
+            }
+        }
+    })
+}
+
+/// 驱动检测：厂商是否官方、签名状态、驱动日期，按风险分档
+#[no_mangle]
+pub extern "C" fn driver_check(buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        #[cfg(windows)]
+        {
+            let script = r#"
+$known = 'Microsoft','Intel','NVIDIA','AMD','Advanced Micro','Realtek','Qualcomm','Broadcom','Dell','HP','Lenovo','ASUS','Acer','MSI','Samsung','Kingston','MediaTek','Synaptics','ELAN','Wacom','Logitech','Corsair','Razer','SteelSeries','Toshiba','Fujitsu','Panasonic','Sony','Apple','Google','Marvell','Aquantia','Killer','Rivet'
+$out = @()
+foreach ($d in Get-CimInstance Win32_PnPSignedDriver) {
+  if (-not $d.DeviceName) { continue }
+  $prov = "$($d.DriverProviderName)"
+  $official = $false
+  foreach ($k in $known) { if ($prov -like "*$k*") { $official = $true; break } }
+  $out += [pscustomobject]@{
+    name     = "$($d.DeviceName)"
+    provider = $prov
+    version  = "$($d.DriverVersion)"
+    date     = "$($d.DriverDate)"
+    signed   = [bool]$d.IsSigned
+    official = $official
+    cls      = "$($d.DeviceClass)"
+  }
+}
+$out | ConvertTo-Json -Compress -Depth 3
+"#;
+            let v = match crate::proc::ps_json(script) {
+                Ok(v) => v,
+                Err(e) => return fail(buf, len, -3, &format!("驱动枚举失败: {e}")),
+            };
+            let list = match v {
+                Value::Array(a) => a,
+                other => vec![other],
+            };
+            let bad_providers = [
+                "未知", "Unknown", "To Be Filled", "OEM", "Microsoft Basic", "Generic",
+            ];
+            let mut items = Vec::new();
+            let (mut high, mut mid, mut okc) = (0usize, 0usize, 0usize);
+            for it in list {
+                let name = it.get("name").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                let provider = it.get("provider").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                let version = it.get("version").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                let date = it.get("date").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                let signed = it.get("signed").and_then(|x| x.as_bool()).unwrap_or(false);
+                let official = it.get("official").and_then(|x| x.as_bool()).unwrap_or(false);
+                let cls = it.get("cls").and_then(|x| x.as_str()).unwrap_or("").to_string();
+
+                let mut risk = 0u32;
+                let mut reasons: Vec<String> = Vec::new();
+                if !signed {
+                    risk += 6;
+                    reasons.push("驱动未签名".into());
+                }
+                if !official {
+                    risk += 3;
+                    reasons.push(format!("厂商不在官方白名单（{provider}）"));
+                }
+                if bad_providers.iter().any(|b| provider.contains(b)) {
+                    risk += 2;
+                    reasons.push("厂商信息缺失/通用驱动".into());
+                }
+                if date.is_empty() {
+                    risk += 1;
+                    reasons.push("日期未知".into());
+                }
+                let level = if risk >= 6 {
+                    high += 1;
+                    "高"
+                } else if risk >= 3 {
+                    mid += 1;
+                    "中"
+                } else {
+                    okc += 1;
+                    "低"
+                };
+                items.push(serde_json::json!({
+                    "name": name,
+                    "provider": provider,
+                    "version": version,
+                    "date": date,
+                    "signed": signed,
+                    "official": official,
+                    "class": cls,
+                    "risk": level,
+                    "reasons": reasons,
+                }));
+            }
+            ok(
+                buf,
+                len,
+                "驱动检测完成",
+                serde_json::json!({
+                    "total": items.len(),
+                    "high": high,
+                    "mid": mid,
+                    "low": okc,
+                    "items": items,
+                    "note": "官方判定按厂商白名单，签名读 IsSigned；不等于逐文件验证签名链",
+                }),
+            )
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (buf, len);
+            fail(buf, len, -2, "驱动检测仅支持 Windows")
+        }
+    })
+}
+
+/// 内存安全检测：内存条信息 + 内存完整性(HVCI) + 当前占用
+#[no_mangle]
+pub extern "C" fn mem_check(buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        #[cfg(windows)]
+        {
+            let script = r#"
+$mods = @()
+foreach ($m in Get-CimInstance Win32_PhysicalMemory) {
+  $mods += [pscustomobject]@{
+    slot     = "$($m.DeviceLocator)"
+    size_gb  = [math]::Round($m.Capacity/1GB,1)
+    speed    = $m.Speed
+    maker    = "$($m.Manufacturer)"
+    part     = "$($m.PartNumber)".Trim()
+    voltage  = $m.ConfiguredVoltage
+  }
+}
+$hvci = 0
+try { $hvci = (Get-CimInstance -ClassName Win32_DeviceGuard -Namespace root\Microsoft\Windows\DeviceGuard).SecurityServicesRunning } catch {}
+[pscustomobject]@{ mods = $mods; hvci = $hvci } | ConvertTo-Json -Compress -Depth 4
+"#;
+            let v = match crate::proc::ps_json(script) {
+                Ok(v) => v,
+                Err(e) => return fail(buf, len, -3, &format!("内存读取失败: {e}")),
+            };
+            let mods = v
+                .get("mods")
+                .cloned()
+                .unwrap_or(Value::Array(vec![]));
+            let mod_list = match mods {
+                Value::Array(a) => a,
+                other => vec![other],
+            };
+            let hvci_raw = v.get("hvci").cloned().unwrap_or(Value::Number(0.into()));
+            let hvci_on = match &hvci_raw {
+                Value::Array(a) => a.iter().any(|x| x.as_u64() == Some(2)),
+                Value::Number(n) => n.as_u64().map(|x| x == 2).unwrap_or(false),
+                _ => false,
+            };
+            let total_gb: f64 = mod_list
+                .iter()
+                .filter_map(|m| m.get("size_gb").and_then(|x| x.as_f64()))
+                .sum();
+            let speeds: Vec<u64> = mod_list
+                .iter()
+                .filter_map(|m| m.get("speed").and_then(|x| x.as_u64()))
+                .collect();
+            let mixed_speed = speeds.len() > 1
+                && speeds.iter().max() != speeds.iter().min();
+            let mut risks: Vec<String> = Vec::new();
+            if !hvci_on {
+                risks.push("内存完整性(HVCI)未运行，内核攻击面更大".into());
+            }
+            if mixed_speed {
+                risks.push("内存条频率不一致，会按最低频率跑".into());
+            }
+            if mod_list.len() == 1 {
+                risks.push("只有一条内存，未组双通道".into());
+            }
+            let (load, used) = {
+                let mut sys = hw_system().lock().unwrap_or_else(|e| e.into_inner());
+                sys.refresh_memory();
+                (
+                    round1(sys.global_cpu_info().cpu_usage()),
+                    round1(sys.used_memory() as f32 / 1073741824.0),
+                )
+            };
+            let _ = load;
+            ok(
+                buf,
+                len,
+                "内存检测完成",
+                serde_json::json!({
+                    "modules": mod_list,
+                    "module_count": mod_list.len(),
+                    "total_gb": (total_gb * 10.0).round() / 10.0,
+                    "used_gb": used,
+                    "hvci": hvci_on,
+                    "risks": risks,
+                    "note": "内存完整性关闭会影响内核防护强度；硬件颗粒健康需跑 MemTest 或 Windows 内存诊断",
+                }),
+            )
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (buf, len);
+            fail(buf, len, -2, "内存检测仅支持 Windows")
+        }
+    })
+}
+
+/// U 盘查杀：插上就扫 autorun.inf 与根目录可执行文件，命中规则/黑名单就报
+#[no_mangle]
+pub extern "C" fn usb_audit(letter: *const c_char, buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        let drive = cstr(letter).unwrap_or_default();
+        let root = if drive.trim().is_empty() {
+            String::new()
+        } else {
+            let d = drive.trim().trim_end_matches('\\');
+            if d.contains(':') { format!("{d}\\") } else { format!("{d}:\\") }
+        };
+        if root.is_empty() {
+            return fail(buf, len, -1, "缺少盘符");
+        }
+        #[cfg(windows)]
+        {
+            let mut findings: Vec<serde_json::Value> = Vec::new();
+            let autorun = Path::new(&root).join("autorun.inf");
+            if autorun.exists() {
+                let txt = fs::read_to_string(&autorun).unwrap_or_default();
+                findings.push(serde_json::json!({
+                    "kind": "autorun",
+                    "path": autorun.to_string_lossy(),
+                    "detail": format!("发现 autorun.inf：{}", txt.lines().take(2).collect::<Vec<_>>().join(" | ")),
+                    "risk": "高",
+                }));
+            }
+            let mut scanned = 0usize;
+            let t0 = std::time::Instant::now();
+            if let Ok(rd) = fs::read_dir(&root) {
+                for e in rd.flatten() {
+                    if t0.elapsed().as_secs() > 8 || scanned > 300 {
+                        break;
+                    }
+                    let p = e.path();
+                    if !p.is_file() {
+                        continue;
+                    }
+                    let ext = p
+                        .extension()
+                        .map(|x| x.to_string_lossy().to_ascii_lowercase())
+                        .unwrap_or_default();
+                    if !matches!(ext.as_str(), "exe" | "com" | "scr" | "bat" | "cmd" | "vbs" | "js" | "lnk" | "ps1") {
+                        continue;
+                    }
+                    scanned += 1;
+                    let name = p.file_name().map(|x| x.to_string_lossy().to_string()).unwrap_or_default();
+                    let mut risk = "低";
+                    let mut why: Vec<String> = Vec::new();
+                    if name.matches('.').count() >= 2 {
+                        risk = "中";
+                        why.push("多扩展名伪装".to_string());
+                    }
+                    if let Some(r) = crate::engines::name_hit(&name) {
+                        risk = "高";
+                        why.push(format!("文件名命中规则 {r}"));
+                    }
+                    if let Ok(h) = crate::engines::sha256_file(&p) {
+                        if crate::engines::hash_hit(&h) {
+                            risk = "高";
+                            why.push("哈希命中黑名单".to_string());
+                        }
+                    }
+                    if risk != "低" {
+                        findings.push(serde_json::json!({
+                            "kind": "file",
+                            "path": p.to_string_lossy(),
+                            "detail": why.join("；"),
+                            "risk": risk,
+                        }));
+                    }
+                }
+            }
+            let high = findings.iter().filter(|f| f["risk"] == "高").count();
+            ok(
+                buf,
+                len,
+                if findings.is_empty() { "U 盘安全" } else { "U 盘发现可疑项" },
+                serde_json::json!({
+                    "drive": root,
+                    "scanned": scanned,
+                    "findings": findings,
+                    "high": high,
+                }),
+            )
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (letter, buf, len);
+            fail(buf, len, -2, "U 盘查杀仅支持 Windows")
+        }
+    })
+}
+
 /// AI 搜索（入侵排查）：输入一个文件路径，把可疑证据一次性摆出来——
 /// 哈希命中、文件名规则、启发式分数、PE 结构、数字签名缺失、是否在启动项里。
 /// 这些都在本地算，不联网、不上传路径。
@@ -1965,8 +2668,10 @@ static RT_STATE: OnceLock<Mutex<RtState>> = OnceLock::new();
 
 struct RtState {
     seen: std::collections::HashMap<u32, String>,
-    events: std::collections::VecDeque<(u64, String, String, u32)>,
+    events: std::collections::VecDeque<(u64, String, String, u32, String)>,
     checks: u64,
+    run_snap: std::collections::HashSet<String>,
+    drv_snap: std::collections::HashSet<String>,
 }
 
 fn rt_state() -> &'static Mutex<RtState> {
@@ -1975,6 +2680,8 @@ fn rt_state() -> &'static Mutex<RtState> {
             seen: std::collections::HashMap::new(),
             events: std::collections::VecDeque::new(),
             checks: 0,
+            run_snap: std::collections::HashSet::new(),
+            drv_snap: std::collections::HashSet::new(),
         })
     })
 }
@@ -2038,7 +2745,65 @@ fn rt_loop() {
                 if st.events.len() >= 200 {
                     st.events.pop_front();
                 }
-                st.events.push_back((now, name, exe, score));
+                st.events.push_back((now, name, exe, score, "进程".to_string()));
+            }
+        }
+        // 启动项：每两轮（约 6 秒）对比一次 Run 键
+        {
+            let mut st = rt_state().lock().unwrap_or_else(|e| e.into_inner());
+            if st.checks % 2 == 0 {
+                let mut now_set = std::collections::HashSet::new();
+                for key in [
+                    r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
+                    r"HKLM\Software\Microsoft\Windows\CurrentVersion\Run",
+                ] {
+                    if let Ok(o) = crate::proc::cmd("reg").args(["query", key]).output() {
+                        for line in String::from_utf8_lossy(&o.stdout).lines() {
+                            let t = line.trim();
+                            if let Some((k, v)) = t.split_once("    REG_SZ    ") {
+                                now_set.insert(format!("{k} → {v}"));
+                            }
+                        }
+                    }
+                }
+                let added: Vec<String> = now_set.difference(&st.run_snap).take(10).cloned().collect();
+                if !st.run_snap.is_empty() {
+                    for item in added.iter() {
+                        let mut parts = item.splitn(2, " → ");
+                        let n = parts.next().unwrap_or("").to_string();
+                        let p = parts.next().unwrap_or("").to_string();
+                        if st.events.len() >= 200 {
+                            st.events.pop_front();
+                        }
+                        st.events.push_back((now, n, p, 4, "启动项".to_string()));
+                    }
+                }
+                st.run_snap = now_set;
+            }
+
+            // 驱动：每十轮（约 30 秒）对比一次已加载驱动名单
+            if st.checks % 10 == 0 {
+                let mut now_set = std::collections::HashSet::new();
+                if let Ok(o) = crate::proc::cmd("sc")
+                    .args(["query", "type=", "driver", "state=", "all"])
+                    .output()
+                {
+                    for line in String::from_utf8_lossy(&o.stdout).lines() {
+                        if let Some(n) = line.trim().strip_prefix("SERVICE_NAME:") {
+                            now_set.insert(n.trim().to_string());
+                        }
+                    }
+                }
+                let dadd: Vec<String> = now_set.difference(&st.drv_snap).take(10).cloned().collect();
+                if !st.drv_snap.is_empty() {
+                    for d in dadd.iter() {
+                        if st.events.len() >= 200 {
+                            st.events.pop_front();
+                        }
+                        st.events.push_back((now, d.clone(), "新加载驱动".to_string(), 5, "驱动".to_string()));
+                    }
+                }
+                st.drv_snap = now_set;
             }
         }
         std::thread::sleep(std::time::Duration::from_secs(3));
@@ -2088,8 +2853,8 @@ pub extern "C" fn realtime_status(buf: *mut u8, len: usize) -> i32 {
             .iter()
             .rev()
             .take(50)
-            .map(|(t, n, p, s)| {
-                serde_json::json!({ "time_ms": t, "name": n, "path": p, "score": s })
+            .map(|(t, n, p, s, c)| {
+                serde_json::json!({ "time_ms": t, "name": n, "path": p, "score": s, "category": c })
             })
             .collect();
         ok(

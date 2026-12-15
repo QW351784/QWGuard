@@ -55,6 +55,10 @@ class Ui {
 
   static ValueNotifier<bool> on(String key) =>
       _map[key] ?? ValueNotifier<bool>(true);
+  /// 自定义字体：空字符串 = 跟随系统/内置 NotoSansSC。
+  /// 用户在设置里导入一个 .ttf/.otf 后，main.dart 会把它注册成 'QwCustomFont'。
+  static final fontPath = ValueNotifier<String>('');
+
   /// 低占用模式：一键关掉所有吃 GPU 的模糊/光效，并把全局时钟降到 5fps。
   /// 用户要的是「资源压缩」而不是「把功能砍掉」，所以这里只是开关聚合，
   /// 单项动画的勾选状态保持不变，关掉低占用模式还能原样回来。
@@ -118,6 +122,20 @@ class Ui {
   static final ValueNotifier<double> frameMs = ValueNotifier<double>(0);
 
   /// 鸿蒙式光感粒子：不是常驻轨道，而是操作触发一次爆发。
+  /// 拖动光粒：指针移动时限频推送，ParticleLayer 画成跟随指尖的短拖尾。
+  static final ValueNotifier<Offset> trailAt = ValueNotifier<Offset>(
+    Offset.zero,
+  );
+  static final ValueNotifier<int> trailSeq = ValueNotifier<int>(0);
+  static int _lastTrailMs = 0;
+  static void trail(Offset p) {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (now - _lastTrailMs < 28) return; // ~36 个/秒，够顺滑又不刷爆
+    _lastTrailMs = now;
+    trailAt.value = p;
+    trailSeq.value++;
+  }
+
   /// burstSeq 每加一就喷一簇，burstAt 是指针位置（窗口坐标）。
   static final ValueNotifier<int> burstSeq = ValueNotifier<int>(0);
   static final ValueNotifier<Offset> burstAt = ValueNotifier<Offset>(

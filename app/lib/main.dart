@@ -120,6 +120,10 @@ Future<Color?> _readSystemAccent() async {
   }
 }
 
+/// 启动顺序：① 自检 ② OOBE ③ 启动音 ④ 硬件检测 ⑤ 检查更新。
+/// 这里只保存第 ③ 步要用的开关，真正执行放到首帧渲染完。
+bool startupSoundOn = false;
+
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   // 桌面级监控窗：独立进程，不能走主界面/托盘/单实例逻辑
@@ -215,6 +219,22 @@ Future<void> main(List<String> args) async {
   // 低占用模式：用户上次关掉就尊重，默认关（不是所有人都愿意牺牲观感）
   Ui.lowGpu.value = sp.getBool('ui_lowgpu') ?? false;
 
+  // 自定义字体：设置里导入过的 .ttf/.otf，启动时重新注册；
+  // 文件被删/损坏就静默回到内置字体，绝不让界面空成豆腐块。
+  final fontSaved = sp.getString('font_path') ?? '';
+  if (fontSaved.isNotEmpty) {
+    try {
+      final f = File(fontSaved);
+      if (f.existsSync()) {
+        final bytes = await f.readAsBytes();
+        final loader = FontLoader('QwCustomFont')
+          ..addFont(Future.value(ByteData.view(bytes.buffer)));
+        await loader.load();
+        Ui.fontPath.value = fontSaved;
+      }
+    } catch (_) {}
+  }
+
   // 实时防护默认开启：进程一起来就按文件名规则/临时目录特征打分，
   // 只在本地记事件，不主动杀进程。用户明确要求「默认开」。
   if (!(sp.containsKey('realtime_on') && (sp.getBool('realtime_on') == false))) {
@@ -224,21 +244,9 @@ Future<void> main(List<String> args) async {
     } catch (_) {}
   }
 
-  // 启动音效：默认关闭。只有用户主动在设置里打开才响，避免每次开机吓一跳。
-  if (Platform.isWindows && (sp.getBool('startup_sound') ?? false)) {
-    try {
-      await Process.start(
-          'powershell',
-          [
-            '-NoProfile',
-            '-WindowStyle',
-            'Hidden',
-            '-Command',
-            '[System.Media.SystemSounds]::Asterisk.Play()',
-          ],
-          mode: ProcessStartMode.detached);
-    } catch (_) {}
-  }
+  // 启动音效：默认关闭。这里只记录开关，真正播放放到启动顺序第 3 步
+  // （自检 → OOBE → 启动音 → 硬件检测 → 检查更新），避免开机就炸一声。
+  startupSoundOn = Platform.isWindows && (sp.getBool('startup_sound') ?? false);
   // 自启动默认开启：全新机器/便携版也要真正写进 HKCU Run，
   // 不能只在设置页把开关画成「开」。用户主动关过就尊重 false。
   if (Platform.isWindows && !sp.containsKey('autostart')) {
@@ -570,14 +578,18 @@ class _ShellState extends State<Shell>
       } catch (_) {}
     }
     WidgetsBinding.instance.addPostFrameCallback((_) async {
-      // 首帧后立刻把窗口落到用户选定的材质档。之前只有打开欢迎页/手动改设置
-      // 才会调 _applyMaterial，默认启动实际沿用 Window.initialize 留下的
-      // DWM 合成表面，等于每帧都让系统再模糊一遍整窗——这是 4060 上
-      // 「动画全关仍然 20%」的另一个根因。
+      // 首帧后立刻把窗口落到用户选定的材质档，避免默认 DWM 合成表面每帧再模糊一遍。
       await _applyMaterial();
-      await _envCheck();
-      await _guard();
+      // ① 程序自检：哈希/清单/数字签名，发现被改过就拦在启动页
+      await _selfCheckGate();
+      // ② OOBE：只有首次运行才弹
       if (mounted) await _maybeWelcome();
+      // ③ 启动音
+      await _playStartupSound();
+      // ④ 硬件检测（后台 isolate，不挡界面）
+      await _envCheck();
+      // ⑤ 检查更新
+      await _guard();
     });
   }
 
@@ -752,6 +764,20 @@ class _ShellState extends State<Shell>
     final letter = added.first;
     _switchPage(3);
     Ui.usbRequest.value = letter;
+    // U 盘防护（默认开）：插入就自动扫 autorun 与根目录可执行文件
+    final sp = await SharedPreferences.getInstance();
+    if (!(sp.getBool('usb_guard') ?? true)) return;
+    final audit = await Native.usbAuditAsync(letter);
+    if (!mounted) return;
+    final d = (audit['data'] as Map?)?.cast<String, dynamic>() ?? <String, dynamic>{};
+    final high = d['high'] ?? 0;
+    final n = (d['findings'] as List?)?.length ?? 0;
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
+      content: Text(n == 0
+          ? 'U 盘 $letter 自动扫描：未发现可疑项'
+          : 'U 盘 $letter 自动扫描：$n 项可疑，其中高风险 $high 项'),
+      duration: const Duration(seconds: 4),
+    ));
   }
 
   void _switchPage(int i) {
@@ -1040,6 +1066,51 @@ class _ShellState extends State<Shell>
     await _askPassword('打开软件');
   }
 
+  /// ① 程序自检：比对 manifest 哈希 + 读数字签名；被改动就弹红框
+  Future<void> _selfCheckGate() async {
+    try {
+      final r = await Isolate.run(() => Native.selfCheck());
+      final d = (r['data'] as Map?)?.cast<String, dynamic>() ?? <String, dynamic>{};
+      if (d['ok'] == false && mounted) {
+        final bad = (d['bad'] as List?)?.take(8).join('\n') ?? '';
+        await showDialog<void>(
+          context: context,
+          barrierDismissible: false,
+          builder: (_) => QDialog(
+            icon: Icons.gpp_maybe_rounded,
+            title: '程序自检未通过',
+            body: '以下文件与安装清单不一致，可能被篡改或被其它程序覆盖：\n$bad',
+            okText: '仍要继续',
+            cancelText: '退出',
+            onOk: () {},
+            child: SelectableText(
+              'SHA-256：${d['sha256'] ?? '-'}\n签名状态：${d['signature'] ?? '-'}\n已校验 ${d['files_checked'] ?? 0} 个文件',
+              style: const TextStyle(fontSize: 12, height: 1.6),
+            ),
+          ),
+        );
+      }
+    } catch (_) {}
+  }
+
+  /// ③ 启动音：放在 OOBE 之后，避免欢迎页和提示音一起炸
+  Future<void> _playStartupSound() async {
+    if (!startupSoundOn) return;
+    try {
+      await Process.start(
+        'powershell',
+        [
+          '-NoProfile',
+          '-WindowStyle',
+          'Hidden',
+          '-Command',
+          '[System.Media.SystemSounds]::Asterisk.Play()',
+        ],
+        mode: ProcessStartMode.detached,
+      );
+    } catch (_) {}
+  }
+
   Future<void> _maybeWelcome() async {
     final first = await AppSettings.firstRun();
     if (!mounted) return;
@@ -1147,7 +1218,13 @@ class _ShellState extends State<Shell>
       );
     }
 
-    final content = Stack(
+    // 拖动光粒：整窗监听指针移动，ParticleLayer 沿路径留下鸿蒙式光点。
+    // 用 Listener 的原始指针事件，滚动/滑条/拖窗口都能跟手。
+    final content = Listener(
+      onPointerMove: (e) {
+        if (!_idle && Ui.isOn('particles')) Ui.trail(e.localPosition);
+      },
+      child: Stack(
       children: [
         Positioned.fill(
           child: RepaintBoundary(
@@ -1304,6 +1381,7 @@ class _ShellState extends State<Shell>
         // 水纹层压在最上面：收指针事件但不挡点击
         const Positioned.fill(child: WaterRipple()),
       ],
+      ),
     );
 
     // 窗口现在是不透明底（0xFF14171D），外层再套 ClipPath 裁圆角的话，

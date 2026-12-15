@@ -132,6 +132,30 @@ class Native {
   static Future<Map<String, dynamic>> aiSearchAsync(String path) =>
       Isolate.run(() => _str1('ai_search', path, cap: 32768));
 
+  /// 驱动检测（官方/签名/风险）
+  static Future<Map<String, dynamic>> driverCheckAsync() =>
+      Isolate.run(() => _callBuf('driver_check', cap: 262144) ?? <String, dynamic>{});
+
+  /// 内存安全检测
+  static Future<Map<String, dynamic>> memCheckAsync() =>
+      Isolate.run(() => _callBuf('mem_check', cap: 16384) ?? <String, dynamic>{});
+
+  /// U 盘查杀
+  static Future<Map<String, dynamic>> usbAuditAsync(String letter) =>
+      Isolate.run(() => _str1('usb_audit', letter, cap: 65536));
+
+  /// 程序自检（哈希清单 + 数字签名）
+  static Map<String, dynamic> selfCheck() =>
+      _callBuf('self_check', cap: 65536) ?? <String, dynamic>{};
+
+  /// 安全体检（跨平台）
+  static Future<Map<String, dynamic>> securityPostureAsync() =>
+      Isolate.run(() => _callBuf('security_posture', cap: 32768) ?? <String, dynamic>{});
+
+  /// 关闭自动播放
+  static Future<Map<String, dynamic>> autoplaySetAsync(bool off) =>
+      Isolate.run(() => _callBufInt1('autoplay_set', off ? 1 : 0));
+
   /// 实时进程防护
   static Map<String, dynamic> realtimeStart() =>
       _callBuf('realtime_start') ?? <String, dynamic>{};
@@ -161,6 +185,30 @@ class Native {
   /// 从本地 txt 导入 SHA-256 黑名单
   static Map<String, dynamic> rulesImport(String path) =>
       _str1('rules_import', path);
+
+  static Map<String, dynamic> _callBufInt1(String fn, int arg) {
+    final l = lib;
+    if (l == null) {
+      return {
+        'success': false,
+        'message': loadError ?? 'native library missing'
+      };
+    }
+    final f = l.lookupFunction<
+        ffi.Int32 Function(ffi.Int32, ffi.Pointer<ffi.Uint8>, ffi.Size),
+        int Function(int, ffi.Pointer<ffi.Uint8>, int)>(fn);
+    final buf = calloc<ffi.Uint8>(8192);
+    try {
+      final ret = f(arg, buf, 8192);
+      final text = buf.cast<ffi.Char>().cast<Utf8>().toDartString();
+      if (text.trim().isEmpty) return {'success': false, 'code': ret};
+      return jsonDecode(text) as Map<String, dynamic>;
+    } catch (e) {
+      return {'success': false, 'message': e.toString()};
+    } finally {
+      calloc.free(buf);
+    }
+  }
 
   static Map<String, dynamic> _str1(String fn, String arg, {int cap = 8192}) {
     final l = lib;
