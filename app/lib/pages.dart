@@ -2421,6 +2421,9 @@ class _ToolsPageState extends State<ToolsPage> {
     ('显卡详情', Icons.videogame_asset_rounded, '独显/核显、驱动、显存', '硬件检测'),
     ('硬盘健康', Icons.storage_rounded, '健康度、温度、通电时间、磨损', '硬件检测'),
     ('显示器信息', Icons.monitor_rounded, '面板型号、分辨率、刷新率', '硬件检测'),
+    ('显存带宽', Icons.sd_card_rounded, '显存位宽、带宽、显存频率', '硬件检测'),
+    ('驱动备份', Icons.save_alt_rounded, '整机第三方驱动导出到本地目录', '系统优化'),
+    ('驱动还原', Icons.restore_rounded, '把备份目录里的驱动逐个装回', '系统优化'),
     ('CPU 指令集', Icons.developer_mode_rounded, '厂商、家族型号、AVX2/AVX-512/FMA 支持', '硬件检测'),
     ('CPU 跑分', Icons.speed_rounded, '单核/多核固定负载基准，看并行效率', '硬件检测'),
     ('PCIe 链路', Icons.cable_rounded, '显卡/硬盘实际宽度与速率，查插槽降速', '硬件检测'),
@@ -2591,6 +2594,15 @@ Get-CimInstance Win32_VideoController | Select-Object Name,CurrentHorizontalReso
       case 'CPU 指令集':
         await _cpuFeatures(context);
         break;
+      case '显存带宽':
+        await _nativeInfo(context, name, Native.gpuMemAsync);
+        break;
+      case '驱动备份':
+        await _driverBackup(context, restore: false);
+        break;
+      case '驱动还原':
+        await _driverBackup(context, restore: true);
+        break;
       case 'CPU 跑分':
         await _cpuBench(context);
         break;
@@ -2698,6 +2710,53 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+
+  /// 驱动备份 / 还原：pnputil 导出整机第三方驱动，装回时逐个 add-driver
+  Future<void> _driverBackup(BuildContext context, {required bool restore}) async {
+    final ctrl = TextEditingController(text: r'C:\QWGuard-DriverBackup');
+    final dir = await showDialog<String>(
+      context: context,
+      builder: (ctx) => QDialog(
+        icon: restore ? Icons.restore_rounded : Icons.save_alt_rounded,
+        title: restore ? '驱动还原' : '驱动备份',
+        body: restore
+            ? '会把目录里每个驱动包的 inf 逐个装回，可能弹出系统驱动安装确认。'
+            : '会把第三方驱动整包导出到下面的目录，通常几十到几百 MB，别放 C 盘根目录以外的地方也行。',
+        okText: restore ? '开始还原' : '开始备份',
+        cancelText: '取消',
+        child: TextField(
+          controller: ctrl,
+          decoration: const InputDecoration(hintText: '目录路径', isDense: true),
+        ),
+      ),
+    );
+    final path = (dir ?? '').trim();
+    ctrl.dispose();
+    if (path.isEmpty || !context.mounted) return;
+
+    final r = restore
+        ? await Native.driverRestoreAsync(path)
+        : await Native.driverBackupAsync(path);
+    if (!context.mounted) return;
+    final d = (r['data'] as Map?)?.cast<String, dynamic>() ?? <String, dynamic>{};
+    final okFlag = r['success'] == true;
+    final head = restore
+        ? (okFlag ? '装回 ${d['installed']} 个，失败 ${d['failed']} 个。' : '${r['message'] ?? '还原失败'}')
+        : (okFlag ? '已导出 ${d['folders']} 个驱动包。' : '${r['message'] ?? '备份失败'}');
+    await showDialog<void>(
+      context: context,
+      builder: (_) => QDialog(
+        icon: restore ? Icons.restore_rounded : Icons.save_alt_rounded,
+        title: restore ? 'QW 安全电脑管家 · 驱动还原' : 'QW 安全电脑管家 · 驱动备份',
+        body: head,
+        okText: '知道了',
+        child: SelectableText(
+          '目录：$path\n\n${restore ? ((d['errors'] as List?)?.join('\n') ?? '') : (d['log'] ?? '').toString()}',
+          style: const TextStyle(fontSize: 12, height: 1.6),
         ),
       ),
     );

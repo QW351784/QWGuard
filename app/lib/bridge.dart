@@ -118,6 +118,16 @@ class Native {
   static Future<Map<String, dynamic>> cpuFeaturesAsync() =>
       Isolate.run(() => _callBuf('cpu_features', cap: 8192) ?? <String, dynamic>{});
 
+  /// 显存位宽 / 带宽（NVML）
+  static Future<Map<String, dynamic>> gpuMemAsync() =>
+      Isolate.run(() => _callBuf('gpu_mem_detail', cap: 8192) ?? <String, dynamic>{});
+
+  /// 驱动备份 / 还原（pnputil）
+  static Future<Map<String, dynamic>> driverBackupAsync(String dir) =>
+      Isolate.run(() => _str1('driver_backup', dir, cap: 65536));
+  static Future<Map<String, dynamic>> driverRestoreAsync(String dir) =>
+      Isolate.run(() => _str1('driver_restore', dir));
+
   /// SMART 原始值
   static Future<Map<String, dynamic>> smartAsync() =>
       Isolate.run(() => _callBuf('smart_raw', cap: 32768) ?? <String, dynamic>{});
@@ -134,7 +144,7 @@ class Native {
   static Map<String, dynamic> rulesImport(String path) =>
       _str1('rules_import', path);
 
-  static Map<String, dynamic> _str1(String fn, String arg) {
+  static Map<String, dynamic> _str1(String fn, String arg, {int cap = 8192}) {
     final l = lib;
     if (l == null)
       return {
@@ -143,9 +153,9 @@ class Native {
       };
     final f = l.lookupFunction<_StrBufFn, _DartStrBufFn>(fn);
     final a = arg.toNativeUtf8();
-    final buf = calloc<ffi.Uint8>(8192);
+    final buf = calloc<ffi.Uint8>(cap);
     try {
-      final ret = f(a.cast(), buf, 8192);
+      final ret = f(a.cast(), buf, cap);
       final text = buf.cast<ffi.Char>().cast<Utf8>().toDartString();
       if (text.trim().isEmpty) return {'success': false, 'code': ret};
       return jsonDecode(text) as Map<String, dynamic>;

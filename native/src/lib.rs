@@ -1575,6 +1575,241 @@ $out | ConvertTo-Json -Compress
     })
 }
 
+/// 显存位宽 / 带宽 / 显存时钟：这部分 nvidia-smi 查不到，只能走 NVML。
+/// 运行时 LoadLibrary("nvml.dll") + GetProcAddress，没装 N 卡驱动就直接报错，
+/// 静态导入为 0，不会影响 A 卡/核显机器启动。
+#[no_mangle]
+pub extern "C" fn gpu_mem_detail(buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        #[cfg(windows)]
+        {
+            use std::ffi::c_void;
+            type NvmlInit = unsafe extern "system" fn() -> i32;
+            type NvmlCount = unsafe extern "system" fn(*mut u32) -> i32;
+            type NvmlHandle = unsafe extern "system" fn(u32, *mut *mut c_void) -> i32;
+            type NvmlBusWidth = unsafe extern "system" fn(*mut c_void, *mut u32) -> i32;
+            type NvmlClock = unsafe extern "system" fn(*mut c_void, i32, *mut u32) -> i32;
+            type NvmlMemInfo = unsafe extern "system" fn(*mut c_void, *mut [u64; 4]) -> i32;
+
+            use windows::core::PCWSTR;
+            use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+
+            // 先试驱动目录，再试 System32（新版驱动会把 nvml.dll 放 System32）
+            let candidates = [
+                r"C:\Program Files\NVIDIA Corporation\NVSMI\nvml.dll",
+                r"C:\Windows\System32\nvml.dll",
+            ];
+            let mut hmod = None;
+            for p in candidates.iter() {
+                let wide: Vec<u16> = p.encode_utf16().chain(std::iter::once(0)).collect();
+                let h = unsafe { LoadLibraryW(PCWSTR(wide.as_ptr())) };
+                if let Ok(h) = h {
+                    hmod = Some(h);
+                    break;
+                }
+            }
+            let hmod = match hmod {
+                Some(h) => h,
+                None => return fail(buf, len, -3, "未找到 nvml.dll（未安装 NVIDIA 驱动）"),
+            };
+
+            unsafe fn sym(h: windows::Win32::Foundation::HMODULE, name: &str) -> Option<*const c_void> {
+                let c = std::ffi::CString::new(name).ok()?;
+                GetProcAddress(h, windows::core::PCSTR(c.as_ptr() as *const u8))
+                    .map(|f| f as *const c_void)
+            }
+
+            unsafe {
+                let init: NvmlInit = match sym(hmod, "nvmlInit_v2") {
+                    Some(p) => std::mem::transmute(p),
+                    None => return fail(buf, len, -3, "nvmlInit_v2 未导出"),
+                };
+                if init() != 0 {
+                    return fail(buf, len, -3, "NVML 初始化失败");
+                }
+                let mut load = |name: &str| sym(hmod, name).map(|p| p as *const c_void);
+                let count_sym = load("nvmlDeviceGetCount_v2");
+                let handle_sym = load("nvmlDeviceGetHandleByIndex_v2");
+                let bw_sym = load("nvmlDeviceGetMemoryBusWidth");
+                let clk_sym = load("nvmlDeviceGetClockInfo");
+                let mem_sym = load("nvmlDeviceGetMemoryInfo");
+                let (count_sym, handle_sym, bw_sym) = match (count_sym, handle_sym, bw_sym) {
+                    (Some(a), Some(b), Some(c)) => (a, b, c),
+                    _ => return fail(buf, len, -3, "NVML 缺少必要符号（驱动过旧）"),
+                };
+                let count_fn: NvmlCount = std::mem::transmute::<*const c_void, NvmlCount>(count_sym);
+                let handle_fn: NvmlHandle = std::mem::transmute::<*const c_void, NvmlHandle>(handle_sym);
+                let bw_fn: NvmlBusWidth = std::mem::transmute::<*const c_void, NvmlBusWidth>(bw_sym);
+                let clk_fn: Option<NvmlClock> =
+                    clk_sym.map(|p| std::mem::transmute::<*const c_void, NvmlClock>(p));
+                let mem_fn: Option<NvmlMemInfo> =
+                    mem_sym.map(|p| std::mem::transmute::<*const c_void, NvmlMemInfo>(p));
+
+                let mut count: u32 = 0;
+                if count_fn(&mut count) != 0 || count == 0 {
+                    return fail(buf, len, -3, "NVML 未枚举到 GPU");
+                }
+
+                let mut list = Vec::new();
+                for i in 0..count.min(4) {
+                    let mut dev: *mut c_void = std::ptr::null_mut();
+                    if handle_fn(i, &mut dev) != 0 {
+                        continue;
+                    }
+                    let mut bus: u32 = 0;
+                    let _ = bw_fn(dev, &mut bus);
+                    let mut mem_clk: u32 = 0;
+                    if let Some(f) = clk_fn {
+                        // 2 = NVML_CLOCK_MEM
+                        let _ = f(dev, 2, &mut mem_clk);
+                    }
+                    let mut mi: [u64; 4] = [0; 4];
+                    let mut total_mb: f64 = 0.0;
+                    if let Some(f) = mem_fn {
+                        if f(dev, &mut mi) == 0 {
+                            total_mb = (mi[0] as f64 / 1024.0 / 1024.0 * 10.0).round() / 10.0;
+                        }
+                    }
+                    // GDDR 双沿：带宽 GB/s = 位宽(bit)/8 * 等效频率(MHz) * 2 / 1000
+                    let bandwidth = if bus > 0 && mem_clk > 0 {
+                        (bus as f64 / 8.0 * mem_clk as f64 * 2.0 / 1000.0 * 10.0).round() / 10.0
+                    } else {
+                        0.0
+                    };
+                    list.push(serde_json::json!({
+                        "index": i,
+                        "bus_width_bit": bus,
+                        "mem_clock_mhz": mem_clk,
+                        "bandwidth_gbs": bandwidth,
+                        "vram_mb": total_mb,
+                    }));
+                }
+
+                ok(
+                    buf,
+                    len,
+                    "显存明细读取完成",
+                    serde_json::json!({
+                        "gpus": list,
+                        "note": "位宽/带宽来自 NVML；A 卡与核显暂不支持",
+                    }),
+                )
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (buf, len);
+            fail(buf, len, -2, "显存明细仅支持 Windows")
+        }
+    })
+}
+
+/// 驱动备份：pnputil /export-driver * <目录>，把第三方驱动整包导出
+#[no_mangle]
+pub extern "C" fn driver_backup(dst: *const c_char, buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            if dst.is_null() {
+                return fail(buf, len, -1, "缺少备份目录");
+            }
+            let dir = unsafe { CStr::from_ptr(dst) }.to_string_lossy().to_string();
+            let _ = fs::create_dir_all(&dir);
+            // 0x08000000 = CREATE_NO_WINDOW，避免弹黑框
+            let out = std::process::Command::new("pnputil")
+                .args(["/export-driver", "*", &dir])
+                .creation_flags(0x08000000)
+                .output();
+            match out {
+                Ok(o) => {
+                    let txt = String::from_utf8_lossy(&o.stdout).to_string()
+                        + &String::from_utf8_lossy(&o.stderr);
+                    let exported = fs::read_dir(&dir).map(|d| d.count()).unwrap_or(0);
+                    if o.status.success() {
+                        ok(
+                            buf,
+                            len,
+                            "驱动已备份",
+                            serde_json::json!({ "dir": dir, "folders": exported, "log": txt.trim() }),
+                        )
+                    } else {
+                        fail(buf, len, -3, &format!("pnputil 失败: {}", txt.trim()))
+                    }
+                }
+                Err(e) => fail(buf, len, -3, &format!("无法执行 pnputil: {e}")),
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (dst, buf, len);
+            fail(buf, len, -2, "驱动备份仅支持 Windows")
+        }
+    })
+}
+
+/// 驱动还原：把备份目录里所有 inf 重新装回去
+#[no_mangle]
+pub extern "C" fn driver_restore(src: *const c_char, buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            if src.is_null() {
+                return fail(buf, len, -1, "缺少备份目录");
+            }
+            let dir = unsafe { CStr::from_ptr(src) }.to_string_lossy().to_string();
+            if !Path::new(&dir).is_dir() {
+                return fail(buf, len, -1, "备份目录不存在");
+            }
+            let mut okc = 0usize;
+            let mut badc = 0usize;
+            let mut errs: Vec<String> = Vec::new();
+            if let Ok(rd) = fs::read_dir(&dir) {
+                for e in rd.flatten() {
+                    let p = e.path();
+                    if !p.is_dir() {
+                        continue;
+                    }
+                    let inf = match fs::read_dir(&p).ok().and_then(|d| {
+                        d.flatten().map(|x| x.path()).find(|x| {
+                            x.extension().map(|e| e.eq_ignore_ascii_case("inf")).unwrap_or(false)
+                        })
+                    }) {
+                        Some(i) => i,
+                        None => continue,
+                    };
+                    let out = std::process::Command::new("pnputil")
+                        .args(["/add-driver", &inf.to_string_lossy(), "/install"])
+                        .creation_flags(0x08000000)
+                        .output();
+                    match out {
+                        Ok(o) if o.status.success() => okc += 1,
+                        Ok(o) => {
+                            badc += 1;
+                            if errs.len() < 5 {
+                                errs.push(String::from_utf8_lossy(&o.stderr).trim().to_string());
+                            }
+                        }
+                        Err(_) => badc += 1,
+                    }
+                }
+            }
+            ok(
+                buf,
+                len,
+                "驱动还原完成",
+                serde_json::json!({ "dir": dir, "installed": okc, "failed": badc, "errors": errs }),
+            )
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (src, buf, len);
+            fail(buf, len, -2, "驱动还原仅支持 Windows")
+        }
+    })
+}
+
 /// 从本地 txt 导入 SHA-256 黑名单（参数：文件路径）
 #[no_mangle]
 pub extern "C" fn rules_import(src: *const c_char, buf: *mut u8, len: usize) -> i32 {
