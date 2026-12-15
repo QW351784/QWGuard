@@ -967,8 +967,10 @@ class ParticleLayer extends StatefulWidget {
   State<ParticleLayer> createState() => _ParticleLayerState();
 }
 
-/// 鸿蒙 7「沉浸光感」粒子：平时屏幕是干净的，点按/拖动才从指尖喷一簇光，
-/// 900ms 内向外飘散、变淡、熄灭。没有粒子时控制器停着，零重绘。
+/// 鸿蒙 7「沉浸光感」粒子两种形态：
+/// ① 拖动/滑动时沿指针路径留下跟随光粒（700ms 淡出）；
+/// ② 点按处喷出一小撮光粒，先轻扬再像细沙下坠消散（900ms）。
+/// 没有粒子时控制器停着，零重绘。
 class _ParticleLayerState extends State<ParticleLayer>
     with TickerProviderStateMixin {
   late final AnimationController _c = AnimationController(
@@ -1097,20 +1099,26 @@ class _BurstPainter extends CustomPainter {
     if (t <= 0 || t >= 1) return;
     final rnd = math.Random(0x51F7 + count);
     for (var i = 0; i < count; i++) {
-      // 每颗有独立的出生延迟、方向、速度，避免像一坨一起飞
-      final delay = rnd.nextDouble() * 0.18;
+      // 粒子消散（鸿蒙式细沙下坠）：先从指尖小范围散开、略微上浮，
+      // 随后像沙子一样受重力簌簌下沉，越落越细，最后熄灭。
+      final delay = rnd.nextDouble() * 0.22;
       final p = ((t - delay) / (1 - delay)).clamp(0.0, 1.0);
       if (p <= 0) continue;
       final a = rnd.nextDouble() * math.pi * 2;
-      final dist =
-          (26 + rnd.nextDouble() * 74) * (1 - math.pow(1 - p, 3).toDouble());
-      final drift = Offset(
-        math.cos(a) * dist,
-        math.sin(a) * dist * 0.72 - 26 * p * p,
-      );
-      final pos = origin + drift;
-      final fade = (1 - p) * (1 - p);
-      final r = (1.4 + rnd.nextDouble() * 2.2) * (0.6 + 0.4 * (1 - p));
+      // 出生时的横向散开半径（不大，像一小撮沙）
+      final spread = 4 + rnd.nextDouble() * 18;
+      // 轻微上浮后就转为下坠
+      final lift = (6 + rnd.nextDouble() * 10) * p * (1 - p) * 2;
+      // 下坠速度与横向飘移
+      final fall = (34 + rnd.nextDouble() * 58) * p * p;
+      final sway = math.sin(a * 2 + p * 5) * (3 + rnd.nextDouble() * 4) * p;
+      final pos = origin +
+          Offset(
+            math.cos(a) * spread * p + sway,
+            math.sin(a) * spread * 0.6 * p - lift + fall,
+          );
+      final fade = (1 - p) * (1 - p) * (1 - p * 0.35);
+      final r = (1.0 + rnd.nextDouble() * 1.9) * (0.75 + 0.25 * (1 - p));
       final col = i.isEven ? const Color(0xFF8FD8FF) : const Color(0xFFFFE7C2);
       // 原来每颗粒子每帧都 new 一个 RadialGradient + shader，
       // 14 颗就是 14 个 shader，Win11 核显上直接掉帧。
