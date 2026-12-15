@@ -1414,6 +1414,123 @@ $out | ConvertTo-Json -Compress
     })
 }
 
+/// CPU 指令集与频率明细：CPU-Z 那一页里能看到的厂商、家族/型号/步进、
+/// AVX2/AVX-512/FMA 之类的支持情况，直接读 CPUID，不靠任何第三方库。
+/// 硬件检测里「为什么这机器跑不动某些模拟器/虚拟机」就看这里。
+#[allow(unused_assignments)]
+#[no_mangle]
+pub extern "C" fn cpu_features(buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        let mut vendor = String::new();
+        let mut brand = String::new();
+        let mut family: u32 = 0;
+        let mut model: u32 = 0;
+        let mut stepping: u32 = 0;
+        let mut flags: Vec<String> = Vec::new();
+        let mut max_leaf: u32 = 0;
+
+        #[cfg(target_arch = "x86_64")]
+        {
+            use std::arch::x86_64::__cpuid;
+            let l0 = unsafe { __cpuid(0) };
+            max_leaf = l0.eax;
+            let mut vb = Vec::with_capacity(12);
+            vb.extend_from_slice(&l0.ebx.to_le_bytes());
+            vb.extend_from_slice(&l0.edx.to_le_bytes());
+            vb.extend_from_slice(&l0.ecx.to_le_bytes());
+            vendor = String::from_utf8_lossy(&vb).trim().to_string();
+
+            let l1 = unsafe { __cpuid(1) };
+            let base_family = (l1.eax >> 8) & 0xF;
+            let ext_family = (l1.eax >> 20) & 0xFF;
+            let base_model = (l1.eax >> 4) & 0xF;
+            let ext_model = (l1.eax >> 16) & 0xF;
+            family = if base_family == 0xF { base_family + ext_family } else { base_family };
+            model = if base_family == 0x6 || base_family == 0xF {
+                (ext_model << 4) | base_model
+            } else {
+                base_model
+            };
+            stepping = l1.eax & 0xF;
+
+            let (ecx, edx) = (l1.ecx, l1.edx);
+            let mut push = |on: bool, name: &str, v: &mut Vec<String>| {
+                if on {
+                    v.push(name.to_string());
+                }
+            };
+            push(edx & (1 << 25) != 0, "SSE", &mut flags);
+            push(edx & (1 << 26) != 0, "SSE2", &mut flags);
+            push(ecx & (1 << 0) != 0, "SSE3", &mut flags);
+            push(ecx & (1 << 9) != 0, "SSSE3", &mut flags);
+            push(ecx & (1 << 19) != 0, "SSE4.1", &mut flags);
+            push(ecx & (1 << 20) != 0, "SSE4.2", &mut flags);
+            push(ecx & (1 << 12) != 0, "FMA3", &mut flags);
+            push(ecx & (1 << 23) != 0, "POPCNT", &mut flags);
+            push(ecx & (1 << 25) != 0, "AES-NI", &mut flags);
+            push(ecx & (1 << 28) != 0, "AVX", &mut flags);
+            push(ecx & (1 << 29) != 0, "F16C", &mut flags);
+            push(ecx & (1 << 30) != 0, "RDRAND", &mut flags);
+            push(ecx & (1 << 31) != 0, "超虚拟化(Hypervisor)", &mut flags);
+
+            if max_leaf >= 7 {
+                let l7 = unsafe { __cpuid(7) };
+                push(l7.ebx & (1 << 3) != 0, "BMI1", &mut flags);
+                push(l7.ebx & (1 << 5) != 0, "AVX2", &mut flags);
+                push(l7.ebx & (1 << 8) != 0, "BMI2", &mut flags);
+                push(l7.ebx & (1 << 16) != 0, "AVX-512F", &mut flags);
+                push(l7.ebx & (1 << 30) != 0, "AVX-512BW", &mut flags);
+                push(l7.ebx & (1 << 31) != 0, "AVX-512VL", &mut flags);
+                push(l7.ecx & (1 << 5) != 0, "AVX-512VBMI", &mut flags);
+            }
+
+            let ext0 = unsafe { __cpuid(0x8000_0000) };
+            if ext0.eax >= 0x8000_0004 {
+                let mut bb = Vec::with_capacity(48);
+                for leaf in 0x8000_0002u32..=0x8000_0004u32 {
+                    let l = unsafe { __cpuid(leaf) };
+                    bb.extend_from_slice(&l.eax.to_le_bytes());
+                    bb.extend_from_slice(&l.ebx.to_le_bytes());
+                    bb.extend_from_slice(&l.ecx.to_le_bytes());
+                    bb.extend_from_slice(&l.edx.to_le_bytes());
+                }
+                brand = String::from_utf8_lossy(&bb).trim().to_string();
+            }
+        }
+
+        if brand.is_empty() {
+            brand = hw_static().cpu_name.clone();
+        }
+
+        // 主频：sysinfo 给的是各核当前频率，取最大值当“当前主频”
+        let mhz = {
+            let sys = hw_system().lock().unwrap_or_else(|e| e.into_inner());
+            sys.cpus().iter().map(|c| c.frequency()).max().unwrap_or(0)
+        };
+
+        let mut sorted = std::collections::BTreeSet::new();
+        for f in flags.iter() {
+            sorted.insert(f.clone());
+        }
+
+        ok(
+            buf,
+            len,
+            "CPU 指令集读取完成",
+            serde_json::json!({
+                "vendor": vendor,
+                "brand": brand,
+                "family": family,
+                "model": model,
+                "stepping": stepping,
+                "max_leaf": format!("0x{:X}", max_leaf),
+                "mhz_now": mhz,
+                "flags": sorted.into_iter().collect::<Vec<String>>(),
+            }),
+        )
+    })
+}
+
 /// SMART 原始值：通电次数、通电小时、写入量、温度、磨损。
 #[no_mangle]
 pub extern "C" fn smart_raw(buf: *mut u8, len: usize) -> i32 {

@@ -2421,6 +2421,7 @@ class _ToolsPageState extends State<ToolsPage> {
     ('显卡详情', Icons.videogame_asset_rounded, '独显/核显、驱动、显存', '硬件检测'),
     ('硬盘健康', Icons.storage_rounded, '健康度、温度、通电时间、磨损', '硬件检测'),
     ('显示器信息', Icons.monitor_rounded, '面板型号、分辨率、刷新率', '硬件检测'),
+    ('CPU 指令集', Icons.developer_mode_rounded, '厂商、家族型号、AVX2/AVX-512/FMA 支持', '硬件检测'),
     ('CPU 跑分', Icons.speed_rounded, '单核/多核固定负载基准，看并行效率', '硬件检测'),
     ('PCIe 链路', Icons.cable_rounded, '显卡/硬盘实际宽度与速率，查插槽降速', '硬件检测'),
     ('SMART 原始值', Icons.health_and_safety_rounded, '通电次数、写入量、温度、磨损', '硬件检测'),
@@ -2587,6 +2588,9 @@ Get-CimInstance -Namespace root\wmi -ClassName WmiMonitorID | ForEach-Object {
 Get-CimInstance Win32_VideoController | Select-Object Name,CurrentHorizontalResolution,CurrentVerticalResolution,CurrentRefreshRate | Format-List
 ''');
         break;
+      case 'CPU 指令集':
+        await _cpuFeatures(context);
+        break;
       case 'CPU 跑分':
         await _cpuBench(context);
         break;
@@ -2694,6 +2698,36 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+
+  /// CPU 指令集：厂商、家族/型号/步进、当前主频、支持哪些扩展指令
+  Future<void> _cpuFeatures(BuildContext context) async {
+    final r = await Native.cpuFeaturesAsync();
+    if (!context.mounted) return;
+    final d = (r['data'] as Map?)?.cast<String, dynamic>() ?? <String, dynamic>{};
+    final flags = (d['flags'] as List?)?.map((e) => e.toString()).toList() ?? <String>[];
+    final body = StringBuffer()
+      ..writeln('厂商：${d['vendor'] ?? '-'}')
+      ..writeln('型号：${d['brand'] ?? '-'}')
+      ..writeln('家族 / 型号 / 步进：${d['family'] ?? '-'} / ${d['model'] ?? '-'} / ${d['stepping'] ?? '-'}')
+      ..writeln('当前主频：${d['mhz_now'] ?? 0} MHz')
+      ..writeln('CPUID 最大叶：${d['max_leaf'] ?? '-'}')
+      ..writeln()
+      ..writeln('指令集（共 ${flags.length} 项）')
+      ..writeln(flags.isEmpty ? '  未读到' : '  ${flags.join(' · ')}');
+    await showDialog<void>(
+      context: context,
+      builder: (_) => QDialog(
+        icon: Icons.developer_mode_rounded,
+        title: 'QW 安全电脑管家 · CPU 指令集',
+        body: '直接读 CPUID，不改系统、不装驱动。',
+        okText: '知道了',
+        child: SelectableText(
+          body.toString(),
+          style: const TextStyle(fontSize: 12, height: 1.6),
         ),
       ),
     );

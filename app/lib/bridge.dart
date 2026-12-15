@@ -114,6 +114,10 @@ class Native {
   static Future<Map<String, dynamic>> pcieAsync() =>
       Isolate.run(() => _callBuf('pcie_info', cap: 32768) ?? <String, dynamic>{});
 
+  /// CPU 指令集明细（CPUID 直读）
+  static Future<Map<String, dynamic>> cpuFeaturesAsync() =>
+      Isolate.run(() => _callBuf('cpu_features', cap: 8192) ?? <String, dynamic>{});
+
   /// SMART 原始值
   static Future<Map<String, dynamic>> smartAsync() =>
       Isolate.run(() => _callBuf('smart_raw', cap: 32768) ?? <String, dynamic>{});
