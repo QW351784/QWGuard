@@ -212,6 +212,18 @@ Future<void> main(List<String> args) async {
     }
     await sp.setBool('anim_all_on_v2', true);
   }
+  // 低占用模式：用户上次关掉就尊重，默认关（不是所有人都愿意牺牲观感）
+  Ui.lowGpu.value = sp.getBool('ui_lowgpu') ?? false;
+
+  // 实时防护默认开启：进程一起来就按文件名规则/临时目录特征打分，
+  // 只在本地记事件，不主动杀进程。用户明确要求「默认开」。
+  if (!(sp.containsKey('realtime_on') && (sp.getBool('realtime_on') == false))) {
+    try {
+      Api.realtimeStart();
+      await sp.setBool('realtime_on', true);
+    } catch (_) {}
+  }
+
   // 启动音效：默认关闭。只有用户主动在设置里打开才响，避免每次开机吓一跳。
   if (Platform.isWindows && (sp.getBool('startup_sound') ?? false)) {
     try {

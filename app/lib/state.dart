@@ -55,7 +55,30 @@ class Ui {
 
   static ValueNotifier<bool> on(String key) =>
       _map[key] ?? ValueNotifier<bool>(true);
-  static bool isOn(String key) => _map[key]?.value ?? true;
+  /// 低占用模式：一键关掉所有吃 GPU 的模糊/光效，并把全局时钟降到 5fps。
+  /// 用户要的是「资源压缩」而不是「把功能砍掉」，所以这里只是开关聚合，
+  /// 单项动画的勾选状态保持不变，关掉低占用模式还能原样回来。
+  static final lowGpu = ValueNotifier<bool>(false);
+
+  /// 低占用模式下强制关闭的效果
+  static const List<String> _heavyKeys = [
+    'blur',
+    'refraction',
+    'raytrace',
+    'water',
+    'sweep',
+    'particles',
+    'blobs',
+    'aurora',
+    'glow',
+    'breathing',
+    'audioglow',
+  ];
+
+  static bool isOn(String key) {
+    if (lowGpu.value && _heavyKeys.contains(key)) return false;
+    return _map[key]?.value ?? true;
+  }
 
   /// 兼容旧调用
   static ValueNotifier<bool> get glass => on('glass');
@@ -133,6 +156,7 @@ class Ui {
   ];
 
   static bool get perFrameActive {
+    if (lowGpu.value) return false;
     for (final k in _perFrameKeys) {
       if (_map[k]?.value ?? false) return true;
     }

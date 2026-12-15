@@ -128,6 +128,20 @@ class Native {
   static Future<Map<String, dynamic>> driverRestoreAsync(String dir) =>
       Isolate.run(() => _str1('driver_restore', dir));
 
+  /// AI 搜索（文件路径 → 本地规则/启发式证据）
+  static Future<Map<String, dynamic>> aiSearchAsync(String path) =>
+      Isolate.run(() => _str1('ai_search', path, cap: 32768));
+
+  /// 实时进程防护
+  static Map<String, dynamic> realtimeStart() =>
+      _callBuf('realtime_start') ?? <String, dynamic>{};
+  static Map<String, dynamic> realtimeStop() =>
+      _callBuf('realtime_stop') ?? <String, dynamic>{};
+  static Map<String, dynamic> realtimeStatus() =>
+      _callBuf('realtime_status', cap: 65536) ?? <String, dynamic>{};
+  static Future<Map<String, dynamic>> realtimeStatusAsync() =>
+      Isolate.run(() => realtimeStatus());
+
   /// 保存文本文件（CSV 导出）
   static Future<Map<String, dynamic>> saveTextAsync(String path, String content) =>
       Isolate.run(() => _str2('save_text', path, content));

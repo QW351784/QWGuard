@@ -2431,6 +2431,8 @@ class _ToolsPageState extends State<ToolsPage> {
     ('SMART 原始值', Icons.health_and_safety_rounded, '通电次数、写入量、温度、磨损', '硬件检测'),
     ('屏幕坏点测试', Icons.grid_on_rounded, '纯色轮播，找坏点/亮点/漏光', '硬件检测'),
     ('驱动列表', Icons.system_update_alt_rounded, '已安装驱动版本与签名状态', '硬件检测'),
+    ('AI 搜索', Icons.travel_explore_rounded, '输入文件路径，查哈希/规则/启发式证据', '系统优化'),
+    ('实时防护', Icons.radar_rounded, '新进程起来就按规则打分，默认开启', '系统优化'),
     ('启动项管理', Icons.toggle_on_rounded, '查看和管理开机启动的程序', '系统优化'),
     ('进程管理', Icons.bar_chart_rounded, '看谁在吃 CPU 和内存', '系统优化'),
     ('环境自检', Icons.verified_rounded, '检查本机环境是否完整', '系统优化'),
@@ -2621,6 +2623,12 @@ Get-CimInstance Win32_VideoController | Select-Object Name,CurrentHorizontalReso
           builder: (_) => const _DeadPixelTestPage(),
         ));
         break;
+      case 'AI 搜索':
+        await _aiSearch(context);
+        break;
+      case '实时防护':
+        await _realtimePanel(context);
+        break;
       case '驱动列表':
         await _psInfo(context, name, r'''
 Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
@@ -2715,6 +2723,107 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  /// AI 搜索：输入文件路径，本地算哈希 + 规则 + 启发式，给结论和证据
+  Future<void> _aiSearch(BuildContext context) async {
+    final ctrl = TextEditingController();
+    final path = await showDialog<String>(
+      context: context,
+      builder: (_) => QDialog(
+        icon: Icons.travel_explore_rounded,
+        title: 'AI 搜索（入侵排查）',
+        body: '填一个文件或程序的完整路径，本地查哈希黑名单、文件名规则、启发式特征和启动项。不上传任何东西。',
+        okText: '开始排查',
+        cancelText: '取消',
+        child: TextField(
+          controller: ctrl,
+          decoration: const InputDecoration(
+            hintText: r'例如 C:\Users\你\Downloads\setup.exe',
+            isDense: true,
+          ),
+        ),
+      ),
+    );
+    final p = (path ?? '').trim();
+    ctrl.dispose();
+    if (p.isEmpty || !context.mounted) return;
+
+    final r = await Native.aiSearchAsync(p);
+    if (!context.mounted) return;
+    final d = (r['data'] as Map?)?.cast<String, dynamic>() ?? <String, dynamic>{};
+    final ev = (d['evidence'] as List?)?.map((e) => '· $e').join('\n') ?? '';
+    final okFlag = r['success'] == true;
+    final body = okFlag
+        ? '结论：${d['verdict']}（${d['score']} 分）\n\n'
+            '${ev.isEmpty ? '· 没有命中任何规则或特征' : ev}\n\n'
+            '建议：${d['advice']}'
+        : '${r['message'] ?? '排查失败'}';
+    final sha = (d['sha256'] ?? '').toString();
+    await showDialog<void>(
+      context: context,
+      builder: (_) => QDialog(
+        icon: Icons.travel_explore_rounded,
+        title: 'QW 安全电脑管家 · AI 搜索',
+        body: '本地计算，路径与哈希不会上传',
+        okText: '知道了',
+        child: SelectableText(
+          '$body\n\n路径：$p${sha.isEmpty ? '' : '\nSHA-256：$sha'}',
+          style: const TextStyle(fontSize: 12, height: 1.6),
+        ),
+      ),
+    );
+  }
+
+  /// 实时防护面板：状态 + 最近事件 + 开关
+  Future<void> _realtimePanel(BuildContext context) async {
+    var r = await Native.realtimeStatusAsync();
+    if (!context.mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) {
+          final d = (r['data'] as Map?)?.cast<String, dynamic>() ?? <String, dynamic>{};
+          final on = d['enabled'] == true;
+          final events = (d['events'] as List?) ?? const [];
+          final body = StringBuffer()
+            ..writeln('状态：${on ? '已开启' : '已关闭'}')
+            ..writeln('轮询次数：${d['checks'] ?? 0}　监控进程：${d['watched'] ?? 0}')
+            ..writeln();
+          if (events.isEmpty) {
+            body.writeln('暂无命中事件。');
+          } else {
+            body.writeln('最近 ${events.length} 条：');
+            for (final e in events.take(15)) {
+              final m = (e as Map).cast<String, dynamic>();
+              body.writeln('· [${m['score']}] ${m['name']} → ${m['path']}');
+            }
+          }
+          return QDialog(
+            icon: Icons.radar_rounded,
+            title: 'QW 安全电脑管家 · 实时防护',
+            body: '只在本机按规则打分并记录，不主动结束进程',
+            okText: on ? '关闭防护' : '开启防护',
+            cancelText: '刷新',
+            child: SelectableText(
+              body.toString(),
+              style: const TextStyle(fontSize: 12, height: 1.6),
+            ),
+            onOk: () async {
+              if (on) {
+                Native.realtimeStop();
+              } else {
+                Native.realtimeStart();
+              }
+              final sp = await SharedPreferences.getInstance();
+              await sp.setBool('realtime_on', !on);
+              final nr = await Native.realtimeStatusAsync();
+              if (ctx.mounted) setS(() => r = nr);
+            },
+          );
+        },
       ),
     );
   }
@@ -4372,6 +4481,15 @@ class _SettingsPageState extends State<SettingsPage> {
                 _settingSearch(),
                 _section('外观与动画'),
                 _anchored('实时帧耗时', _perfRow()),
+                _anchored('低占用模式', _switchRow(
+                  Icons.energy_savings_leaf_rounded,
+                  '低占用模式（关模糊/光效，GPU 明显下降）',
+                  Ui.lowGpu.value,
+                  (v) async {
+                    setState(() => Ui.lowGpu.value = v);
+                    _saveBool('ui_lowgpu', v);
+                  },
+                )),
                 _anchored('界面主题', _themeRow()),
                 _anchored('材质与玻璃', _materialRow()),
                 for (final a in Ui.anims) _anchored('动画 · ${a.zh}', _animRow(a)),

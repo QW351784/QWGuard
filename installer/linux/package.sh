@@ -16,7 +16,7 @@ APP="QWGuard"
 
 # ---------- tar.gz ----------
 TAR="$OUT/QWGuard-Linux-${DEB_ARCH}-${VERSION}.tar.gz"
-tar -C "$(dirname "$BUNDLE")" -czf "$TAR" "$(basename "$BUNDLE")"
+tar -C "$(dirname "$BUNDLE")" -I "gzip -9" -cf "$TAR" "$(basename "$BUNDLE")"
 echo "tar: $TAR ($(stat -c%s "$TAR") bytes)"
 
 # ---------- deb ----------
@@ -67,5 +67,5 @@ Description: QW 安全电脑管家
 CTRL
 
 DEB="$OUT/QWGuard-Linux-${DEB_ARCH}-${VERSION}.deb"
-dpkg-deb --root-owner-group -Zxz --build "$ROOT" "$DEB" >/dev/null
+dpkg-deb --root-owner-group -Zxz -z9 --build "$ROOT" "$DEB" >/dev/null
 echo "deb: $DEB ($(stat -c%s "$DEB") bytes)"

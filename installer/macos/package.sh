@@ -22,7 +22,7 @@ trap 'rm -rf "$STAGE"' EXIT
 cp -a "$APP" "$STAGE/"
 ln -s /Applications "$STAGE/Applications"
 if command -v hdiutil >/dev/null 2>&1; then
-  hdiutil create -volname "QWGuard" -srcfolder "$STAGE" -ov -format UDZO "$DMG" >/dev/null
+  hdiutil create -volname "QWGuard" -srcfolder "$STAGE" -ov -format UDZO -imagekey zlib-level=9 "$DMG" >/dev/null
   echo "dmg: $DMG ($(stat -f%z "$DMG") bytes)"
 else
   echo "hdiutil 不可用，跳过 dmg" >&2

@@ -164,7 +164,7 @@ jobs:
         run: |
           $rel = 'app\build\windows\arm64\runner\Release'
           if (Test-Path 'payload-arm64.zip') { Remove-Item 'payload-arm64.zip' -Force }
-          Compress-Archive -Path "$rel\*" -DestinationPath 'payload-arm64.zip' -CompressionLevel Optimal
+          Compress-Archive -Path "$rel\*" -DestinationPath 'payload-arm64.zip' -CompressionLevel SmallestSize
           $setup = 'native\target\aarch64-pc-windows-msvc\release\qw_setup.exe'
           if (-not (Test-Path $setup)) { throw "ARM64 qw_setup.exe missing: $setup" }
           $out = 'QWGuard-Setup-1.3.0-arm64.exe'

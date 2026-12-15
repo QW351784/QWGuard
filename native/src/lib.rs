@@ -1810,6 +1810,302 @@ pub extern "C" fn driver_restore(src: *const c_char, buf: *mut u8, len: usize) -
     })
 }
 
+/// 该路径是否出现在 HKCU/HKLM 的 Run 启动项里（AI 搜索用，只读不写）
+fn run_key_contains(path: &str) -> bool {
+    #[cfg(windows)]
+    {
+        let low = path.to_ascii_lowercase();
+        for key in [
+            r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
+            r"HKLM\Software\Microsoft\Windows\CurrentVersion\Run",
+            r"HKLM\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run",
+        ] {
+            if let Ok(o) = crate::proc::cmd("reg").args(["query", key]).output() {
+                let txt = String::from_utf8_lossy(&o.stdout).to_ascii_lowercase();
+                if txt.contains(&low) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        false
+    }
+}
+
+/// AI 搜索（入侵排查）：输入一个文件路径，把可疑证据一次性摆出来——
+/// 哈希命中、文件名规则、启发式分数、PE 结构、数字签名缺失、是否在启动项里。
+/// 这些都在本地算，不联网、不上传路径。
+#[no_mangle]
+pub extern "C" fn ai_search(path: *const c_char, buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        let Some(raw) = cstr(path) else {
+            return fail(buf, len, -1, "请输入文件路径");
+        };
+        let p = raw.trim().trim_matches('"');
+        if p.is_empty() {
+            return fail(buf, len, -1, "请输入文件路径");
+        }
+        let pb = PathBuf::from(p);
+        let md = match fs::metadata(&pb) {
+            Ok(m) => m,
+            Err(e) => return fail(buf, len, -3, &format!("路径不可读: {e}")),
+        };
+
+        let is_dir = md.is_dir();
+        let size = md.len();
+        let mtime_ms = md
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        let name = pb
+            .file_name()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_default();
+        let ext = pb
+            .extension()
+            .map(|s| s.to_string_lossy().to_lowercase())
+            .unwrap_or_default();
+
+        let mut evidence: Vec<String> = Vec::new();
+        let mut score: u32 = 0;
+        let mut digest = String::new();
+
+        if !is_dir {
+            if let Ok(h) = crate::engines::sha256_file(&pb) {
+                digest = h;
+            }
+            // 1) 哈希黑名单
+            if !digest.is_empty() && crate::engines::hash_hit(&digest) {
+                score += 10;
+                evidence.push(format!(
+                    "哈希命中内置黑名单：{}…",
+                    &digest[..digest.len().min(16)]
+                ));
+            }
+            // 2) 文件名规则
+            if let Some(rule) = crate::engines::name_hit(&name) {
+                score += 6;
+                evidence.push(format!("文件名命中规则：{rule}"));
+            }
+            // 3) 启发式（与查杀同一套加权评分）
+            let (hit, threats, heur) = crate::engines::heuristic_scan_scored(p);
+            score += heur;
+            if hit {
+                evidence.push(format!("启发式判定可疑（{heur} 分，阈值 6）"));
+            } else if heur > 0 {
+                evidence.push(format!("弱信号 {heur} 分，未达阈值"));
+            }
+            for t in threats.iter().take(6) {
+                evidence.push(format!("特征：{t}"));
+            }
+            // 4) 常见伪装：双扩展名、系统目录里放的可执行文件
+            let dots = name.matches('.').count();
+            if dots >= 2 {
+                evidence.push("文件名含多个扩展名（常见伪装手法）".to_string());
+            }
+            let low = p.to_ascii_lowercase();
+            if (low.contains("\\temp\\") || low.contains("\\downloads\\"))
+                && matches!(ext.as_str(), "exe" | "dll" | "scr" | "bat" | "ps1" | "js" | "vbs")
+            {
+                score += 2;
+                evidence.push("可执行文件位于临时/下载目录".to_string());
+            }
+        }
+
+        let exists_in_run = run_key_contains(p);
+        if exists_in_run {
+            score += 5;
+            evidence.push("该路径出现在开机启动项中".to_string());
+        }
+
+        let (verdict, advice) = if score >= 10 {
+            ("高危", "建议立即隔离并做全盘扫描；不要双击运行。")
+        } else if score >= 6 {
+            ("可疑", "建议上传哈希到多引擎复核，或在隔离区里先隔离再观察。")
+        } else if score >= 2 {
+            ("低风险", "有几条弱信号，先看特征列表，多数是加壳或安装包。")
+        } else {
+            ("未发现异常", "本地规则与启发式都没命中，但不能代替多引擎扫描。")
+        };
+
+        ok(
+            buf,
+            len,
+            "AI 搜索完成",
+            serde_json::json!({
+                "path": p,
+                "name": name,
+                "ext": ext,
+                "is_dir": is_dir,
+                "size": size,
+                "mtime_ms": mtime_ms,
+                "sha256": digest,
+                "score": score,
+                "verdict": verdict,
+                "advice": advice,
+                "evidence": evidence,
+                "online": false,
+                "note": "全部在本地计算，路径与哈希不会上传",
+            }),
+        )
+    })
+}
+
+// ===== 实时进程防护 =====
+// 只做「新进程起来时按文件名规则 + 路径特征打分」，命中就记事件，
+// 不主动杀进程（误杀成本太高）。线程 3 秒一轮，本身几乎不吃 CPU。
+static RT_ON: AtomicBool = AtomicBool::new(false);
+static RT_STATE: OnceLock<Mutex<RtState>> = OnceLock::new();
+
+struct RtState {
+    seen: std::collections::HashMap<u32, String>,
+    events: std::collections::VecDeque<(u64, String, String, u32)>,
+    checks: u64,
+}
+
+fn rt_state() -> &'static Mutex<RtState> {
+    RT_STATE.get_or_init(|| {
+        Mutex::new(RtState {
+            seen: std::collections::HashMap::new(),
+            events: std::collections::VecDeque::new(),
+            checks: 0,
+        })
+    })
+}
+
+fn rt_loop() {
+    let mut sys = System::new();
+    loop {
+        if !RT_ON.load(Ordering::Relaxed) {
+            std::thread::sleep(std::time::Duration::from_secs(2));
+            continue;
+        }
+        sys.refresh_processes();
+        let now = crate::util::now_millis();
+        let mut fresh: Vec<(u32, String, String)> = Vec::new();
+        {
+            let mut st = rt_state().lock().unwrap_or_else(|e| e.into_inner());
+            st.checks += 1;
+            let st_ptr = &mut *st;
+            for (pid, p) in sys.processes() {
+                let pid = pid.as_u32();
+                if st_ptr.seen.contains_key(&pid) {
+                    continue;
+                }
+                let exe = p
+                    .exe()
+                    .map(|e| e.to_string_lossy().to_string())
+                    .unwrap_or_default();
+                st_ptr.seen.insert(pid, exe.clone());
+                if exe.is_empty() {
+                    continue;
+                }
+                let name = p.name().to_string();
+                fresh.push((pid, name, exe));
+            }
+            // 进程退出要清理，不然 seen 会一直涨
+            let alive: std::collections::HashSet<u32> =
+                sys.processes().keys().map(|p| p.as_u32()).collect();
+            st_ptr.seen.retain(|k, _| alive.contains(k));
+        }
+        for (pid, name, exe) in fresh {
+            let mut score = 0u32;
+            let mut reason = String::new();
+            if let Some(r) = crate::engines::name_hit(&name) {
+                score += 6;
+                reason = format!("文件名命中规则 {r}");
+            }
+            let low = exe.to_ascii_lowercase();
+            if low.contains("\\temp\\") || low.contains("\\downloads\\") {
+                score += 3;
+                reason = if reason.is_empty() {
+                    "从临时/下载目录启动".to_string()
+                } else {
+                    format!("{reason}；从临时/下载目录启动")
+                };
+            }
+            if low.contains("\\appdata\\local\\temp\\") {
+                score += 2;
+            }
+            if score > 0 {
+                let mut st = rt_state().lock().unwrap_or_else(|e| e.into_inner());
+                if st.events.len() >= 200 {
+                    st.events.pop_front();
+                }
+                st.events.push_back((now, name, exe, score));
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_secs(3));
+    }
+}
+
+/// 打开实时进程防护（默认开启，可关）
+#[no_mangle]
+pub extern "C" fn realtime_start(buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        let first = !RT_ON.swap(true, Ordering::Relaxed);
+        if first {
+            std::thread::Builder::new()
+                .name("qw-realtime".into())
+                .spawn(rt_loop)
+                .ok();
+        }
+        ok(
+            buf,
+            len,
+            "实时防护已开启",
+            serde_json::json!({ "enabled": true }),
+        )
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn realtime_stop(buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        RT_ON.store(false, Ordering::Relaxed);
+        ok(
+            buf,
+            len,
+            "实时防护已关闭",
+            serde_json::json!({ "enabled": false }),
+        )
+    })
+}
+
+/// 实时防护状态 + 最近事件（最多 50 条）
+#[no_mangle]
+pub extern "C" fn realtime_status(buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        let st = rt_state().lock().unwrap_or_else(|e| e.into_inner());
+        let events: Vec<Value> = st
+            .events
+            .iter()
+            .rev()
+            .take(50)
+            .map(|(t, n, p, s)| {
+                serde_json::json!({ "time_ms": t, "name": n, "path": p, "score": s })
+            })
+            .collect();
+        ok(
+            buf,
+            len,
+            "实时防护状态",
+            serde_json::json!({
+                "enabled": RT_ON.load(Ordering::Relaxed),
+                "checks": st.checks,
+                "watched": st.seen.len(),
+                "events": events,
+            }),
+        )
+    })
+}
+
 /// 保存文本文件（CSV 导出用）：路径 + 内容，UTF-8 带 BOM，
 /// 这样 Excel 双击打开中文表头不会乱码。
 #[no_mangle]

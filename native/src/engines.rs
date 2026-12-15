@@ -58,6 +58,27 @@ fn hash_rules() -> &'static RwLock<Vec<String>> {
     HASH_RULES.get_or_init(|| RwLock::new(load_hash_rules()))
 }
 
+/// 哈希是否命中黑名单（AI 搜索用）
+pub(crate) fn hash_hit(digest: &str) -> bool {
+    let d = digest.to_ascii_lowercase();
+    hash_rules()
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .any(|h| h.eq_ignore_ascii_case(&d))
+}
+
+/// 文件名是否命中规则（AI 搜索用）
+pub(crate) fn name_hit(name: &str) -> Option<String> {
+    let low = name.to_ascii_lowercase();
+    for r in name_rules().read().unwrap_or_else(|e| e.into_inner()).iter() {
+        if low.contains(&r.to_ascii_lowercase()) {
+            return Some(r.clone());
+        }
+    }
+    None
+}
+
 /// 规则文件变化后调用（导入、首次生成内置规则）
 pub(crate) fn reload_rules() {
     let names = load_name_rules();
