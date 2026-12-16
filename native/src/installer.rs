@@ -848,6 +848,21 @@ pub extern "C" fn install_run(
         }
 
         set_progress(1.0, "安装完成", "", total_files, total_files);
+        // ④ 安装后复核：复制完再对「已落盘的目标目录」跑一遍 manifest。
+        //    ③ 之前校验的是安装包本身；从安装包到目标目录这段窗口里，
+        //    文件可能被杀软误删、被另一个进程覆盖、或者磁盘写入出错。
+        //    这一步就是把「装上去的」和「应该装上去的」再对一次，不一致就不报成功。
+        let installed_verified = match verify_manifest(&to) {
+            Ok(n) => n,
+            Err(e) => {
+                return fail(
+                    buf,
+                    len,
+                    -4,
+                    &format!("安装后文件校验失败：{e}。文件可能已被其它程序改动，请重新安装"),
+                )
+            }
+        };
         ok(
             buf,
             len,
@@ -857,6 +872,7 @@ pub extern "C" fn install_run(
                 "copied": copied,
                 "bytes": bytes,
                 "verified": verified,
+                "installed_verified": installed_verified,
                 "warnings": warnings
             }),
         )
