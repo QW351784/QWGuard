@@ -2588,10 +2588,13 @@ pub extern "C" fn usb_audit(letter: *const c_char, buf: *mut u8, len: usize) -> 
                         risk = "高";
                         why.push(format!("文件名命中规则 {r}"));
                     }
-                    if let Ok(h) = crate::engines::sha256_file(&p) {
-                        if crate::engines::hash_hit(&h) {
-                            risk = "高";
-                            why.push("哈希命中黑名单".to_string());
+                    // 黑名单为空就不必把 U 盘上每个文件都读一遍算哈希
+                    if !crate::engines::hash_rules_empty() {
+                        if let Ok(h) = crate::engines::sha256_file(&p) {
+                            if crate::engines::hash_hit(&h).is_some() {
+                                risk = "高";
+                                why.push("哈希命中黑名单".to_string());
+                            }
                         }
                     }
                     if risk != "低" {
