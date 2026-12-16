@@ -117,10 +117,8 @@ class Ui {
   /// 只走重绘、不走 widget 重建；几十个玻璃控件叠加时也不会各开一个 vsync。
   static final ValueNotifier<double> tick = ValueNotifier<double>(0);
 
-  /// 慢速时钟：极光（62 秒一个周期）和背景光斑（20 秒）用。
-  /// 这两种每帧只移动 1~2 像素，160ms 一帧已经过度刷新；降到 320ms 后
-  /// 每帧位移约 3px，而且是柔光边缘，肉眼看不出差别，填充开销直接减半。
-  /// 辉光（3 秒周期）呼吸感强，仍走上面的快时钟。
+  /// 慢速时钟（320ms）：极光（62s 周期）和背景光斑（20s）用。
+  /// 每帧位移约 3px、柔光边缘，看不出差别；辉光周期 3s，仍走快时钟。
   static final ValueNotifier<double> tickSlow = ValueNotifier<double>(0);
 
   /// 是否进入「静止省电」：用户 2 秒没操作就把全局时钟停掉，
@@ -191,11 +189,4 @@ class Ui {
     return false;
   }
 
-  /// 慢速时钟有没有人听（极光/光斑开着就会听）。
-  /// 主程序的定时器据此决定要不要顺带推进慢时钟。
-  static bool get slowActive {
-    if (lowGpu.value) return false;
-    return (_map['aurora']?.value ?? false) ||
-        (_map['blobs']?.value ?? false);
-  }
 }
