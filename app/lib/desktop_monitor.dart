@@ -1,11 +1,9 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:window_manager/legacy.dart';
 
-import 'api.dart';
 import 'bridge.dart';
 import 'state.dart';
 

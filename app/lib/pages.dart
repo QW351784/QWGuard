@@ -1017,21 +1017,6 @@ class _ScanPageState extends State<ScanPage> {
     if (mounted) setState(() {});
   }
 
-  Future<void> _wl(bool add) async {
-    final p = _pathCtrl.text.trim();
-    if (p.isEmpty) return;
-    if (!await strictAuth(context, add ? '添加信任文件' : '移除信任文件')) return;
-    final r = add ? Api.whitelistAdd(p) : Api.whitelistRemove(p);
-    if (!mounted) return;
-    setState(() {
-      _wlCount = ((r['data'] is Map ? r['data']['count'] : _wlCount) as num?)
-              ?.toInt() ??
-          _wlCount;
-    });
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(r['message']?.toString() ?? '')));
-  }
-
   Future<void> _runScan(
     Future<Map<String, dynamic>> Function() task,
     String stage,
@@ -1238,7 +1223,6 @@ class _ScanPageState extends State<ScanPage> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final hashes = (_rules['hashes'] as num?)?.toInt() ?? 0;
     final names = (_rules['names'] as num?)?.toInt() ?? 0;
-    final yara = _rules['yara'] == true;
     return LiquidGlass(
       radius: 26,
       padding: const EdgeInsets.all(14),
@@ -1332,22 +1316,6 @@ class _ScanPageState extends State<ScanPage> {
       _toastScan(r['message']?.toString() ?? '导入失败');
     }
     _loadRules();
-  }
-
-  void _alert(BuildContext ctx, String title, String msg) {
-    showDialog(
-      context: ctx,
-      builder: (_) => AlertDialog(
-        title: Text(title),
-        content: Text(msg),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(_),
-            child: const Text('知道了'),
-          ),
-        ],
-      ),
-    );
   }
 
   void _toastScan(String m) {
@@ -4520,7 +4488,6 @@ class _SettingsPageState extends State<SettingsPage> {
   String _current = '1.3.0';
   String _updateMsg = '';
   List<String> _wl = [];
-  String _runtimeMsg = '';
   String _installMsg = '';
   String _usbMsg = '';
   String _cpuMsg = '';
@@ -4719,21 +4686,6 @@ class _SettingsPageState extends State<SettingsPage> {
         _silentUpdate = d['silent_update'] != false;
       }
     });
-  }
-
-  Future<void> _setGlass(bool v) async {
-    Ui.glass.value = v;
-    final sp = await SharedPreferences.getInstance();
-    await sp.setBool('ui_glass', v);
-    if (Platform.isWindows) {
-      try {
-        await Window.setEffect(
-          effect: currentMatStyle() == MatStyle.solid
-              ? WindowEffect.solid
-              : WindowEffect.mica,
-        );
-      } catch (_) {}
-    }
   }
 
   Future<void> _saveBool(String key, bool v) async {

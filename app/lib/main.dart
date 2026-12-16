@@ -758,8 +758,8 @@ class _ShellState extends State<Shell>
 
   Future<void> _pollUsb() async {
     if (!mounted) return;
-    // 枚举可移动盘会走 WMI / SetupAPI，放在 UI isolate 会周期性卡住主线程。
-    final r = await Isolate.run(() => Api.usb());
+    // usb_check 现在直接调 kernel32（微秒级），不用再每 3 秒开一次 isolate。
+    final r = Api.usb();
     if (!mounted) return;
     if (r['success'] != true || r['data'] is! Map) return;
     final list = ((r['data']['drives'] as List?) ?? const [])
@@ -1517,72 +1517,6 @@ class _LazyPageStack extends StatelessWidget {
     return Opacity(
       opacity: opacity,
       child: Transform.translate(offset: Offset(dx, 0), child: page),
-    );
-  }
-}
-
-class _WindowBar extends StatelessWidget {
-  const _WindowBar();
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    Widget btn(IconData icon, VoidCallback onTap) => InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(8),
-          child: Padding(
-            padding: const EdgeInsets.all(8),
-            child: Icon(icon, size: 14),
-          ),
-        );
-
-    return SizedBox(
-      height: 36,
-      child: Row(
-        children: [
-          Expanded(
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onPanStart: (_) {
-                if (Platform.isWindows) windowManager.startDragging();
-              },
-              onDoubleTap: () async {
-                if (!Platform.isWindows) return;
-                if (await windowManager.isMaximized()) {
-                  windowManager.unmaximize();
-                } else {
-                  windowManager.maximize();
-                }
-              },
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Padding(
-                  padding: const EdgeInsets.only(left: 16),
-                  child: Text(
-                    'QW 安全电脑管家',
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: isDark ? Colors.white38 : Colors.black38,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-          if (Platform.isWindows) ...[
-            btn(Icons.remove_rounded, () => windowManager.minimize()),
-            btn(Icons.crop_square_rounded, () async {
-              if (await windowManager.isMaximized()) {
-                windowManager.unmaximize();
-              } else {
-                windowManager.maximize();
-              }
-            }),
-            btn(Icons.close_rounded, () => windowManager.close()),
-            const SizedBox(width: 8),
-          ],
-        ],
-      ),
     );
   }
 }

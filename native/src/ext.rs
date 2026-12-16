@@ -490,48 +490,80 @@ struct UsbDrive {
     risk: bool,
 }
 
+/// 枚举可移动盘：直接调 kernel32，不再起 PowerShell 跑 Get-Volume。
+/// 原来每 3 秒一次 PowerShell 冷启动（几百毫秒 + WMI 查询），是后台最大的
+/// CPU/磁盘开销之一；Win32 这组调用是纯内存操作，微秒级。
+#[cfg(windows)]
+fn removable_drives_win() -> Vec<UsbDrive> {
+    use windows::core::PCWSTR;
+    use windows::Win32::Storage::FileSystem::{
+        GetDiskFreeSpaceExW, GetDriveTypeW, GetLogicalDrives, GetVolumeInformationW,
+    };
+    let mut out = Vec::new();
+    let mask = unsafe { GetLogicalDrives() };
+    for i in 0..26u32 {
+        if mask & (1u32 << i) == 0 {
+            continue;
+        }
+        let c = (b'A' + i as u8) as char;
+        let root: Vec<u16> = format!("{c}:\\")
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
+        let rootw = PCWSTR(root.as_ptr());
+        if unsafe { GetDriveTypeW(rootw) } != 2 {
+            // DRIVE_REMOVABLE
+            continue;
+        }
+        let mut label_buf = [0u16; 129];
+        let mut fs_buf = [0u16; 33];
+        let (label, filesystem) = unsafe {
+            match GetVolumeInformationW(
+                rootw,
+                Some(&mut label_buf),
+                None,
+                None,
+                None,
+                Some(&mut fs_buf),
+            ) {
+                Ok(()) => (
+                    String::from_utf16_lossy(
+                        &label_buf[..label_buf.iter().position(|&x| x == 0).unwrap_or(0)],
+                    ),
+                    String::from_utf16_lossy(
+                        &fs_buf[..fs_buf.iter().position(|&x| x == 0).unwrap_or(0)],
+                    ),
+                ),
+                Err(_) => (String::new(), String::new()),
+            }
+        };
+        let mut total: u64 = 0;
+        let _ = unsafe { GetDiskFreeSpaceExW(rootw, None, Some(&mut total), None) };
+        let autorun = Path::new(&format!("{c}:\\autorun.inf")).exists();
+        out.push(UsbDrive {
+            letter: format!("{c}:"),
+            label,
+            size_gb: round1(total as f32 / 1073741824.0),
+            filesystem,
+            autorun,
+            risk: autorun,
+        });
+    }
+    out
+}
+
+#[cfg(not(windows))]
+fn removable_drives_win() -> Vec<UsbDrive> {
+    Vec::new()
+}
+
 #[no_mangle]
 pub extern "C" fn usb_check(buf: *mut u8, len: usize) -> i32 {
     crate::ffi_guard!(buf, len, {
         let mut drives = Vec::new();
 
         if cfg!(windows) {
-            let script = "Get-Volume | Where-Object {$_.DriveType -eq 'Removable'} | Select-Object DriveLetter,FileSystemLabel,Size,FileSystem | ConvertTo-Json -Compress";
-            if let Ok(v) = crate::proc::ps_json(script) {
-                let list = match v {
-                    Value::Array(a) => a,
-                    other => vec![other],
-                };
-                for item in list {
-                    let letter = item
-                        .get("DriveLetter")
-                        .and_then(|x| x.as_str())
-                        .unwrap_or("")
-                        .to_string();
-                    if letter.is_empty() {
-                        continue;
-                    }
-                    let autorun = Path::new(&format!("{letter}:\\autorun.inf")).exists();
-                    let size_gb = item.get("Size").and_then(|x| x.as_f64()).unwrap_or(0.0) as f32
-                        / 1073741824.0;
-                    drives.push(UsbDrive {
-                        letter: format!("{letter}:"),
-                        label: item
-                            .get("FileSystemLabel")
-                            .and_then(|x| x.as_str())
-                            .unwrap_or("")
-                            .to_string(),
-                        size_gb: round1(size_gb),
-                        filesystem: item
-                            .get("FileSystem")
-                            .and_then(|x| x.as_str())
-                            .unwrap_or("")
-                            .to_string(),
-                        autorun,
-                        risk: autorun,
-                    });
-                }
-            }
+            drives = removable_drives_win();
         } else {
             if let Ok(text) = fs::read_to_string("/proc/mounts") {
                 for line in text.lines() {
