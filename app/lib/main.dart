@@ -489,6 +489,7 @@ class _ShellState extends State<Shell>
   final Set<int> _visited = {0};
   bool _oobe = true;
   Timer? _tickerTimer;
+  int _tickCount = 0;
   Timer? _idleTimer;
   Timer? _freezeTimer;
   Timer? _usbWatch;
@@ -515,8 +516,12 @@ class _ShellState extends State<Shell>
   late final AnimationController _pageAnim = AnimationController(
     vsync: this,
     value: 1.0,
-    duration: const Duration(milliseconds: 320),
+    duration: const Duration(milliseconds: 360),
   );
+
+  /// 上一个页面：切换动画期间它要退场（淡出 + 反向滑出），结束后才彻底离屏。
+  /// 没有它的话旧页是瞬间消失的，只剩新页淡入，看着像「闪了一下」。
+  int? _prevIndex;
 
   /// 墙钟时钟：只在启动时归零，之后一直往前走。
   /// 用它而不是 Ticker 的 elapsed，是因为窗口最小化 / 失焦 / 被系统挂起时
@@ -709,12 +714,17 @@ class _ShellState extends State<Shell>
     // 管家不该还在后台每 100ms 重绘呼吸光/光斑。
     final need = Ui.perFrameActive && !_animPaused && !_idle;
     if (need && _tickerTimer == null) {
-      // 环境光效统一 10fps。这些效果本身是 6~20 秒的慢周期，30fps 和 10fps
-      // 肉眼几乎分不出来，但整窗重绘次数降到三分之一。页面切换/按钮回弹
-      // 仍由各自的 AnimationController 跑 60fps，不受影响。
+      // 环境光效统一 6.25fps（160ms）。这些效果本身是 3~62 秒的慢周期，
+      // 30fps 和 6fps 肉眼几乎分不出来，但整窗重绘次数降到五分之一。
+      // 页面切换/按钮回弹仍由各自的 AnimationController 跑 60fps，不受影响。
       _tickerTimer = Timer.periodic(const Duration(milliseconds: 160), (_) {
-        if (!Ui.tick.hasListeners) return;
-        Ui.tick.value = _clock.elapsedMicroseconds / 1000000.0;
+        final t = _clock.elapsedMicroseconds / 1000000.0;
+        // 没人在听时 ValueNotifier 的赋值只是更新一个 double，不触发任何重绘，
+        // 所以不必再判 hasListeners（省下的两次 protected 访问就是两次空判断）。
+        Ui.tick.value = t;
+        // 极光/光斑走慢时钟：每两拍推一次，等于 320ms 一帧
+        _tickCount++;
+        if (_tickCount.isEven) Ui.tickSlow.value = t;
         _pollAudioLevel();
       });
     } else if (!need && _tickerTimer != null) {
@@ -784,10 +794,11 @@ class _ShellState extends State<Shell>
     if (i == _index) return;
     _wakeAnim();
     setState(() {
+      _prevIndex = _index;
       _index = i;
       _visited.add(i);
     });
-    _pageAnim.duration = Ui.dur('pageTransition', 320);
+    _pageAnim.duration = Ui.dur('pageTransition', 360);
     _pageAnim.forward(from: 0);
   }
 
@@ -856,6 +867,7 @@ class _ShellState extends State<Shell>
     _wakeAnim();
     final v = _clock.elapsedMicroseconds / 1000000.0;
     if ((v - Ui.tick.value).abs() > 0.001) Ui.tick.value = v;
+    if ((v - Ui.tickSlow.value).abs() > 0.001) Ui.tickSlow.value = v;
     if (mounted) setState(() {});
   }
 
@@ -1290,29 +1302,16 @@ class _ShellState extends State<Shell>
                   // 扫描进度、清理进度、已读到的硬件信息都留在原页面。
                   // 之前切到「工具合集」扫描就停、切回来进度归零，就是 AnimatedSwitcher
                   // 把页面 dispose 掉了。
-                  child: AnimatedBuilder(
-                    animation: _pageAnim,
-                    child: _LazyPageStack(
-                      index: _index,
-                      visited: _visited,
-                      onNavigate: _switchPage,
-                    ),
-                    builder: (_, child) {
-                      // 动画结束后直接返回 child，不再保留 Opacity / Transform
-                      // 两层合成层；否则静态页面每帧都要多走一次离屏合成。
-                      if (_pageAnim.isCompleted) return child!;
-                      final v = Curves.easeOutCubic.transform(_pageAnim.value);
-                      return Opacity(
-                        opacity: 0.72 + 0.28 * v,
-                        child: Transform.translate(
-                          offset: Offset(0, 16 * (1 - v)),
-                          child: Transform.scale(
-                            scale: 0.985 + 0.015 * v,
-                            child: child,
-                          ),
-                        ),
-                      );
-                    },
+                  // 切换动画下沉到 _LazyPageStack 里逐页处理：
+                  // 旧页退场、新页入场各自算自己的透明度和位移。
+                  // 以前是把整栈套一层 Opacity/Transform，旧页瞬间消失，
+                  // 而且两个页面叠在一起淡，交叉处会发灰。
+                  child: _LazyPageStack(
+                    index: _index,
+                    prevIndex: _prevIndex,
+                    visited: _visited,
+                    onNavigate: _switchPage,
+                    anim: _pageAnim,
                   ),
                 ),
               ),
@@ -1436,13 +1435,17 @@ class _ShellState extends State<Shell>
 /// 但后台页面的 AnimationController 不再跟着 vsync 空转。
 class _LazyPageStack extends StatelessWidget {
   final int index;
+  final int? prevIndex;
   final Set<int> visited;
   final ValueChanged<int> onNavigate;
+  final Animation<double> anim;
 
   _LazyPageStack({
     required this.index,
+    required this.prevIndex,
     required this.visited,
     required this.onNavigate,
+    required this.anim,
   });
 
   late final List<Widget> _pages = <Widget>[
@@ -1458,19 +1461,63 @@ class _LazyPageStack extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        for (var i = 0; i < _pages.length; i++)
-          if (visited.contains(i))
-            Offstage(
-              offstage: i != index,
-              child: TickerMode(
-                enabled: i == index,
-                child: RepaintBoundary(child: _pages[i]),
+    return AnimatedBuilder(
+      animation: anim,
+      builder: (context, _) {
+        final prev = prevIndex;
+        final running = !anim.isCompleted && prev != null && prev != index;
+        // 方向跟着 Dock 的点击顺序走：点右边的页，新页从右边进来。
+        final dir = (prev != null && index < prev) ? -1.0 : 1.0;
+        final v = Curves.easeOutCubic.transform(anim.value);
+        // 绘制顺序：先画旧页，再画新页，最后才是其余离屏页。
+        // Stack 按 children 顺序叠放，如果直接按索引升序排，
+        // 从设置页（7）跳回首页（0）时旧页排在上面，退场时会把正在淡入的
+        // 新页盖掉一半 —— 从左往右切没问题，反过来切就是 bug。
+        // 退场页的索引；不在切换动画里就是 -1，后面比较时不用再判空。
+        final prevIdx = running ? prev : -1;
+        final order = <int>[
+          if (prevIdx >= 0) prevIdx,
+          index,
+          for (var i = 0; i < _pages.length; i++)
+            if (visited.contains(i) && i != index && i != prevIdx) i,
+        ];
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            for (final i in order)
+              // 仍然全部挂在树上（Offstage），页面 State 不丢：
+              // 扫描进度、清理进度、已读到的硬件信息切回来都还在。
+              Offstage(
+                offstage: i != index && i != prevIdx,
+                child: _pageAt(i, v, running, dir),
               ),
-            ),
-      ],
+          ],
+        );
+      },
+    );
+  }
+
+  /// 单页的进/退场。动画跑完之后直接返回页面本体，
+  /// 不留 Opacity / Transform 这两层合成层 —— 静态页面每多一层离屏合成都是白烧 GPU。
+  Widget _pageAt(int i, double v, bool running, double dir) {
+    final isNew = i == index;
+    // 退场的那一页在动画前半段淡出，入场的那一页从 35% 起淡入，
+    // 两者只有一小段重叠：既不是硬切，也不会两层半透明叠出一片灰。
+    final t = isNew
+        ? ((v - 0.35) / 0.65).clamp(0.0, 1.0)
+        : (v / 0.45).clamp(0.0, 1.0);
+    final opacity = isNew ? t : 1.0 - t;
+    final dx = isNew ? dir * 30 * (1 - t) : -dir * 18 * t;
+
+    final page = TickerMode(
+      // 退场那一页的动画控制器要继续跑完，强制 enabled
+      enabled: isNew || running,
+      child: RepaintBoundary(child: _pages[i]),
+    );
+    if (!running || (opacity >= 0.999 && dx.abs() < 0.01)) return page;
+    return Opacity(
+      opacity: opacity,
+      child: Transform.translate(offset: Offset(dx, 0), child: page),
     );
   }
 }
@@ -1693,8 +1740,8 @@ class _Dock extends StatelessWidget {
                 I18n.t('hw'),
                 I18n.t('clean'),
                 I18n.t('scan'),
-                '白名单',
-                '隔离库',
+                I18n.t('whitelist'),
+                I18n.t('quarantineTab'),
                 I18n.t('tools'),
               ][i],
               selected: index == i,
@@ -1710,7 +1757,7 @@ class _Dock extends StatelessWidget {
           ),
           _DockItem(
             icon: Icons.search_rounded,
-            label: '搜索',
+            label: I18n.t('search'),
             selected: false,
             onTap: onSearch,
           ),
@@ -1749,12 +1796,15 @@ class _DockItem extends StatefulWidget {
 
 class _DockItemState extends State<_DockItem> {
   bool _hover = false;
+  bool _down = false;
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    // 选中色跟随主题色：以前写死 0xFF2F7BFF，换了主题色 Dock 选中项还是蓝的
+    final primary = Theme.of(context).colorScheme.primary;
     final fg = widget.selected
-        ? const Color(0xFF2F7BFF)
+        ? primary
         : (isDark ? Colors.white70 : Colors.black54);
 
     return MouseRegion(
@@ -1763,39 +1813,58 @@ class _DockItemState extends State<_DockItem> {
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
         onTap: widget.onTap,
-        child: AnimatedContainer(
-          duration: Ui.dur('dockSpring', 220),
-          curve: Ui.curve('dockSpring'),
-          padding: EdgeInsets.symmetric(
-            horizontal: widget.selected || _hover ? 14 : 10,
-            vertical: 9,
-          ),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(999),
-            color: widget.selected
-                ? const Color(0xFF2F7BFF).withOpacity(isDark ? 0.24 : 0.13)
-                : (_hover
-                    ? (isDark
-                        ? Colors.white.withOpacity(0.06)
-                        : Colors.black.withOpacity(0.04))
-                    : Colors.transparent),
-          ),
-          child: Row(
-            children: [
-              Icon(widget.icon, size: 19, color: fg),
-              if (widget.selected || _hover) ...[
-                const SizedBox(width: 7),
-                Text(
-                  widget.label,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight:
-                        widget.selected ? FontWeight.w700 : FontWeight.w500,
-                    color: fg,
-                  ),
+        // 按下去先缩一点、松手弹回来。之前 Dock 项是「点了没反应」，
+        // 要等页面切换动效跑起来才看得出点中了。
+        onTapDown: Ui.isOn('buttonPress')
+            ? (_) => setState(() => _down = true)
+            : null,
+        onTapUp: (_) => setState(() => _down = false),
+        onTapCancel: () => setState(() => _down = false),
+        child: AnimatedScale(
+          scale: _down ? 0.90 : 1.0,
+          duration: Ui.dur('buttonPress', 200),
+          curve: Ui.curve('buttonPress'),
+          child: AnimatedContainer(
+            duration: Ui.dur('dockSpring', 220),
+            curve: Ui.curve('dockSpring'),
+            padding: EdgeInsets.symmetric(
+              horizontal: widget.selected || _hover ? 14 : 10,
+              vertical: 9,
+            ),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(999),
+              color: widget.selected
+                  ? primary.withOpacity(isDark ? 0.24 : 0.13)
+                  : (_hover
+                      ? (isDark
+                          ? Colors.white.withOpacity(0.06)
+                          : Colors.black.withOpacity(0.04))
+                      : Colors.transparent),
+            ),
+            child: Row(
+              children: [
+                // 图标在选中/悬停时轻微放大：和文字一起撑开胶囊，
+                // 选中态的落点更明显
+                AnimatedScale(
+                  scale: widget.selected ? 1.12 : (_hover ? 1.05 : 1.0),
+                  duration: Ui.dur('dockSpring', 220),
+                  curve: Ui.curve('dockSpring'),
+                  child: Icon(widget.icon, size: 19, color: fg),
                 ),
+                if (widget.selected || _hover) ...[
+                  const SizedBox(width: 7),
+                  Text(
+                    widget.label,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight:
+                          widget.selected ? FontWeight.w700 : FontWeight.w500,
+                      color: fg,
+                    ),
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ),

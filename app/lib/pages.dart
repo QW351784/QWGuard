@@ -2076,23 +2076,8 @@ class _HomePageState extends State<HomePage> {
         children: [
         PageTitle(
           title: I18n.t('home'),
-          subtitle: '防护概况与快捷入口',
-          trailing: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            decoration: BoxDecoration(
-              color: primary.withValues(alpha: 0.14),
-              borderRadius: BorderRadius.circular(999),
-              border: Border.all(color: primary.withValues(alpha: 0.35)),
-            ),
-            child: Text(
-              _loaded ? '防护运行中' : '正在读取',
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-                color: primary,
-              ),
-            ),
-          ),
+          subtitle: I18n.t('homeSub'),
+          trailing: _StatusChip(loaded: _loaded, primary: primary),
         ),
         const SizedBox(height: 14),
         Expanded(
@@ -2107,27 +2092,31 @@ class _HomePageState extends State<HomePage> {
                     Expanded(
                       child: _stat(
                         Icons.dataset_rounded,
-                        '病毒库规则',
-                        _loaded ? '$_rules 条' : '—',
-                        _yara ? 'YARA 已就绪' : 'YARA 未就绪',
+                        I18n.t('ruleBase'),
+                        note: _yara
+                            ? I18n.t('yaraReady')
+                            : I18n.t('yaraNotReady'),
+                        count: _loaded ? _rules : null,
+                        unit: I18n.t('unitRules'),
                       ),
                     ),
                     const SizedBox(width: 10),
                     Expanded(
                       child: _stat(
                         Icons.inventory_2_rounded,
-                        '隔离文件',
-                        _loaded ? '$_quarantine 个' : '—',
-                        '可疑文件已封存',
+                        I18n.t('quarantineFiles'),
+                        note: I18n.t('quarantineNote'),
+                        count: _loaded ? _quarantine : null,
+                        unit: I18n.t('unitItems'),
                       ),
                     ),
                     const SizedBox(width: 10),
                     Expanded(
                       child: _stat(
                         Icons.shield_rounded,
-                        '实时防护',
-                        '正常',
-                        '文件访问时查杀',
+                        I18n.t('realtimeGuard'),
+                        note: I18n.t('realtimeNote'),
+                        text: I18n.t('realtimeOk'),
                       ),
                     ),
                   ],
@@ -2136,7 +2125,7 @@ class _HomePageState extends State<HomePage> {
                 Padding(
                   padding: const EdgeInsets.only(left: 4, bottom: 8),
                   child: Text(
-                    '快捷操作',
+                    I18n.t('quickActions'),
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w700,
@@ -2150,8 +2139,8 @@ class _HomePageState extends State<HomePage> {
                     Expanded(
                       child: _quick(
                         Icons.bolt_rounded,
-                        '快速查杀',
-                        '全盘威胁一扫',
+                        I18n.t('quickScan'),
+                        I18n.t('quickScanNote'),
                         primary,
                         () => _go(3),
                       ),
@@ -2160,8 +2149,8 @@ class _HomePageState extends State<HomePage> {
                     Expanded(
                       child: _quick(
                         Icons.cleaning_services_rounded,
-                        '垃圾清理',
-                        '腾出磁盘空间',
+                        I18n.t('quickClean'),
+                        I18n.t('quickCleanNote'),
                         const Color(0xFF18A058),
                         () => _go(2),
                       ),
@@ -2170,8 +2159,8 @@ class _HomePageState extends State<HomePage> {
                     Expanded(
                       child: _quick(
                         Icons.widgets_rounded,
-                        '工具合集',
-                        '系统小工具',
+                        I18n.t('quickTools'),
+                        I18n.t('quickToolsNote'),
                         const Color(0xFFB26A00),
                         () => _go(6),
                       ),
@@ -2257,7 +2246,7 @@ class _HomePageState extends State<HomePage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '已保护电脑',
+                  I18n.t('protectedFor'),
                   style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w600,
@@ -2267,8 +2256,10 @@ class _HomePageState extends State<HomePage> {
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
-                    Text(
-                      '$_days',
+                    // 天数从 0 滚到实际值：第一次打开首页时数字是「涨」出来的，
+                    // 之后每天 +1 也只是小幅滚动，不会整页跳一下
+                    CountUpText(
+                      value: _days,
                       style: TextStyle(
                         fontSize: 58,
                         height: 0.95,
@@ -2279,7 +2270,7 @@ class _HomePageState extends State<HomePage> {
                     Padding(
                       padding: const EdgeInsets.only(left: 6, bottom: 6),
                       child: Text(
-                        '天',
+                        I18n.t('days'),
                         style: TextStyle(
                           fontSize: 18,
                           fontWeight: FontWeight.w600,
@@ -2291,7 +2282,7 @@ class _HomePageState extends State<HomePage> {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  '自 $_sinceText 起，实时防护持续运行',
+                  I18n.t('sinceRun').replaceAll('{d}', _sinceText),
                   style: TextStyle(
                     fontSize: 12,
                     color: isDark ? Colors.white54 : Colors.black45,
@@ -2305,8 +2296,20 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  Widget _stat(IconData icon, String title, String value, String note) {
+  /// 统计卡。count 为 null 表示还没读回来，垫骨架条；
+  /// 读回来之后数字从 0 滚到实际值，单位跟在数字后面。
+  /// 图标颜色跟随主题色 —— 以前写死 0xFF2F7BFF，用户在设置里换了主题色
+  /// 这三个图标还是蓝的，和整页配色对不上。
+  Widget _stat(
+    IconData icon,
+    String title, {
+    required String note,
+    int? count,
+    String? text,
+    String? unit,
+  }) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final primary = Theme.of(context).colorScheme.primary;
     return LiquidGlass(
       radius: 20,
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
@@ -2315,7 +2318,7 @@ class _HomePageState extends State<HomePage> {
         children: [
           Row(
             children: [
-              Icon(icon, size: 16, color: const Color(0xFF2F7BFF)),
+              Icon(icon, size: 16, color: primary),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
@@ -2331,12 +2334,42 @@ class _HomePageState extends State<HomePage> {
             ],
           ),
           const SizedBox(height: 8),
-          Text(
-            value,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700),
-          ),
+          if (count != null)
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
+                Flexible(
+                  child: CountUpText(
+                    value: count,
+                    style: const TextStyle(
+                      fontSize: 19,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                if (unit != null) ...[
+                  const SizedBox(width: 3),
+                  Text(
+                    unit,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: isDark ? Colors.white54 : Colors.black54,
+                    ),
+                  ),
+                ],
+              ],
+            )
+          else if (text != null)
+            Text(
+              text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700),
+            )
+          else
+            const SkeletonBar(width: 56, height: 20),
           const SizedBox(height: 2),
           Text(
             note,
@@ -2385,6 +2418,97 @@ class _HomePageState extends State<HomePage> {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(fontSize: 10),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 首页右上角的状态徽标。
+///
+/// 读数回来之前显示「正在读取」+ 灰色静止点，回来之后变成「防护运行中」
+/// + 缓慢呼吸的绿点。呼吸用一条 TweenAnimationBuilder 循环跑，不占全局
+/// Ui.tick —— 全局时钟一开就是整窗重绘，为一个 6 像素的点太不划算。
+class _StatusChip extends StatefulWidget {
+  final bool loaded;
+  final Color primary;
+
+  const _StatusChip({required this.loaded, required this.primary});
+
+  @override
+  State<_StatusChip> createState() => _StatusChipState();
+}
+
+class _StatusChipState extends State<_StatusChip>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1800),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    if (Ui.isOn('breathing') && !Ui.lowGpu.value) {
+      _c.repeat(reverse: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.primary;
+    final ok = widget.loaded;
+    final dot = ok ? const Color(0xFF18A058) : Colors.grey;
+    return AnimatedContainer(
+      duration: Ui.dur('cardEntrance', 300),
+      curve: Ui.soft,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: p.withValues(alpha: ok ? 0.14 : 0.08),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: p.withValues(alpha: ok ? 0.35 : 0.18)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          AnimatedBuilder(
+            animation: _c,
+            builder: (_, __) {
+              final t = _c.value;
+              return Container(
+                width: 6,
+                height: 6,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: dot.withValues(alpha: ok ? 0.45 + 0.55 * t : 0.5),
+                  boxShadow: ok
+                      ? [
+                          BoxShadow(
+                            color: dot.withValues(alpha: 0.45 * t),
+                            blurRadius: 6 * t,
+                            spreadRadius: 1.5 * t,
+                          ),
+                        ]
+                      : null,
+                ),
+              );
+            },
+          ),
+          const SizedBox(width: 6),
+          Text(
+            ok ? I18n.t('protectOn') : I18n.t('protectReading'),
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: p,
+            ),
           ),
         ],
       ),
@@ -6165,7 +6289,11 @@ class _EntranceState extends State<_Entrance>
     if (!Ui.isOn('cardEntrance')) {
       _c.value = 1;
     } else {
-      Future.delayed(Duration(milliseconds: 60 * widget.index), () {
+      // 错峰封顶：以前是 60ms × 序号无上限，工具页十几张卡时最后一张要等
+      // 1 秒多才开始动，整页看着「半屏卡住」。现在最多 6 档、每档 45ms，
+      // 第 7 张以后和第 6 张同时入场 —— 层次感在，但不拖。
+      final step = widget.index.clamp(0, 6);
+      Future.delayed(Duration(milliseconds: 45 * step), () {
         if (mounted) _c.forward();
       });
     }
@@ -6180,12 +6308,17 @@ class _EntranceState extends State<_Entrance>
   @override
   Widget build(BuildContext context) {
     if (!Ui.isOn('cardEntrance')) return widget.child;
-    final curved = CurvedAnimation(parent: _c, curve: Ui.spring);
+    // 入场用 soft（不过冲）而不是 spring：spring 会让卡片先冲过终点再弹回来，
+    // 入场时整屏卡片一起「抽一下」，很乱。spring 留给按钮按压和 Dock 选中。
+    final curved = CurvedAnimation(parent: _c, curve: Ui.soft);
+    // 透明度单独用线性映射：soft 在前段上升快，卡片会几乎一出现就全不透明，
+    // 淡入的柔和感就没了。位移走 soft，透明度走 easeOut。
+    final fade = CurvedAnimation(parent: _c, curve: Curves.easeOut);
     return FadeTransition(
-      opacity: curved,
+      opacity: fade,
       child: SlideTransition(
         position: Tween(
-          begin: const Offset(0, 0.12),
+          begin: const Offset(0, 0.10),
           end: Offset.zero,
         ).animate(curved),
         child: widget.child,

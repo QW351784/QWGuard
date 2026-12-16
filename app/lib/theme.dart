@@ -3,7 +3,8 @@ import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+// hide Image：本文件用 dart:ui 的 Image（阴影纹理缓存），不能让 material 的 Image widget 顶掉。
+import 'package:flutter/material.dart' hide Image;
 
 import 'glass_shader.dart';
 import 'state.dart';
@@ -231,6 +232,75 @@ class WindowEdgePainter extends CustomPainter {
 }
 
 /// 阴影必须和卡片用同一条 squircle 路径，否则圆角卡片下面是直角影子。
+/// 静态形状烘焙缓存。
+///
+/// 阴影、辉光、极光、光斑这四种效果的**形状和模糊都是固定的**，每帧变的只有
+/// 位置和透明度。原先每次重绘都把模糊和渐变重跑一遍，纯属浪费 —— 烘焙成纹理
+/// 之后，重绘只剩一次采样。
+///
+/// 两条让它更省的约定：
+/// - 统一按 1x 逻辑像素烘焙。这几种全是柔光内容，没有任何高频细节，HiDPI 屏上
+///   拉伸显示和 2x 渲染肉眼没有区别，像素数只有四分之一。
+/// - 单边超过 [_maxSide] 就等比缩小烘焙、显示时拉伸。柔光拉伸同样无损，
+///   这样 4K 窗口下显存占用有上界。
+class _Bake {
+  static final Map<String, Image> _cache = <String, Image>{};
+  static const int _max = 40;
+  static const int _maxSide = 2048;
+
+  static Image bake(
+    String key,
+    Size logical,
+    double pad,
+    void Function(Canvas c) draw,
+  ) {
+    final w = logical.width + pad * 2;
+    final h = logical.height + pad * 2;
+    final k = math.min(1.0, _maxSide / math.max(w, h));
+    final iw = math.max(1, (w * k).ceil());
+    final ih = math.max(1, (h * k).ceil());
+    if (_cache.length >= _max) {
+      for (final old in _cache.values) {
+        old.dispose();
+      }
+      _cache.clear();
+    }
+    final rec = PictureRecorder();
+    final c = Canvas(rec);
+    c.scale(k, k);
+    c.translate(pad, pad);
+    draw(c);
+    final Image img = rec.endRecording().toImageSync(iw, ih);
+    _cache[key] = img;
+    return img;
+  }
+
+  static Image? peek(String key) => _cache[key];
+
+  /// 把烘焙纹理贴回逻辑位置：形状原点为 [at]，向外各留 [pad]。
+  static void blit(
+    Canvas canvas,
+    Image img,
+    Size logical,
+    double pad,
+    Offset at,
+    Paint paint,
+  ) {
+    final dst = Rect.fromLTWH(
+      at.dx - pad,
+      at.dy - pad,
+      logical.width + pad * 2,
+      logical.height + pad * 2,
+    );
+    canvas.drawImageRect(
+      img,
+      Rect.fromLTWH(0, 0, img.width.toDouble(), img.height.toDouble()),
+      dst,
+      paint,
+    );
+  }
+}
+
 class _SquircleShadow extends CustomPainter {
   final List<BoxShadow> shadows;
   final double radius;
@@ -238,16 +308,32 @@ class _SquircleShadow extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final base = Offset.zero & size;
+    if (shadows.isEmpty || size.isEmpty) return;
+    // 阴影画到卡片外：offset 向下 + blur 外扩，pad 取各层的上界。
+    var pad = 0.0;
     for (final s in shadows) {
-      final rect = base.inflate(s.spreadRadius).shift(s.offset);
-      final path = squirclePath(rect, radius);
-      final paint = Paint()..color = s.color;
-      if (s.blurRadius > 0) {
-        paint.maskFilter = MaskFilter.blur(BlurStyle.normal, s.blurRadius / 2);
-      }
-      canvas.drawPath(path, paint);
+      pad = math.max(
+        pad,
+        s.offset.dx.abs() + s.offset.dy.abs() + s.spreadRadius.abs() + s.blurRadius,
+      );
     }
+    if (pad <= 0) return;
+    final key = '$pad|${size.width}|${size.height}|$radius|${shadows.join(',')}';
+    var img = _Bake.peek(key);
+    if (img == null) {
+      final base = Offset.zero & size;
+      img = _Bake.bake(key, size, pad, (c) {
+        for (final s in shadows) {
+          final rect = base.inflate(s.spreadRadius).shift(s.offset);
+          final paint = Paint()..color = s.color;
+          if (s.blurRadius > 0) {
+            paint.maskFilter = MaskFilter.blur(BlurStyle.normal, s.blurRadius / 2);
+          }
+          c.drawPath(squirclePath(rect, radius), paint);
+        }
+      });
+    }
+    _Bake.blit(canvas, img, size, pad, Offset.zero, Paint());
   }
 
   @override
@@ -924,11 +1010,35 @@ class _ButtonGlowPainter extends CustomPainter {
       Radius.circular(size.height / 2),
     );
     for (var i = 0; i < 2; i++) {
-      canvas.drawRRect(
-        rrect.inflate(1.5 + i * 2.0),
+      final inflate = 1.5 + i * 2.0;
+      final sigma = 10.0 + i * 6.0;
+      // 模糊的可见范围约 3σ。
+      final pad = inflate + sigma * 3.0;
+      final key = 'glow|$pad|${size.width}|${size.height}|$i';
+      var img = _Bake.peek(key);
+      if (img == null) {
+        img = _Bake.bake(key, size, pad, (c) {
+          c.drawRRect(
+            rrect.inflate(inflate),
+            Paint()
+              ..color = const Color(0xFFFFFFFF)
+              ..maskFilter = MaskFilter.blur(BlurStyle.normal, sigma),
+          );
+        });
+      }
+      // 形状和模糊固定、只有透明度在呼吸：烘焙成白色纹理，运行时用 modulate
+      // 着色并调 alpha。两次 MaskFilter.blur 换成两次纹理采样。
+      _Bake.blit(
+        canvas,
+        img,
+        size,
+        pad,
+        Offset.zero,
         Paint()
-          ..color = color.withOpacity((0.26 - i * 0.09) * pulse)
-          ..maskFilter = MaskFilter.blur(BlurStyle.normal, 10.0 + i * 6.0),
+          ..colorFilter = ColorFilter.mode(
+            color.withOpacity((0.26 - i * 0.09) * pulse),
+            BlendMode.modulate,
+          ),
       );
     }
   }
@@ -1051,6 +1161,34 @@ class _ParticleLayerState extends State<ParticleLayer>
   }
 }
 
+/// 单颗粒子的固定参数：出生延迟、散开方向、横向散开半径、上浮/下坠量、
+/// 飘移幅度、半径、冷暖色。全部由固定种子一次抽出，动画期间不再变。
+class _Particle {
+  final double delay;
+  final double cosA;
+  final double sinA;
+  final double spread;
+  final double lift;
+  final double fall;
+  final double swayAmp;
+  final double swayPhase;
+  final double radius;
+  final bool warm;
+
+  const _Particle({
+    required this.delay,
+    required this.cosA,
+    required this.sinA,
+    required this.spread,
+    required this.lift,
+    required this.fall,
+    required this.swayAmp,
+    required this.swayPhase,
+    required this.radius,
+    required this.warm,
+  });
+}
+
 class _BurstPainter extends CustomPainter {
   final Animation<double> c;
   final Offset origin;
@@ -1067,6 +1205,50 @@ class _BurstPainter extends CustomPainter {
     required this.trail,
   }) : super(repaint: Listenable.merge([c, trailC]));
 
+  // 粒子参数只在粒子数变化时算一次。
+  // 以前每帧 new Random(固定种子) 再抽 14×7 个随机数 —— 种子固定所以
+  // 结果相同，但每帧重抽一遍纯属浪费，而且 Random 对象每帧新建。
+  static final Map<int, List<_Particle>> _paramCache = {};
+
+  // 两层圆各用一个 Paint，每帧只改 color，不重新 new。
+  // 14 颗粒子每帧 28 个 Paint，拖动时再加最多 80 个，全是垃圾对象。
+  final Paint _glowPaint = Paint()..blendMode = BlendMode.plus;
+  final Paint _corePaint = Paint()..blendMode = BlendMode.plus;
+  final Paint _trailGlow = Paint()..blendMode = BlendMode.plus;
+  final Paint _trailCore = Paint();
+
+  List<_Particle> _params() {
+    final hit = _paramCache[count];
+    if (hit != null) return hit;
+    final rnd = math.Random(0x51F7 + count);
+    // 抽取顺序必须和改造前逐项一致（delay → 角度 → spread → lift → fall
+    // → sway → 半径）：固定种子下顺序一变，每颗粒子的落点就全变了。
+    final out = List<_Particle>.generate(count, (i) {
+      final delay = rnd.nextDouble() * 0.22;
+      final a = rnd.nextDouble() * math.pi * 2;
+      final spread = 4 + rnd.nextDouble() * 18;
+      final lift = (6 + rnd.nextDouble() * 10) * 2;
+      final fall = 34 + rnd.nextDouble() * 58;
+      final swayAmp = 3 + rnd.nextDouble() * 4;
+      final radius = 1.0 + rnd.nextDouble() * 1.9;
+      return _Particle(
+        delay: delay,
+        cosA: math.cos(a),
+        sinA: math.sin(a),
+        spread: spread,
+        lift: lift,
+        fall: fall,
+        swayAmp: swayAmp,
+        swayPhase: a * 2,
+        radius: radius,
+        warm: i.isEven,
+      );
+    });
+    if (_paramCache.length >= 4) _paramCache.clear();
+    _paramCache[count] = out;
+    return out;
+  }
+
   /// 鸿蒙 7 拖动光粒：沿着指针路径留下细碎光点，700ms 内淡出
   void _paintTrail(Canvas canvas) {
     if (trail.isEmpty) return;
@@ -1080,14 +1262,12 @@ class _BurstPainter extends CustomPainter {
       canvas.drawCircle(
         p + Offset(jitter, jitter * 0.5),
         5.2 * (0.6 + 0.4 * (1 - age)),
-        Paint()
-          ..blendMode = BlendMode.plus
-          ..color = const Color(0xFF9BDCFF).withOpacity(0.16 * fade),
+        _trailGlow..color = const Color(0xFF9BDCFF).withOpacity(0.16 * fade),
       );
       canvas.drawCircle(
         p + Offset(jitter, jitter * 0.5),
         1.6,
-        Paint()..color = Colors.white.withOpacity(0.75 * fade),
+        _trailCore..color = Colors.white.withOpacity(0.75 * fade),
       );
     }
   }
@@ -1097,45 +1277,34 @@ class _BurstPainter extends CustomPainter {
     _paintTrail(canvas);
     final t = c.value;
     if (t <= 0 || t >= 1) return;
-    final rnd = math.Random(0x51F7 + count);
-    for (var i = 0; i < count; i++) {
+    for (final pt in _params()) {
       // 粒子消散（鸿蒙式细沙下坠）：先从指尖小范围散开、略微上浮，
       // 随后像沙子一样受重力簌簌下沉，越落越细，最后熄灭。
-      final delay = rnd.nextDouble() * 0.22;
-      final p = ((t - delay) / (1 - delay)).clamp(0.0, 1.0);
+      final p = ((t - pt.delay) / (1 - pt.delay)).clamp(0.0, 1.0);
       if (p <= 0) continue;
-      final a = rnd.nextDouble() * math.pi * 2;
-      // 出生时的横向散开半径（不大，像一小撮沙）
-      final spread = 4 + rnd.nextDouble() * 18;
       // 轻微上浮后就转为下坠
-      final lift = (6 + rnd.nextDouble() * 10) * p * (1 - p) * 2;
-      // 下坠速度与横向飘移
-      final fall = (34 + rnd.nextDouble() * 58) * p * p;
-      final sway = math.sin(a * 2 + p * 5) * (3 + rnd.nextDouble() * 4) * p;
+      final lift = pt.lift * p * (1 - p);
+      final fall = pt.fall * p * p;
+      final sway = math.sin(pt.swayPhase + p * 5) * pt.swayAmp * p;
       final pos = origin +
           Offset(
-            math.cos(a) * spread * p + sway,
-            math.sin(a) * spread * 0.6 * p - lift + fall,
+            pt.cosA * pt.spread * p + sway,
+            pt.sinA * pt.spread * 0.6 * p - lift + fall,
           );
       final fade = (1 - p) * (1 - p) * (1 - p * 0.35);
-      final r = (1.0 + rnd.nextDouble() * 1.9) * (0.75 + 0.25 * (1 - p));
-      final col = i.isEven ? const Color(0xFF8FD8FF) : const Color(0xFFFFE7C2);
-      // 原来每颗粒子每帧都 new 一个 RadialGradient + shader，
-      // 14 颗就是 14 个 shader，Win11 核显上直接掉帧。
-      // 改成两层实心圆：外层柔光、内层白芯，视觉差异很小，开销低一个量级。
+      final r = pt.radius * (0.75 + 0.25 * (1 - p));
+      final col = pt.warm ? const Color(0xFFFFE7C2) : const Color(0xFF8FD8FF);
+      // 两层实心圆：外层柔光、内层白芯（不用 RadialGradient shader，
+      // 14 颗就是 14 个 shader，Win11 核显上直接掉帧）。
       canvas.drawCircle(
         pos,
         r * 2.4,
-        Paint()
-          ..blendMode = BlendMode.plus
-          ..color = col.withOpacity((dark ? 0.18 : 0.13) * fade),
+        _glowPaint..color = col.withOpacity((dark ? 0.18 : 0.13) * fade),
       );
       canvas.drawCircle(
         pos,
         r,
-        Paint()
-          ..blendMode = BlendMode.plus
-          ..color = Colors.white.withOpacity(0.60 * fade),
+        _corePaint..color = Colors.white.withOpacity(0.60 * fade),
       );
     }
   }
@@ -1195,6 +1364,114 @@ class PageTitle extends StatelessWidget {
   }
 }
 
+/// 数字滚动计数：值变了之后从旧值滚到新值，不是直接跳变。
+///
+/// 用 TweenAnimationBuilder 而非常驻 AnimationController：
+/// 动画结束后它不再持有 ticker，不会像常驻控制器那样即使值没变也每帧空转。
+/// 开关关掉时 duration 为 0，等于直接显示终值。
+class CountUpText extends StatelessWidget {
+  final int value;
+  final TextStyle? style;
+  final String Function(int)? format;
+
+  const CountUpText({
+    super.key,
+    required this.value,
+    this.style,
+    this.format,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final fmt = format ?? (int v) => '$v';
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(begin: 0, end: value.toDouble()),
+      duration: Ui.dur('cardEntrance', 700),
+      // 不能用 Ui.soft（cubic-bezier 0.22,1,0.36,1）：前 20% 的时间就走完
+      // 一半数字，700ms 的滚动一闪就没了。数字滚动要的是「前快后慢但看得见」，
+      // easeOutQuad 在一半时间点才走到 75%，每一位数字的变化都落在眼里。
+      curve: Curves.easeOutQuad,
+      builder: (_, v, __) => Text(fmt(v.round()), style: style),
+    );
+  }
+}
+
+/// 骨架占位条：数据还没读回来时垫在数字/文字的位置，
+/// 读回来之后由调用方换成真内容。比先显示「—」再跳成数字顺得多。
+///
+/// 只画一条带缓慢移动的高光，不做任何模糊采样 —— 骨架屏是加载期出现的东西，
+/// 这时候磁盘最忙，再给每条骨架加 BackdropFilter 只会让首屏更卡。
+class SkeletonBar extends StatefulWidget {
+  final double width;
+  final double height;
+  final double radius;
+
+  const SkeletonBar({
+    super.key,
+    this.width = double.infinity,
+    this.height = 14,
+    this.radius = 8,
+  });
+
+  @override
+  State<SkeletonBar> createState() => _SkeletonBarState();
+}
+
+class _SkeletonBarState extends State<SkeletonBar>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1100),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    if (Ui.isOn('cardEntrance') && !Ui.lowGpu.value) {
+      _c.repeat();
+    }
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final base = isDark
+        ? Colors.white.withOpacity(0.07)
+        : Colors.black.withOpacity(0.06);
+    final hi = isDark
+        ? Colors.white.withOpacity(0.16)
+        : Colors.black.withOpacity(0.12);
+    return AnimatedBuilder(
+      animation: _c,
+      builder: (_, __) {
+        final t = _c.value;
+        return Container(
+          width: widget.width,
+          height: widget.height,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(widget.radius),
+            // 高光带宽度 = 半个容器宽，从左侧外扫到右侧外。
+            // 之前带宽写成 2 倍容器宽：统计卡里的骨架条只有 56px，
+            // 带比容器还宽一倍，整条就只剩缓慢明暗变化，看不出「一道光扫过」。
+            // 相对坐标里 [-1,1] 是整个容器，end-begin=1 即半宽。
+            gradient: LinearGradient(
+              begin: Alignment(-1 + 2 * t, 0),
+              end: Alignment(2 * t, 0),
+              colors: [base, hi, base],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
 /// 光影折射：边缘色散 + 沿边扫过的高光带（视觉模拟，非采样背景）
 /// 折射层：色散 + 扫光 + 高光，全部跟着鼠标走（实时动态）
 class _Refraction extends StatefulWidget {
@@ -1210,6 +1487,10 @@ class _RefractionState extends State<_Refraction> {
   /// 用 ValueNotifier 而不是 setState：鼠标移动时只重绘这一层，
   /// 不再重建整张卡片和它的文字/图标子树。
   final ValueNotifier<Offset?> _pos = ValueNotifier<Offset?>(null);
+
+  /// 静态几何缓存在 State 上而不是 painter 上：painter 每次 build 都会
+  /// 重新 new，缓存跟着一起丢；State 的生命周期跟卡片一样长。
+  final _RefractionGeo _geo = _RefractionGeo();
 
   @override
   void dispose() {
@@ -1235,6 +1516,7 @@ class _RefractionState extends State<_Refraction> {
             dark: isDark,
             sweep: Ui.isOn('sweep'),
             pointer: _pos,
+            geo: _geo,
           ),
           size: Size.infinite,
         ),
@@ -1243,18 +1525,103 @@ class _RefractionState extends State<_Refraction> {
   }
 }
 
+/// 折射层的静态几何缓存。
+///
+/// 5 条 squircle 路径、折射带的 Path.combine 布尔运算、3 个渐变 shader
+/// 全都只跟「尺寸 + 圆角 + 明暗」有关，跟鼠标位置无关。
+/// 以前鼠标每动一下就整套重算一遍 —— Path.combine 是曲线求交，
+/// 是这一层里最贵的 CPU 开销。缓存后指针移动只重算色散偏移方向。
+class _RefractionGeo {
+  Size? _size;
+  double? _radius;
+  bool? _dark;
+
+  Path? path;
+  Path? inner;
+  Path? facet;
+  Path? band;
+  Shader? specular;
+  Shader? body;
+  Shader? bandShader;
+
+  /// 尺寸/圆角/明暗没变就返回 false，调用方直接用缓存
+  bool ensure(Size size, double radius, bool dark) {
+    if (_size == size && _radius == radius && _dark == dark) return false;
+    _size = size;
+    _radius = radius;
+    _dark = dark;
+    final rect = Offset.zero & size;
+    path = squirclePath(rect, radius);
+    inner = squirclePath(rect.deflate(0.6), math.max(radius - 1.2, 1.0));
+    facet = squirclePath(rect.deflate(0.8), math.max(radius - 0.8, 1.0));
+    // 厚玻璃的折射带：外圈减内圈，形状跟外层同一条 squircle
+    band = Path.combine(
+      PathOperation.difference,
+      squirclePath(rect.deflate(1.0), math.max(radius - 1.0, 1.0)),
+      squirclePath(rect.deflate(11.0), math.max(radius - 11.0, 1.0)),
+    );
+    specular = LinearGradient(
+      begin: Alignment.topLeft,
+      end: Alignment.bottomRight,
+      colors: dark
+          ? [
+              Colors.white.withOpacity(0.52),
+              Colors.white.withOpacity(0.16),
+              Colors.white.withOpacity(0.04),
+              Colors.white.withOpacity(0.22),
+            ]
+          : [
+              Colors.white.withOpacity(0.98),
+              Colors.white.withOpacity(0.52),
+              Colors.white.withOpacity(0.16),
+              Colors.white.withOpacity(0.72),
+            ],
+      stops: const [0.0, 0.34, 0.66, 1.0],
+    ).createShader(rect);
+    body = LinearGradient(
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
+      colors: [
+        Colors.white.withOpacity(dark ? 0.16 : 0.40),
+        Colors.white.withOpacity(0.0),
+        Colors.black.withOpacity(dark ? 0.20 : 0.07),
+      ],
+      stops: const [0.0, 0.46, 1.0],
+    ).createShader(rect);
+    bandShader = LinearGradient(
+      begin: Alignment.topLeft,
+      end: Alignment.bottomRight,
+      colors: dark
+          ? [
+              Colors.white.withOpacity(0.13),
+              Colors.white.withOpacity(0.02),
+              Colors.white.withOpacity(0.10),
+            ]
+          : [
+              Colors.white.withOpacity(0.30),
+              Colors.white.withOpacity(0.04),
+              Colors.white.withOpacity(0.16),
+            ],
+      stops: const [0.0, 0.52, 1.0],
+    ).createShader(rect);
+    return true;
+  }
+}
+
 class _RefractionPainter extends CustomPainter {
   final double radius;
   final bool dark;
   final bool sweep;
   final ValueListenable<Offset?> pointer;
+  final _RefractionGeo geo;
 
   _RefractionPainter({
     required this.radius,
     required this.dark,
     required this.sweep,
     required this.pointer,
-  }) : super(repaint: pointer);
+    required this.geo,
+  }) : super(repaint: Listenable.merge([pointer, if (sweep) Ui.tick]));
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1262,11 +1629,10 @@ class _RefractionPainter extends CustomPainter {
     // （苹果式连续曲率 squircle），这里若用 RRect 普通圆角，
     // 高光描边就会跟卡片边缘对不齐，四角出现错位毛刺 —— 也就是「圆角处理不行」。
     // 跟 LiquidGlass 用同一个 squirclePath，四角和边缘才能严丝合缝
-    final path = squirclePath(Offset.zero & size, radius);
-    final innerPath = squirclePath(
-      (Offset.zero & size).deflate(0.6),
-      math.max(radius - 1.2, 1.0),
-    );
+    // 静态几何走缓存：尺寸/圆角/明暗不变就不重算
+    geo.ensure(size, radius, dark);
+    final path = geo.path!;
+    final innerPath = geo.inner!;
 
     // 指针位置归一化到 -1..1；没有指针就退回左上角那套静态效果
     final pointerPos = pointer.value;
@@ -1312,40 +1678,19 @@ class _RefractionPainter extends CustomPainter {
     //     角度固定从左上打来，上沿最亮、两侧渐弱、下沿最暗。
     //     这里不用彩虹 SweepGradient —— 整圈彩光旋转是廉价感的最大来源，
     //     真玻璃不会自己发出彩色光，它只反射环境。
-    final specular = LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: dark
-          ? [
-              Colors.white.withOpacity(0.52),
-              Colors.white.withOpacity(0.16),
-              Colors.white.withOpacity(0.04),
-              Colors.white.withOpacity(0.22),
-            ]
-          : [
-              Colors.white.withOpacity(0.98),
-              Colors.white.withOpacity(0.52),
-              Colors.white.withOpacity(0.16),
-              Colors.white.withOpacity(0.72),
-            ],
-      stops: const [0.0, 0.34, 0.66, 1.0],
-    ).createShader(Offset.zero & size);
     canvas.drawPath(
       innerPath,
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.0
-        ..shader = specular,
+        ..shader = geo.specular,
     );
 
     // 1.5 玻璃切面：边缘一圈极细白线，做出玻璃厚度。
     // 这里原来用 RRect（普通圆弧），跟外层的 squircle 对不上，
     // 四个角会出现「圆弧盖在 squircle 上」的错位毛刺 —— 也换成 squirclePath。
     canvas.drawPath(
-      squirclePath(
-        (Offset.zero & size).deflate(0.8),
-        math.max(radius - 0.8, 1.0),
-      ),
+      geo.facet!,
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.2
@@ -1353,54 +1698,16 @@ class _RefractionPainter extends CustomPainter {
     );
 
     // 1.6 厚玻璃内高光：上沿亮、下沿压暗，iOS 27 那种立体感
-    final bodyGlow = LinearGradient(
-      begin: Alignment.topCenter,
-      end: Alignment.bottomCenter,
-      colors: [
-        Colors.white.withOpacity(dark ? 0.16 : 0.40),
-        Colors.white.withOpacity(0.0),
-        Colors.black.withOpacity(dark ? 0.20 : 0.07),
-      ],
-      stops: const [0.0, 0.46, 1.0],
-    ).createShader(Offset.zero & size);
     canvas.save();
     canvas.clipPath(path);
-    canvas.drawRect(Offset.zero & size, Paint()..shader = bodyGlow);
+    canvas.drawRect(Offset.zero & size, Paint()..shader = geo.body);
     canvas.restore();
 
     // 1.7 玻璃厚度：沿边 10px 的折射带。
     // 这一圈是「厚玻璃」和「一张贴纸」的分界：光从边缘进入玻璃后
     // 会在内壁反射一次，形成一圈比中心亮、且方向可辨的窄带。
     // 用 Path 做差集，形状仍然跟外层同一条 squircle，四角不会错位。
-    final band = Path.combine(
-      PathOperation.difference,
-      squirclePath(
-        (Offset.zero & size).deflate(1.0),
-        math.max(radius - 1.0, 1.0),
-      ),
-      squirclePath(
-        (Offset.zero & size).deflate(11.0),
-        math.max(radius - 11.0, 1.0),
-      ),
-    );
-    final bandPaint = Paint()
-      ..shader = LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: dark
-            ? [
-                Colors.white.withOpacity(0.13),
-                Colors.white.withOpacity(0.02),
-                Colors.white.withOpacity(0.10),
-              ]
-            : [
-                Colors.white.withOpacity(0.30),
-                Colors.white.withOpacity(0.04),
-                Colors.white.withOpacity(0.16),
-              ],
-        stops: const [0.0, 0.52, 1.0],
-      ).createShader(Offset.zero & size);
-    canvas.drawPath(band, bandPaint);
+    canvas.drawPath(geo.band!, Paint()..shader = geo.bandShader);
 
     // 2. 指针柔光：范围压到短边的 40% 以内，且中心透明度很低。
     //
@@ -1422,6 +1729,32 @@ class _RefractionPainter extends CustomPainter {
       canvas.clipPath(path);
       canvas.drawCircle(pointerPos, r, glow);
       canvas.restore();
+    }
+
+    // 3. 折射扫光带：沿卡片边缘走一圈的窄高光，8 秒转一圈。
+    //    这个开关以前是失效的 —— sweep 字段只传进来、进了 shouldRepaint，
+    //    paint 里完全没用它，设置里开了和没开一模一样。
+    //    做得很克制：只有一道白光、带宽带占圆周 6%、转得慢。
+    //    玻璃表面干净才有质感，整圈彩光旋转是廉价感的来源，这里不用彩色。
+    if (sweep) {
+      final t = (Ui.tick.value / 8) % 1.0;
+      final sweepShader = SweepGradient(
+        colors: [
+          Colors.white.withOpacity(0.0),
+          Colors.white.withOpacity(dark ? 0.50 : 0.80),
+          Colors.white.withOpacity(0.0),
+        ],
+        stops: const [0.0, 0.05, 0.10],
+        transform: GradientRotation(t * 2 * math.pi - math.pi / 2),
+      ).createShader(Offset.zero & size);
+      canvas.drawPath(
+        path,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.0
+          ..shader = sweepShader
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.2),
+      );
     }
   }
 
@@ -1471,6 +1804,35 @@ class _RayTracePainter extends CustomPainter {
   _RayTracePainter({required this.radius, required this.dark})
       : super(repaint: Ui.tick);
 
+  // 静态几何按「尺寸+圆角+明暗」缓存。
+  // 卡片本身是 StatelessWidget，每次 build 都会 new 一个 painter，
+  // 所以缓存只能放静态区；条目到上限就整体清空，
+  // 避免尺寸不断变化的卡片把缓存撑大。
+  static final Map<String, (Path, Shader)> _geo = {};
+
+  (Path, Shader) _geoFor(Size size) {
+    final key = '${size.width.toInt()}x${size.height.toInt()}:$radius:$dark';
+    final hit = _geo[key];
+    if (hit != null) return hit;
+    if (_geo.length >= 8) _geo.clear();
+    final rect = Offset.zero & size;
+    final v = (
+      squirclePath(rect, radius),
+      LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [
+          Colors.white.withOpacity(dark ? 0.16 : 0.50),
+          Colors.white.withOpacity(dark ? 0.05 : 0.14),
+          Colors.white.withOpacity(0.0),
+        ],
+        stops: const [0.0, 0.45, 1.0],
+      ).createShader(rect),
+    );
+    _geo[key] = v;
+    return v;
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
@@ -1482,21 +1844,14 @@ class _RayTracePainter extends CustomPainter {
     // 你截图里的「两个圆点」就是那两颗焦散，
     // 「那点线段」是内反射的 drawLine，满屏细纹是 hatch 斜纹。
     // 苹果玻璃表面是干净的，这些只会让画面显脏，全部删掉。
-    final path = squirclePath(Offset.zero & size, radius);
-    final edge = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.6
-      ..shader = LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: [
-          Colors.white.withOpacity(dark ? 0.16 : 0.50),
-          Colors.white.withOpacity(dark ? 0.05 : 0.14),
-          Colors.white.withOpacity(0.0),
-        ],
-        stops: const [0.0, 0.45, 1.0],
-      ).createShader(Offset.zero & size);
-    canvas.drawPath(path, edge);
+    final (path, edgeShader) = _geoFor(size);
+    canvas.drawPath(
+      path,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.6
+        ..shader = edgeShader,
+    );
 
     // 主光束：一条斜切过玻璃的极淡高光，随 t 缓慢横移。
     // 真光追的反射是有方向、有形状的；原来只有一道静态描边，
@@ -1511,8 +1866,10 @@ class _RayTracePainter extends CustomPainter {
       ..lineTo(beamX + size.width * 0.13 + skew, size.height)
       ..lineTo(beamX + skew, size.height)
       ..close();
+    // 去掉 MaskFilter.blur(22)：这道光束的 shader 本身就是
+    // 透明→白→透明的线性渐变，边缘已经是软的，再叠一层 sigma=22 的
+    // 全屏模糊等于白烧 GPU，观感几乎没差别。
     final beamPaint = Paint()
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 22)
       ..shader = LinearGradient(
         begin: Alignment.centerLeft,
         end: Alignment.centerRight,
@@ -1588,6 +1945,9 @@ class _WaterRippleState extends State<WaterRipple> {
   void _ensureTimer() {
     if (_timer != null) return;
     _timer = Timer.periodic(const Duration(milliseconds: 33), (_) {
+      // 过期水纹在这里清，不在 paint 里清
+      final now = DateTime.now().microsecondsSinceEpoch;
+      _rs.removeWhere((r) => now - r.startMs > 2400000);
       if (_rs.isEmpty) {
         _timer?.cancel();
         _timer = null;
@@ -1650,8 +2010,9 @@ class _RipplePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
+    // 过期水纹的清理挪到 _WaterRippleState 的定时器里做了：
+    // paint 里改数据源有副作用，Skia 重入（层重建、截图）时数据会不一致。
     final nowMs = DateTime.now().microsecondsSinceEpoch;
-    rs.removeWhere((r) => nowMs - r.startMs > 2400000);
     final base = math.min(size.width, size.height);
     for (final r in rs) {
       final age = (nowMs - r.startMs) / 1000000.0; // 秒
@@ -1807,19 +2168,32 @@ class _BlobPainter extends CustomPainter {
     required this.size,
     required this.phase,
     required this.animate,
-  }) : super(repaint: animate ? Ui.tick : null);
+  }) : super(repaint: animate ? Ui.tickSlow : null);
 
   @override
   void paint(Canvas canvas, Size canvasSize) {
-    final t = animate ? (Ui.tick.value / 20) * math.pi * 2 + phase : 0.0;
+    final t = animate ? (Ui.tickSlow.value / 20) * math.pi * 2 + phase : 0.0;
     final offset = animate
         ? Offset(math.sin(t) * 22, math.cos(t * 1.2) * 16)
         : Offset.zero;
-    final center = Offset(size / 2, size / 2) + offset;
-    final radius = size / 2;
-    final shader = RadialGradient(colors: [color, color.withOpacity(0.0)])
-        .createShader(Rect.fromCircle(center: center, radius: radius));
-    canvas.drawCircle(center, radius, Paint()..shader = shader);
+    // 光斑的形状和径向渐变都固定，只有中心在漂 —— 烘焙成纹理，每帧一次采样。
+    final logical = Size(size, size);
+    final key = 'blob|$size|${color.value}';
+    var img = _Bake.peek(key);
+    if (img == null) {
+      final center = Offset(size / 2, size / 2);
+      img = _Bake.bake(key, logical, 0, (c) {
+        c.drawCircle(
+          center,
+          size / 2,
+          Paint()
+            ..shader = RadialGradient(
+              colors: [color, color.withOpacity(0.0)],
+            ).createShader(Rect.fromCircle(center: center, radius: size / 2)),
+        );
+      });
+    }
+    _Bake.blit(canvas, img, logical, 0, offset, Paint());
   }
 
   @override
@@ -1864,73 +2238,63 @@ class AuroraFlow extends StatelessWidget {
 }
 
 class _AuroraPainter extends CustomPainter {
-  _AuroraPainter({required this.dark}) : super(repaint: Ui.tick);
+  _AuroraPainter({required this.dark}) : super(repaint: Ui.tickSlow);
   final bool dark;
 
-  Size? _cachedSize;
-  bool? _cachedDark;
-  Color? _cachedSeed;
-  List<Shader>? _shaders;
+  static const _tints = [Color(0xFFFF4FD8), Color(0xFF53FFD0)];
 
-  List<Shader> _buildShaders(Size size) {
-    final base = AppTheme.seed;
-    final colors = [
-      base,
-      Color.lerp(base, const Color(0xFFFF4FD8), 0.55)!,
-      Color.lerp(base, const Color(0xFF53FFD0), 0.50)!,
-    ];
-    final rect = Rect.fromLTWH(0, 0, size.width * 1.5, size.height * 0.30);
-    return [
-      for (var i = 0; i < 3; i++)
-        LinearGradient(
-          begin: Alignment.centerLeft,
-          end: Alignment.centerRight,
-          colors: [
-            Colors.transparent,
-            colors[i].withOpacity(dark ? 0.11 : 0.065),
-            Colors.transparent,
-          ],
-          stops: const [0.0, 0.52, 1.0],
-        ).createShader(rect),
-    ];
+  Color _bandColor(int i, Color base) {
+    if (i == 0) return base;
+    return Color.lerp(base, _tints[i - 1], i == 1 ? 0.55 : 0.50)!;
   }
 
   @override
   void paint(Canvas canvas, Size size) {
-    // shader 只在尺寸/主题/种子变化时创建一次：
-    // 原来每帧 3 条光带各 new 一个 LinearGradient shader，
-    // 这是空闲 GPU 一直被拉高的隐形大头。
-    if (_shaders == null ||
-        _cachedSize != size ||
-        _cachedDark != dark ||
-        _cachedSeed != AppTheme.seed) {
-      _cachedSize = size;
-      _cachedDark = dark;
-      _cachedSeed = AppTheme.seed;
-      _shaders = _buildShaders(size);
-    }
-    final shaders = _shaders!;
-    final t = Ui.tick.value;
+    final t = Ui.tickSlow.value;
     final w = size.width;
     final h = size.height;
     final bandW = w * 1.5;
     final bandH = h * 0.30;
+    final logical = Size(bandW, bandH);
+    final seed = AppTheme.seed.value;
+    final rect = Rect.fromLTWH(0, 0, bandW, bandH);
+    final rrect = RRect.fromRectAndRadius(rect, Radius.circular(h * 0.18));
+
     for (var i = 0; i < 3; i++) {
+      // 光带的形状和渐变都是固定的，每帧只有位置在动 —— 烘焙成纹理后
+      // 每帧只剩一次采样，不再重跑 3 条全屏级的渐变填充。
+      final key = 'aurora|$i|${w.toStringAsFixed(1)}|${h.toStringAsFixed(1)}|$dark|$seed';
+      var img = _Bake.peek(key);
+      if (img == null) {
+        img = _Bake.bake(key, logical, 0, (c) {
+          c.drawRRect(
+            rrect,
+            Paint()
+              ..shader = LinearGradient(
+                begin: Alignment.centerLeft,
+                end: Alignment.centerRight,
+                colors: [
+                  Colors.transparent,
+                  _bandColor(i, AppTheme.seed).withOpacity(dark ? 0.11 : 0.065),
+                  Colors.transparent,
+                ],
+                stops: const [0.0, 0.52, 1.0],
+              ).createShader(rect)
+              ..blendMode = BlendMode.plus,
+          );
+        });
+      }
       final phase = t * (0.10 + i * 0.035) + i * 2.3;
       final y = h * (0.12 + i * 0.26) + math.sin(phase) * h * 0.12;
       final x = -w * 0.25 + math.sin(phase * 0.7) * w * 0.07;
-      canvas.save();
-      canvas.translate(x, y);
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromLTWH(0, 0, bandW, bandH),
-          Radius.circular(h * 0.18),
-        ),
-        Paint()
-          ..shader = shaders[i]
-          ..blendMode = BlendMode.plus,
+      _Bake.blit(
+        canvas,
+        img,
+        logical,
+        0,
+        Offset(x, y),
+        Paint()..blendMode = BlendMode.plus,
       );
-      canvas.restore();
     }
   }
 
