@@ -186,6 +186,10 @@ class Native {
   static Map<String, dynamic> rulesImport(String path) =>
       _str1('rules_import', path);
 
+  /// 在线更新病毒库：从 GitHub 公开 IOC 源拉取 SHA-256 并合并（url 空串用默认源）
+  static Map<String, dynamic> rulesUpdate([String url = '']) =>
+      _str1('rules_update', url);
+
   static Map<String, dynamic> _callBufInt1(String fn, int arg) {
     final l = lib;
     if (l == null) {

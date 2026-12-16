@@ -2917,6 +2917,23 @@ pub extern "C" fn rules_import(src: *const c_char, buf: *mut u8, len: usize) -> 
     })
 }
 
+/// 在线更新 SHA-256 黑名单（参数：url，空串用默认 GitHub 公开 IOC 源）
+#[no_mangle]
+pub extern "C" fn rules_update(url: *const c_char, buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        let u = cstr(url).unwrap_or_default();
+        match crate::engines::fetch_online_hashes(&u) {
+            Ok((p, a, t)) => ok(
+                buf,
+                len,
+                "在线更新完成",
+                serde_json::json!({ "parsed": p, "added": a, "total": t }),
+            ),
+            Err(e) => fail(buf, len, -3, &e),
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1278,11 +1278,32 @@ class _ScanPageState extends State<ScanPage> {
                 icon: const Icon(Icons.file_open_rounded, size: 16),
                 label: const Text('导入哈希文件', style: TextStyle(fontSize: 12)),
               ),
+              FilledButton.tonalIcon(
+                onPressed: _updateRulesOnline,
+                icon: const Icon(Icons.cloud_download_rounded, size: 16),
+                label: const Text('在线更新', style: TextStyle(fontSize: 12)),
+              ),
             ],
           ),
         ],
       ),
     );
+  }
+
+  /// 在线更新病毒库：从 GitHub 公开 IOC 源拉取新版 SHA-256 并合并
+  Future<void> _updateRulesOnline() async {
+    if (!await strictAuth(context, '在线更新病毒库')) return;
+    _toastScan('正在从 GitHub 拉取最新特征库…');
+    final r = await Isolate.run(() => Api.rulesUpdate());
+    if (!mounted) return;
+    if (r['success'] == true) {
+      final a = (r['data']?['added'] as num?)?.toInt() ?? 0;
+      final t = (r['data']?['total'] as num?)?.toInt() ?? 0;
+      _toastScan('在线更新完成：新增 $a 条，库内共 $t 条');
+    } else {
+      _toastScan(r['message']?.toString() ?? '在线更新失败');
+    }
+    _loadRules();
   }
 
   Future<void> _importHashes() async {

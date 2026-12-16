@@ -1075,7 +1075,84 @@ pub(crate) fn import_hashes(src: &str) -> Result<(usize, usize, usize), String> 
 // 这里原来有 abuse.ch MalwareBazaar 的拉取实现（http_post + bazaar_pull）。
 // 它需要用户自己去 abuse.ch 注册并申请 Auth-Key —— 界面上从来没有接过按钮，
 // 属于「留着但没人用、还要求账号」的死代码，整段删除。
-// 现在规则库只有本地来源：内置 qw_basic.yar + 用户自己导入的 txt 黑名单。
+
+// ================= 在线特征库（借鉴 GitHub 公开 IOC 并跟更新） =================
+
+/// 默认特征源：Neo23x0/signature-base 的公开 IOC 哈希表（每行 `哈希;注释`，
+/// 含 MD5/SHA1/SHA256）。更新上游 = 我们下次拉取自动拿到新版；这里只取
+/// SHA-256 合并进本地黑名单，SHA1/MD5 直接跳过。
+pub(crate) const ONLINE_RULES_URL: &str =
+    "https://raw.githubusercontent.com/Neo23x0/signature-base/master/iocs/hash-iocs.txt";
+
+#[cfg(not(windows))]
+fn http_get_file(url: &str, out: &Path) -> Result<(), String> {
+    let resp = ureq::get(url)
+        .set("User-Agent", "QWGuard")
+        .timeout(std::time::Duration::from_secs(25))
+        .call()
+        .map_err(|e| format!("下载失败: {e}"))?;
+    let mut reader = resp.into_reader();
+    let mut f = fs::File::create(out).map_err(|e| format!("写临时文件失败: {e}"))?;
+    std::io::copy(&mut reader, &mut f).map_err(|e| format!("下载中断: {e}"))?;
+    Ok(())
+}
+
+#[cfg(windows)]
+fn http_get_file(url: &str, out: &Path) -> Result<(), String> {
+    // URL 与输出路径走环境变量传入，不拼进脚本字符串
+    let script = "$ProgressPreference='SilentlyContinue';
+try { Invoke-WebRequest -Uri $env:QW_URL -OutFile $env:QW_OUT -UseBasicParsing -TimeoutSec 25; Write-Output 'OK' }
+catch { Write-Output \"__ERR__ $($_.Exception.Message)\" }";
+    let o = crate::proc::cmd("powershell")
+        .args(["-NoProfile", "-Command", script])
+        .env("QW_URL", url)
+        .env("QW_OUT", out)
+        .output()
+        .map_err(|e| format!("调用 PowerShell 失败: {e}"))?;
+    let text = String::from_utf8_lossy(&o.stdout).trim().to_string();
+    if let Some(msg) = text.strip_prefix("__ERR__") {
+        return Err(format!("下载失败:{msg}"));
+    }
+    if !text.contains("OK") {
+        return Err(format!(
+            "下载失败: {}",
+            String::from_utf8_lossy(&o.stderr).trim()
+        ));
+    }
+    Ok(())
+}
+
+/// 从远程拉取新版特征并合并进本地病毒库（url 为空用默认 GitHub IOC 源）。
+/// 返回 (解析数, 新增数, 库内总数)。
+pub(crate) fn fetch_online_hashes(url: &str) -> Result<(usize, usize, usize), String> {
+    let url = if url.trim().is_empty() {
+        ONLINE_RULES_URL
+    } else {
+        url.trim()
+    };
+    if !(url.starts_with("https://") || url.starts_with("http://")) {
+        return Err("只支持 http(s) 链接".into());
+    }
+    let tmp = std::env::temp_dir().join(format!("qw_rules_online_{}.txt", std::process::id()));
+    http_get_file(url, &tmp)?;
+    let size = fs::metadata(&tmp).map(|m| m.len()).unwrap_or(0);
+    if size == 0 {
+        let _ = fs::remove_file(&tmp);
+        return Err("下载内容为空".into());
+    }
+    if size > 16 * 1024 * 1024 {
+        let _ = fs::remove_file(&tmp);
+        return Err("下载内容过大（超过 16MB）".into());
+    }
+    let res = import_hashes(&tmp.to_string_lossy());
+    let _ = fs::remove_file(&tmp);
+    let (parsed, added, total) = res?;
+    let _ = fs::write(
+        rules_dir().join("last_update.txt"),
+        format!("{}\n{}\n", crate::util::now_millis(), url),
+    );
+    Ok((parsed, added, total))
+}
 
 /// 规则库状态：各文件有效行数
 pub(crate) fn rules_status() -> serde_json::Value {
@@ -1093,11 +1170,19 @@ pub(crate) fn rules_status() -> serde_json::Value {
             })
             .unwrap_or(0)
     };
+    let last_update = fs::read_to_string(dir.join("last_update.txt"))
+        .unwrap_or_default()
+        .lines()
+        .next()
+        .and_then(|s| s.trim().parse::<u64>().ok())
+        .unwrap_or(0);
     serde_json::json!({
         "dir": dir.to_string_lossy(),
         "hashes": count(dir.join("hash_blacklist.txt")),
         "names": count(dir.join("name_blacklist.txt")),
         "yara": dir.join("qw_basic.yar").exists(),
         "yara_path": dir.join("qw_basic.yar").to_string_lossy(),
+        "feed_url": ONLINE_RULES_URL,
+        "last_update": last_update,
     })
 }

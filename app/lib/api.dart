@@ -137,6 +137,8 @@ class Api {
   static Map<String, dynamic> rulesStatus() => Native.rulesStatus();
   static Map<String, dynamic> rulesImport(String path) =>
       Native.rulesImport(path);
+  static Map<String, dynamic> rulesUpdate([String url = '']) =>
+      Native.rulesUpdate(url);
 
   static Map<String, dynamic> gpu() => _buf('detect_gpu');
   static Map<String, dynamic> gpuPreference() => _buf('get_gpu_preference');
