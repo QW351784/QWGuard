@@ -50,11 +50,6 @@ Map<String, dynamic> _installWorker(Map<String, Object?> a) {
   );
 }
 
-/// 更新包下载也走后台 isolate：30MB 的安装包不能堵住安装器 UI 的消息循环。
-Map<String, dynamic> _downloadWorker(Map<String, Object?> a) {
-  return Api.downloadUpdate(a['url']! as String, a['dst']! as String);
-}
-
 /// 启动检查也要放后台：check_update 内部会起 PowerShell，
 /// 在 UI isolate 同步调用会让安装器窗口先卡住一两秒。
 Map<String, dynamic> _updateWorker(Map<String, Object?> a) {
@@ -377,29 +372,18 @@ class _SetupAppState extends State<SetupApp> {
     );
     // 先让进度弹窗真正画出来，再开始同步 FFI 下载。
     await Future<void>.delayed(const Duration(milliseconds: 250));
-    Map<String, dynamic> r;
-    try {
-      r = await compute<Map<String, Object?>, Map<String, dynamic>>(
-        _downloadWorker,
-        <String, Object?>{'url': url, 'dst': dst},
-      );
-    } catch (e) {
-      r = {'success': false, 'message': '下载线程异常：$e'};
-    }
+    final err = await UpdateUtil.downloadAndVerify(url, dst, d);
     if (!mounted) return;
     Navigator.of(context, rootNavigator: true).pop();
     await progress;
-    if (r['success'] != true) {
-      final msg = r['message']?.toString() ?? '下载更新包失败';
+    if (err != null) {
       setState(() {
-        _hint = msg;
+        _hint = err;
         _step = 0;
         _busy = false;
       });
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(msg)),
-        );
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
       }
       return;
     }

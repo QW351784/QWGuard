@@ -6185,8 +6185,8 @@ class _SettingsPageState extends State<SettingsPage> {
         setState(() => _updateMsg = '正在后台下载新版本…');
         final dst = '${Directory.systemTemp.path}${Platform.pathSeparator}'
             'QWGuard-update-${DateTime.now().millisecondsSinceEpoch}.exe';
-        final dl = Api.downloadUpdate(url, dst);
-        if (dl['success'] == true) {
+        final err = await UpdateUtil.downloadAndVerify(url, dst, d);
+        if (err == null) {
           final dir = File(Platform.resolvedExecutable).parent.path;
           await Process.start(
               dst,
@@ -6198,8 +6198,8 @@ class _SettingsPageState extends State<SettingsPage> {
               mode: ProcessStartMode.detached);
           await Future.delayed(const Duration(seconds: 2));
           exit(0);
-        } else {
-          setState(() => _updateMsg = '下载失败：${dl['message']}');
+        } else if (mounted) {
+          setState(() => _updateMsg = err);
         }
       }
     } else {

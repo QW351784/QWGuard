@@ -341,8 +341,7 @@ Future<void> _autoUpdateCheck() async {
     if (url.isEmpty) return;
     final dst = '${Directory.systemTemp.path}${Platform.pathSeparator}'
         'QWGuard-update-${DateTime.now().millisecondsSinceEpoch}.exe';
-    final dl = Api.downloadUpdate(url, dst);
-    if (dl['success'] != true) return;
+    if (await UpdateUtil.downloadAndVerify(url, dst, d) != null) return;
     final installDir = File(Platform.resolvedExecutable).parent.path;
     final assetTime = d['download_updated_at']?.toString() ??
         d['published_at']?.toString() ??
