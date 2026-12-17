@@ -128,7 +128,11 @@ static VOID QwProcessNotify(
 
     idx = g_head;
     ev = &g_events[idx];
-    ev->Time = (LONGLONG)KeQueryInterruptTime();
+    {
+        LARGE_INTEGER now;
+        KeQuerySystemTime(&now);
+        ev->Time = now.QuadPart;
+    }
     ev->Pid = (ULONG)(ULONG_PTR)ProcessId;
     ev->ParentPid = (ULONG)(ULONG_PTR)CreateInfo->ParentProcessId;
     ev->Blocked = blocked ? 1UL : 0UL;
