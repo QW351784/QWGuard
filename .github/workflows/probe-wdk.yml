@@ -1,0 +1,24 @@
+name: Probe WDK
+on:
+  workflow_dispatch:
+jobs:
+  probe:
+    runs-on: windows-latest
+    steps:
+      - name: Probe
+        shell: pwsh
+        run: |
+          Write-Host "== Include dirs"
+          Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\Include' -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name
+          Write-Host "== km\wdm.h"
+          Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\Include\*\km\wdm.h' -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName
+          Write-Host "== WDK kit dirs"
+          Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\*\x64\*' -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'makeappx|Inf2Cat|signtool' } | Select-Object -First 5 -ExpandProperty FullName
+          Write-Host "== VS"
+          & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -all -property installationPath
+          Write-Host "== winget"
+          (Get-Command winget -ErrorAction SilentlyContinue).Source
+          Write-Host "== choco"
+          (Get-Command choco -ErrorAction SilentlyContinue).Source
+          Write-Host "== DisplayName WDK"
+          Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*','HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -match 'Driver Kit|WDK' } | Select-Object -ExpandProperty DisplayName
