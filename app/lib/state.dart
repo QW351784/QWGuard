@@ -23,8 +23,12 @@ class Ui {
   static final theme = ValueNotifier<ThemeOption>(ThemeOption.system);
 
   // 默认全部开启，但开启不等于「每帧整屏重绘」：
-  // - 只有 aurora / blobs / glow / raytrace 需要持续出帧，统一走 30fps 时钟；
-  // - blur / refraction / particles / water 是事件或静态效果，不再常驻推帧；
+  // - 只有 aurora / blobs / glow / raytrace / sweep 需要持续出帧，走全局时钟。
+  //   主程序的全局时钟是 160ms 一帧（6.25fps）：这几种光效的周期都在 8 秒以上
+  //   （极光 62s、光斑 20s、光追 9s、扫光带 8s），160ms 一帧肉眼看不出卡顿，
+  //   换来的是空闲时几十个 painter 不再一起按 60fps 刷。
+  //   安装向导有自己独立的 33ms 时钟，那边的扫光带/光追按 30fps 走。
+  // - blur / refraction / particles / water 是事件或静态效果，不常驻推帧；
   // - 小卡片不挂 BackdropFilter、折射和光追，只保留渐变 + 描边。
   // 这样全开观感保留，空闲 GPU 不再被几十个 painter 一起拖住。
   static const List<AnimDef> anims = [
@@ -113,6 +117,10 @@ class Ui {
   /// 只走重绘、不走 widget 重建；几十个玻璃控件叠加时也不会各开一个 vsync。
   static final ValueNotifier<double> tick = ValueNotifier<double>(0);
 
+  /// 慢速时钟（320ms）：极光（62s 周期）和背景光斑（20s）用。
+  /// 每帧位移约 3px、柔光边缘，看不出差别；辉光周期 3s，仍走快时钟。
+  static final ValueNotifier<double> tickSlow = ValueNotifier<double>(0);
+
   /// 是否进入「静止省电」：用户 2 秒没操作就把全局时钟停掉，
   /// 让 4060/3060 这类笔记本空闲时从 20% GPU 掉到 1~2%。
   /// 指针按下、切页、窗口恢复时再唤醒。
@@ -180,4 +188,5 @@ class Ui {
     }
     return false;
   }
+
 }

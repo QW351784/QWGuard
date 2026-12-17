@@ -1,4 +1,7 @@
 import 'dart:io';
+import 'dart:isolate';
+
+import 'api.dart';
 
 /// 自动更新的版本/时间判断。
 ///
@@ -81,6 +84,51 @@ class UpdateUtil {
   static DateTime? _parse(String s) {
     if (s.trim().isEmpty) return null;
     return DateTime.tryParse(s.trim())?.toUtc();
+  }
+
+  /// 后台 isolate 里下载更新包并校验，返回 null 表示可用；
+  /// 否则返回可直接展示的原因，临时文件会在失败时清掉。
+  ///
+  /// 以前三处更新入口都在 UI 线程同步调 download_update —— 那个 FFI 内部
+  /// 起 PowerShell 同步拉几十 MB，界面会冻住直到下载完。放进 isolate 后
+  /// 下载期间界面照常响应。
+  static Future<String?> downloadAndVerify(
+    String url,
+    String dst,
+    Map<String, dynamic> check,
+  ) async {
+    Map<String, dynamic> dl;
+    try {
+      dl = await Isolate.run(() => Api.downloadUpdate(url, dst));
+    } catch (e) {
+      return '下载线程异常：$e';
+    }
+    if (dl['success'] != true) {
+      return dl['message']?.toString() ?? '下载更新包失败';
+    }
+    final bad = verifyDownload(check, dl);
+    if (bad == null) return null;
+    try {
+      await File(dst).delete();
+    } catch (_) {}
+    return bad;
+  }
+
+  /// 下载结果和 Release 清单里的 SHA-256 比对。
+  /// 返回 null 表示一致；否则返回给用户看的原因。
+  ///
+  /// 清单里没有校验值也算不通过：宁可让用户手动安装，也不静默执行一个
+  /// 无法校验完整性的安装包（%TEMP% 里的文件从落地到执行之间可能被换掉）。
+  static String? verifyDownload(
+    Map<String, dynamic> check,
+    Map<String, dynamic> dl,
+  ) {
+    final expect = (check['sha256'] ?? '').toString().trim().toLowerCase();
+    final got = (dl['sha256'] ?? '').toString().trim().toLowerCase();
+    if (expect.isEmpty) return 'Release 里缺少 SHA256SUMS.txt，已跳过自动更新';
+    if (got.isEmpty) return '无法计算下载包的 SHA-256';
+    if (got != expect) return '安装包校验失败，已丢弃（期望 $expect，实际 $got）';
+    return null;
   }
 
   /// 是否需要升级。同版本重发靠时间比较，不再只看版本号。

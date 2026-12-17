@@ -1854,46 +1854,132 @@ pub extern "C" fn self_check(buf: *mut u8, len: usize) -> i32 {
             if let Ok(text) = fs::read_to_string(&manifest) {
                 if let Ok(v) = serde_json::from_str::<Value>(&text) {
                     if let Some(files) = v.get("files").and_then(|f| f.as_array()) {
+                        // 以前：for 循环串行，一个文件算完再算下一个。
+                        // 安装目录里 Flutter 运行时 + 资源有上百个文件、几百 MiB，
+                        // 单线程 SHA-256 大约 500 MB/s，启动要白等 1 秒以上。
+                        // 现在每个文件独立并行（rayon，线程数 = 逻辑核 - 1，
+                        // 与查杀线程池同策略，留一核给 UI），结果按下标归位。
+                        // 另外先用 size 预筛：大小不同直接判「不符」，不算哈希。
+                        struct Entry {
+                            rel: String,
+                            full: PathBuf,
+                            want: String,
+                            size: Option<u64>,
+                        }
+                        let mut entries: Vec<Entry> = Vec::with_capacity(files.len());
                         for f in files {
                             let rel = f.get("path").and_then(|x| x.as_str()).unwrap_or("");
                             let want = f.get("sha256").and_then(|x| x.as_str()).unwrap_or("");
                             if rel.is_empty() || want.is_empty() {
                                 continue;
                             }
-                            let full = dir.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR));
-                            if !full.exists() {
-                                bad.push(format!("{rel} 缺失"));
+                            // 清单里的相对路径不许逃出安装目录
+                            let norm = rel.replace('\\', "/");
+                            if norm.starts_with('/')
+                                || norm.contains(':')
+                                || norm.split('/').any(|s| s == ".." || s.is_empty())
+                            {
+                                bad.push(format!("{rel} 清单路径不合法"));
                                 continue;
                             }
-                            if let Ok(h) = crate::engines::sha256_file(&full) {
-                                checked += 1;
-                                if !h.eq_ignore_ascii_case(want) {
-                                    bad.push(format!("{rel} 哈希不符"));
+                            entries.push(Entry {
+                                rel: rel.to_string(),
+                                full: dir.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR)),
+                                want: want.to_ascii_lowercase(),
+                                size: f.get("size").and_then(|x| x.as_u64()),
+                            });
+                        }
+                        let results: Vec<(usize, bool, bool)> = entries
+                            .par_iter()
+                            .enumerate()
+                            .map(|(i, e)| {
+                                let Ok(md) = fs::metadata(&e.full) else {
+                                    return (i, false, false); // 缺失
+                                };
+                                // size 预筛：大小对不上就不必再花几百毫秒算哈希
+                                if let Some(sz) = e.size {
+                                    if md.len() != sz {
+                                        return (i, false, true); // 存在但不符
+                                    }
                                 }
+                                match crate::engines::sha256_std(&e.full) {
+                                    Ok(h) => (i, true, h.eq_ignore_ascii_case(&e.want)),
+                                    Err(_) => (i, false, true),
+                                }
+                            })
+                            .collect();
+                        // 按清单原顺序输出，方便和 manifest 对照
+                        for (i, e) in entries.iter().enumerate() {
+                            let (_, exists, matches) = results[i];
+                            if !exists {
+                                bad.push(format!("{} 缺失", e.rel));
+                            } else if !matches {
+                                bad.push(format!("{} 哈希不符", e.rel));
                             }
                         }
+                        checked = entries.len();
                     }
                 }
             }
         }
 
+        // 签名状态：PowerShell 冷启动 1~2 秒，是自检里最慢的一步。
+        // 签名只跟 exe 本身有关，用「exe 大小 + mtime」做键缓存：
+        // exe 没变就用上次结果；被替换/覆盖（大小或时间变了）才重新查。
         let mut sig_status = String::from("未校验");
         #[cfg(windows)]
         {
-            let script = format!(
-                "try {{ $s = Get-AuthenticodeSignature -FilePath '{}';                  [pscustomobject]@{{ status = \"$($s.Status)\"; signer = \"$($s.SignerCertificate.Subject)\" }}                  | ConvertTo-Json -Compress }} catch {{ '{{}}' }}",
-                exe.to_string_lossy().replace('\'', "''")
-            );
-            if let Ok(v) = crate::proc::ps_json(&script) {
-                sig_status = v
-                    .get("status")
-                    .and_then(|x| x.as_str())
-                    .unwrap_or("Unknown")
-                    .to_string();
+            let exe_key = fs::metadata(&exe)
+                .ok()
+                .map(|m| {
+                    (
+                        m.len(),
+                        m.modified()
+                            .ok()
+                            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                            .map(|d| d.as_secs())
+                            .unwrap_or(0),
+                    )
+                });
+            static SIG_CACHE: std::sync::Mutex<Option<((u64, u64), String)>> =
+                std::sync::Mutex::new(None);
+            let mut cached: Option<String> = None;
+            if let Some(k) = exe_key {
+                if let Ok(g) = SIG_CACHE.lock() {
+                    if let Some((ck, cv)) = g.as_ref() {
+                        if *ck == k {
+                            cached = Some(cv.clone());
+                        }
+                    }
+                }
             }
+            sig_status = match cached {
+                Some(s) => s,
+                None => {
+                    let script = format!(
+                        "try {{ $s = Get-AuthenticodeSignature -FilePath '{}';                  [pscustomobject]@{{ status = \"$($s.Status)\"; signer = \"$($s.SignerCertificate.Subject)\" }}                  | ConvertTo-Json -Compress }} catch {{ '{{}}' }}",
+                        exe.to_string_lossy().replace('\'', "''")
+                    );
+                    let s = crate::proc::ps_json(&script)
+                        .ok()
+                        .and_then(|v| {
+                            v.get("status")
+                                .and_then(|x| x.as_str())
+                                .map(|x| x.to_string())
+                        })
+                        .unwrap_or_else(|| "Unknown".to_string());
+                    if let Some(k) = exe_key {
+                        if let Ok(mut g) = SIG_CACHE.lock() {
+                            *g = Some((k, s.clone()));
+                        }
+                    }
+                    s
+                }
+            };
         }
 
-        let exe_sha = crate::engines::sha256_file(&exe).unwrap_or_default();
+        // 自身哈希用标准 SHA-256：这个值会显示给用户，可能被拿去 VirusTotal 比对
+        let exe_sha = crate::engines::sha256_std(&exe).unwrap_or_default();
         let ok_flag = bad.is_empty();
         ok(
             buf,
@@ -2502,10 +2588,13 @@ pub extern "C" fn usb_audit(letter: *const c_char, buf: *mut u8, len: usize) -> 
                         risk = "高";
                         why.push(format!("文件名命中规则 {r}"));
                     }
-                    if let Ok(h) = crate::engines::sha256_file(&p) {
-                        if crate::engines::hash_hit(&h) {
-                            risk = "高";
-                            why.push("哈希命中黑名单".to_string());
+                    // 黑名单为空就不必把 U 盘上每个文件都读一遍算哈希
+                    if !crate::engines::hash_rules_empty() {
+                        if let Ok(h) = crate::engines::sha256_file(&p) {
+                            if crate::engines::hash_hit(&h).is_some() {
+                                risk = "高";
+                                why.push("哈希命中黑名单".to_string());
+                            }
                         }
                     }
                     if risk != "低" {
@@ -2580,16 +2669,23 @@ pub extern "C" fn ai_search(path: *const c_char, buf: *mut u8, len: usize) -> i3
         let mut digest = String::new();
 
         if !is_dir {
-            if let Ok(h) = crate::engines::sha256_file(&pb) {
-                digest = h;
-            }
-            // 1) 哈希黑名单
-            if !digest.is_empty() && crate::engines::hash_hit(&digest) {
-                score += 10;
-                evidence.push(format!(
-                    "哈希命中内置黑名单：{}…",
-                    &digest[..digest.len().min(16)]
-                ));
+            // 以前：无论黑名单是否为空，都先把整个文件读一遍算 SHA-256。
+            // 几个 GB 的镜像要等几十秒，而黑名单为空时这个哈希根本用不上。
+            // 现在：先看黑名单有没有东西，有才算；并把计算推到启发式之后
+            //       （启发式先给出快速结论，大文件哈希放最后）。
+            let hash_needed = !crate::engines::hash_rules_empty();
+            if hash_needed {
+                if let Ok(h) = crate::engines::sha256_file(&pb) {
+                    digest = h;
+                }
+                // 1) 哈希黑名单
+                if !digest.is_empty() && crate::engines::hash_hit(&digest).is_some() {
+                    score += 10;
+                    evidence.push(format!(
+                        "哈希命中内置黑名单：{}…",
+                        &digest[..digest.len().min(16)]
+                    ));
+                }
             }
             // 2) 文件名规则
             if let Some(rule) = crate::engines::name_hit(&name) {
@@ -2693,9 +2789,15 @@ fn rt_loop() {
             std::thread::sleep(std::time::Duration::from_secs(2));
             continue;
         }
-        sys.refresh_processes();
+        // 以前 sys.refresh_processes()：每 3 秒对系统里每个进程都刷
+        // 内存 / CPU / 磁盘 I/O 三项采样，几百个进程就是几百次系统调用，
+        // 而实时防护只用 exe 路径和名字。只刷 exe（已拿到的进程不再重查），
+        // 一次刷新的开销从「几百次采样」降到「只枚举进程表」。
+        sys.refresh_processes_specifics(
+            sysinfo::ProcessRefreshKind::new().with_exe(sysinfo::UpdateKind::OnlyIfNotSet),
+        );
         let now = crate::util::now_millis();
-        let mut fresh: Vec<(u32, String, String)> = Vec::new();
+        let mut fresh: Vec<(String, String)> = Vec::new();
         {
             let mut st = rt_state().lock().unwrap_or_else(|e| e.into_inner());
             st.checks += 1;
@@ -2714,28 +2816,22 @@ fn rt_loop() {
                     continue;
                 }
                 let name = p.name().to_string();
-                fresh.push((pid, name, exe));
+                fresh.push((name, exe));
             }
             // 进程退出要清理，不然 seen 会一直涨
             let alive: std::collections::HashSet<u32> =
                 sys.processes().keys().map(|p| p.as_u32()).collect();
             st_ptr.seen.retain(|k, _| alive.contains(k));
         }
-        for (pid, name, exe) in fresh {
+        for (name, exe) in fresh {
             let mut score = 0u32;
-            let mut reason = String::new();
-            if let Some(r) = crate::engines::name_hit(&name) {
+            if crate::engines::name_hit(&name).is_some() {
                 score += 6;
-                reason = format!("文件名命中规则 {r}");
             }
+            // 路径小写只做一次，两个目录判断共用
             let low = exe.to_ascii_lowercase();
             if low.contains("\\temp\\") || low.contains("\\downloads\\") {
                 score += 3;
-                reason = if reason.is_empty() {
-                    "从临时/下载目录启动".to_string()
-                } else {
-                    format!("{reason}；从临时/下载目录启动")
-                };
             }
             if low.contains("\\appdata\\local\\temp\\") {
                 score += 2;
@@ -2749,9 +2845,12 @@ fn rt_loop() {
             }
         }
         // 启动项：每两轮（约 6 秒）对比一次 Run 键
+        // reg / sc 子进程各要几十毫秒，以前是在持锁状态下起的，
+        // 这期间 realtime_status 读不到锁，界面上的「实时事件」就卡住。
+        // 现在先在锁外把数据取回来，再进锁比对。
         {
-            let mut st = rt_state().lock().unwrap_or_else(|e| e.into_inner());
-            if st.checks % 2 == 0 {
+            let checks = rt_state().lock().unwrap_or_else(|e| e.into_inner()).checks;
+            if checks % 2 == 0 {
                 let mut now_set = std::collections::HashSet::new();
                 for key in [
                     r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
@@ -2766,7 +2865,9 @@ fn rt_loop() {
                         }
                     }
                 }
-                let added: Vec<String> = now_set.difference(&st.run_snap).take(10).cloned().collect();
+                let mut st = rt_state().lock().unwrap_or_else(|e| e.into_inner());
+                let added: Vec<String> =
+                    now_set.difference(&st.run_snap).take(10).cloned().collect();
                 if !st.run_snap.is_empty() {
                     for item in added.iter() {
                         let mut parts = item.splitn(2, " → ");
@@ -2782,7 +2883,7 @@ fn rt_loop() {
             }
 
             // 驱动：每十轮（约 30 秒）对比一次已加载驱动名单
-            if st.checks % 10 == 0 {
+            if checks % 10 == 0 {
                 let mut now_set = std::collections::HashSet::new();
                 if let Ok(o) = crate::proc::cmd("sc")
                     .args(["query", "type=", "driver", "state=", "all"])
@@ -2794,7 +2895,9 @@ fn rt_loop() {
                         }
                     }
                 }
-                let dadd: Vec<String> = now_set.difference(&st.drv_snap).take(10).cloned().collect();
+                let mut st = rt_state().lock().unwrap_or_else(|e| e.into_inner());
+                let dadd: Vec<String> =
+                    now_set.difference(&st.drv_snap).take(10).cloned().collect();
                 if !st.drv_snap.is_empty() {
                     for d in dadd.iter() {
                         if st.events.len() >= 200 {

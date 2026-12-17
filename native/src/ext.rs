@@ -490,48 +490,80 @@ struct UsbDrive {
     risk: bool,
 }
 
+/// 枚举可移动盘：直接调 kernel32，不再起 PowerShell 跑 Get-Volume。
+/// 原来每 3 秒一次 PowerShell 冷启动（几百毫秒 + WMI 查询），是后台最大的
+/// CPU/磁盘开销之一；Win32 这组调用是纯内存操作，微秒级。
+#[cfg(windows)]
+fn removable_drives_win() -> Vec<UsbDrive> {
+    use windows::core::PCWSTR;
+    use windows::Win32::Storage::FileSystem::{
+        GetDiskFreeSpaceExW, GetDriveTypeW, GetLogicalDrives, GetVolumeInformationW,
+    };
+    let mut out = Vec::new();
+    let mask = unsafe { GetLogicalDrives() };
+    for i in 0..26u32 {
+        if mask & (1u32 << i) == 0 {
+            continue;
+        }
+        let c = (b'A' + i as u8) as char;
+        let root: Vec<u16> = format!("{c}:\\")
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
+        let rootw = PCWSTR(root.as_ptr());
+        if unsafe { GetDriveTypeW(rootw) } != 2 {
+            // DRIVE_REMOVABLE
+            continue;
+        }
+        let mut label_buf = [0u16; 129];
+        let mut fs_buf = [0u16; 33];
+        let (label, filesystem) = unsafe {
+            match GetVolumeInformationW(
+                rootw,
+                Some(&mut label_buf),
+                None,
+                None,
+                None,
+                Some(&mut fs_buf),
+            ) {
+                Ok(()) => (
+                    String::from_utf16_lossy(
+                        &label_buf[..label_buf.iter().position(|&x| x == 0).unwrap_or(0)],
+                    ),
+                    String::from_utf16_lossy(
+                        &fs_buf[..fs_buf.iter().position(|&x| x == 0).unwrap_or(0)],
+                    ),
+                ),
+                Err(_) => (String::new(), String::new()),
+            }
+        };
+        let mut total: u64 = 0;
+        let _ = unsafe { GetDiskFreeSpaceExW(rootw, None, Some(&mut total), None) };
+        let autorun = Path::new(&format!("{c}:\\autorun.inf")).exists();
+        out.push(UsbDrive {
+            letter: format!("{c}:"),
+            label,
+            size_gb: round1(total as f32 / 1073741824.0),
+            filesystem,
+            autorun,
+            risk: autorun,
+        });
+    }
+    out
+}
+
+#[cfg(not(windows))]
+fn removable_drives_win() -> Vec<UsbDrive> {
+    Vec::new()
+}
+
 #[no_mangle]
 pub extern "C" fn usb_check(buf: *mut u8, len: usize) -> i32 {
     crate::ffi_guard!(buf, len, {
         let mut drives = Vec::new();
 
         if cfg!(windows) {
-            let script = "Get-Volume | Where-Object {$_.DriveType -eq 'Removable'} | Select-Object DriveLetter,FileSystemLabel,Size,FileSystem | ConvertTo-Json -Compress";
-            if let Ok(v) = crate::proc::ps_json(script) {
-                let list = match v {
-                    Value::Array(a) => a,
-                    other => vec![other],
-                };
-                for item in list {
-                    let letter = item
-                        .get("DriveLetter")
-                        .and_then(|x| x.as_str())
-                        .unwrap_or("")
-                        .to_string();
-                    if letter.is_empty() {
-                        continue;
-                    }
-                    let autorun = Path::new(&format!("{letter}:\\autorun.inf")).exists();
-                    let size_gb = item.get("Size").and_then(|x| x.as_f64()).unwrap_or(0.0) as f32
-                        / 1073741824.0;
-                    drives.push(UsbDrive {
-                        letter: format!("{letter}:"),
-                        label: item
-                            .get("FileSystemLabel")
-                            .and_then(|x| x.as_str())
-                            .unwrap_or("")
-                            .to_string(),
-                        size_gb: round1(size_gb),
-                        filesystem: item
-                            .get("FileSystem")
-                            .and_then(|x| x.as_str())
-                            .unwrap_or("")
-                            .to_string(),
-                        autorun,
-                        risk: autorun,
-                    });
-                }
-            }
+            drives = removable_drives_win();
         } else {
             if let Ok(text) = fs::read_to_string("/proc/mounts") {
                 for line in text.lines() {
@@ -1000,6 +1032,75 @@ catch { Write-Output \"__ERR__ $($_.Exception.Message)\" }";
     }
 }
 
+/// 统一 HTTP GET → 文本（取 SHA256SUMS.txt 这类小文件）
+#[cfg(not(windows))]
+fn http_text(url: &str, token: &str) -> Result<String, String> {
+    let mut req = ureq::get(url)
+        .set("User-Agent", "QWGuard")
+        .timeout(std::time::Duration::from_secs(12));
+    if !token.is_empty() {
+        req = req.set("Authorization", &format!("Bearer {token}"));
+    }
+    match req.call() {
+        Ok(r) => r.into_string().map_err(|e| format!("读取响应失败: {e}")),
+        Err(e) => Err(format!("网络请求失败: {e}")),
+    }
+}
+
+#[cfg(windows)]
+fn http_text(url: &str, token: &str) -> Result<String, String> {
+    let script = "$ProgressPreference='SilentlyContinue';$h=@{'User-Agent'='QWGuard'};
+if ($env:QW_TOKEN) { $h['Authorization'] = \"Bearer $($env:QW_TOKEN)\" }
+try { (Invoke-WebRequest -Uri $env:QW_URL -Headers $h -UseBasicParsing -TimeoutSec 12).Content }
+catch { Write-Output \"__ERR__ $($_.Exception.Message)\" }";
+    let _ = url;
+    match crate::proc::cmd("powershell")
+        .args(["-NoProfile", "-Command", script])
+        .env("QW_URL", url)
+        .env("QW_TOKEN", token)
+        .output()
+    {
+        Ok(o) => {
+            let text = String::from_utf8_lossy(&o.stdout).trim().to_string();
+            if let Some(msg) = text.strip_prefix("__ERR__") {
+                return Err(format!("网络请求失败:{msg}"));
+            }
+            Ok(text)
+        }
+        Err(e) => Err(format!("调用 PowerShell 失败: {e}")),
+    }
+}
+
+/// 从 SHA256SUMS 文本里取出指定文件的 64 位十六进制摘要。
+/// 兼容 `hash  name` 与 `hash *name` 两种写法，文件名比较忽略大小写；
+/// 整份清单只有一条不带文件名的裸哈希时也接受。
+fn parse_sums(text: &str, file_name: &str) -> Option<String> {
+    let want = file_name.trim().trim_start_matches('*');
+    let mut bare: Option<String> = None;
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let mut it = line.split_whitespace();
+        let Some(h) = it.next() else { continue };
+        if h.len() != 64 || !h.bytes().all(|b| b.is_ascii_hexdigit()) {
+            continue;
+        }
+        let name = it.next().map(|n| n.trim_start_matches('*'));
+        match name {
+            Some(n) if n.eq_ignore_ascii_case(want) => return Some(h.to_ascii_lowercase()),
+            None => {
+                if bare.is_none() {
+                    bare = Some(h.to_ascii_lowercase());
+                }
+            }
+            _ => {}
+        }
+    }
+    bare
+}
+
 #[no_mangle]
 pub extern "C" fn check_update(
     repo: *const c_char,
@@ -1054,6 +1155,33 @@ pub extern "C" fn check_update(
                 }
                 let (download_url, download_updated_at) =
                     setup_asset.or(any_exe).unwrap_or(("", ""));
+                // 更新包校验值：从同一 Release 的 SHA256SUMS.txt 资产里取。
+                // 拿不到就是空串 —— 主程序见到空串不会做静默安装（见 Dart 侧）。
+                let expected_sha = if download_url.is_empty() {
+                    String::new()
+                } else {
+                    let dl_name = download_url.rsplit('/').next().unwrap_or("");
+                    let sums_url = assets
+                        .and_then(|l| {
+                            l.iter().find_map(|a| {
+                                let n = a.get("name").and_then(|x| x.as_str()).unwrap_or("");
+                                if n.to_ascii_lowercase().starts_with("sha256sums") {
+                                    a.get("browser_download_url").and_then(|x| x.as_str())
+                                } else {
+                                    None
+                                }
+                            })
+                        })
+                        .unwrap_or("");
+                    if sums_url.is_empty() {
+                        String::new()
+                    } else {
+                        http_text(sums_url, &token)
+                            .ok()
+                            .and_then(|t| parse_sums(&t, dl_name))
+                            .unwrap_or_default()
+                    }
+                };
                 ok(
                     buf,
                     len,
@@ -1065,6 +1193,7 @@ pub extern "C" fn check_update(
                         "url": html,
                         "download_url": download_url,
                         "download_updated_at": download_updated_at,
+                        "sha256": expected_sha,
                         "notes": notes.chars().take(500).collect::<String>(),
                         "published_at": published
                     }),
@@ -1127,7 +1256,15 @@ catch { Write-Output \"__ERR__ $($_.Exception.Message)\" }";
                 if size < 1024 * 1024 {
                     return fail(buf, len, -3, "下载的安装包不完整");
                 }
-                ok(buf, len, "下载完成", json!({"path": dst, "size": size}))
+                // 下载完立刻算 SHA-256 交给调用方比对：文件在 %TEMP% 落地后
+                // 到执行之间可能被替换，比对这一步就是堵这个口子。
+                let sha = crate::engines::sha256_file(std::path::Path::new(&dst)).unwrap_or_default();
+                ok(
+                    buf,
+                    len,
+                    "下载完成",
+                    json!({"path": dst, "size": size, "sha256": sha}),
+                )
             }
             Err(e) => fail(buf, len, -3, &format!("调用 PowerShell 失败: {e}")),
         }
@@ -2363,4 +2500,30 @@ pub extern "C" fn scan_pyas(target: *const c_char, buf: *mut u8, len: usize) -> 
             }),
         )
     })
+}
+
+#[cfg(test)]
+mod update_sums_tests {
+    use super::parse_sums;
+
+    #[test]
+    fn parse_sums_matches_standard_and_binary_marker() {
+        let a = "a".repeat(64);
+        let b = "b".repeat(64);
+        let t = format!("{a}\tQWGuard-Setup-1.3.0.exe\n{b}  Other.exe\n");
+        assert_eq!(parse_sums(&t, "QWGuard-Setup-1.3.0.exe").as_deref(), Some(a.as_str()));
+        let b = format!("{} *QWGuard-Setup-1.3.0.exe\n", "AB".repeat(32));
+        assert_eq!(
+            parse_sums(&b, "qwguard-setup-1.3.0.exe").as_deref(),
+            Some("ab".repeat(32).as_str())
+        );
+    }
+
+    #[test]
+    fn parse_sums_rejects_garbage_and_accepts_bare_hash() {
+        assert_eq!(parse_sums("not a hash  file.exe\n", "file.exe"), None);
+        assert_eq!(parse_sums("", "file.exe"), None);
+        let h = "c".repeat(64);
+        assert_eq!(parse_sums(&h, "file.exe").as_deref(), Some(h.as_str()));
+    }
 }
