@@ -1,0 +1,61 @@
+name: Build Kernel Driver
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, merge/1.3.0 ]
+    paths:
+      - 'kernel/**'
+      - '.github/workflows/build-kernel-driver.yml'
+
+jobs:
+  driver:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: MSVC 环境
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: 下载 WDK NuGet（x64）
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force kernel\out, kernel\wdk | Out-Null
+          $url = 'https://api.nuget.org/v3-flatcontainer/microsoft.windows.wdk.x64/10.0.26100.6584/microsoft.windows.wdk.x64.10.0.26100.6584.nupkg'
+          Invoke-WebRequest -Uri $url -OutFile kernel\wdk.zip -UseBasicParsing
+          Expand-Archive -Path kernel\wdk.zip -DestinationPath kernel\wdk -Force
+          Test-Path 'kernel\wdk\c\Include\10.0.26100.0\km\wdm.h'
+
+      - name: 编译 qwguard_kernel.sys
+        shell: cmd
+        run: |
+          cl /nologo /c /GS- /W3 /O2 /D_AMD64_ /DAMD64 /D_WIN64 /DNTDDI_VERSION=0x0A00000C /D_WIN32_WINNT=0x0A00 /I kernel\wdk\c\Include\10.0.26100.0\km /I kernel\wdk\c\Include\10.0.26100.0\shared /Fo:kernel\out\ kernel\qwguard_kernel.c
+          if errorlevel 1 exit /b 1
+          link /nologo /DRIVER /SUBSYSTEM:NATIVE /ENTRY:DriverEntry /INTEGRITYCHECK /LIBPATH:kernel\wdk\c\Lib\10.0.26100.0\km\x64 /OUT:kernel\out\qwguard_kernel.sys /VERSION:10.0 kernel\out\qwguard_kernel.obj ntoskrnl.lib hal.lib BufferOverflowK.lib
+          if errorlevel 1 exit /b 1
+          dir kernel\out
+
+      - name: 自签名（测试用）
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=QWGuard Test Driver' -KeyUsage DigitalSignature -CertStoreLocation Cert:\CurrentUser\My -NotAfter (Get-Date).AddYears(3)
+          $pwd = ConvertTo-SecureString -String 'qwguard' -Force -AsPlainText
+          Export-PfxCertificate -Cert $cert -FilePath kernel\out\qwguard_test.pfx -Password $pwd | Out-Null
+          $signtool = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe' | Sort-Object FullName | Select-Object -Last 1
+          & $signtool.FullName sign /fd sha256 /f kernel\out\qwguard_test.pfx /p qwguard kernel\out\qwguard_kernel.sys
+          if ($LASTEXITCODE -ne 0) { throw 'signtool 失败' }
+          Get-AuthenticodeSignature kernel\out\qwguard_kernel.sys | Format-List Status, SignatureType, Subject
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: qwguard-kernel-x64
+          path: |
+            kernel/out/qwguard_kernel.sys
+            kernel/qwguard_kernel.inf
+            kernel/README.md
