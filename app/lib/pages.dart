@@ -2562,6 +2562,8 @@ class _ToolsPageState extends State<ToolsPage> {
     ('内存安全', Icons.developer_board_rounded, '内存条信息、HVCI、双通道与频率一致性', '硬件检测'),
     ('AI 搜索', Icons.travel_explore_rounded, '输入文件路径，查哈希/规则/启发式证据', '系统优化'),
     ('实时防护', Icons.radar_rounded, '新进程起来就按规则打分，默认开启', '系统优化'),
+    ('资源压缩', Icons.compress_rounded, '动态压内存/清临时/降优先级/绑全核', '系统优化'),
+    ('多核调度', Icons.hub_rounded, '把调度绑到全部逻辑处理器', '系统优化'),
     ('启动项管理', Icons.toggle_on_rounded, '查看和管理开机启动的程序', '系统优化'),
     ('进程管理', Icons.bar_chart_rounded, '看谁在吃 CPU 和内存', '系统优化'),
     ('环境自检', Icons.verified_rounded, '检查本机环境是否完整', '系统优化'),
@@ -2766,6 +2768,12 @@ Get-CimInstance Win32_VideoController | Select-Object Name,CurrentHorizontalReso
         break;
       case '实时防护':
         await _realtimePanel(context);
+        break;
+      case '资源压缩':
+        await _resourceOptimize(context);
+        break;
+      case '多核调度':
+        await _multiCpu(context);
         break;
       case '驱动列表':
         await _psInfo(context, name, r'''
@@ -3232,6 +3240,48 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
           '目录：$path\n\n${restore ? ((d['errors'] as List?)?.join('\n') ?? '') : (d['log'] ?? '').toString()}',
           style: const TextStyle(fontSize: 12, height: 1.6),
         ),
+      ),
+    );
+  }
+
+  /// 动态资源最大级压缩
+  Future<void> _resourceOptimize(BuildContext context) async {
+    final r = await Native.resourceOptimizeAsync();
+    if (!context.mounted) return;
+    final d = (r['data'] as Map?)?.cast<String, dynamic>() ?? <String, dynamic>{};
+    final body = StringBuffer()
+      ..writeln('可用内存：${d['free_mb_before'] ?? '-'} MB → ${d['free_mb_after'] ?? '-'} MB')
+      ..writeln('释放内存：${d['mem_freed_mb'] ?? '-'} MB')
+      ..writeln('压缩工作集进程：${d['trimmed_processes'] ?? '-'}')
+      ..writeln('清理临时文件：${((d['temp_freed_bytes'] as num?)?.toDouble() ?? 0) / 1048576} MB')
+      ..writeln('逻辑处理器：${d['logical_cpus'] ?? '-'} · 亲和性：${d['affinity'] ?? '-'}')
+      ..writeln('后台优先级：${d['priority'] ?? '-'}');
+    await showDialog<void>(
+      context: context,
+      builder: (_) => QDialog(
+        icon: Icons.compress_rounded,
+        title: 'QW 安全电脑管家 · 资源压缩',
+        body: '一次性压工作集、清临时文件、降低优先级并绑全核。',
+        okText: '知道了',
+        child: SelectableText(body.toString(), style: const TextStyle(fontSize: 12, height: 1.6)),
+      ),
+    );
+  }
+
+  /// 多 CPU 调度
+  Future<void> _multiCpu(BuildContext context) async {
+    final r = await Native.multiCpuAsync();
+    if (!context.mounted) return;
+    final d = (r['data'] as Map?)?.cast<String, dynamic>() ?? <String, dynamic>{};
+    final body = '逻辑处理器：${d['logical_cpus'] ?? '-'}\n亲和性已应用：${d['affinity_set'] == true ? '是' : '否'}\n模式：${d['mode'] ?? '-'}';
+    await showDialog<void>(
+      context: context,
+      builder: (_) => QDialog(
+        icon: Icons.hub_rounded,
+        title: 'QW 安全电脑管家 · 多核调度',
+        body: '把当前进程调度绑到全部逻辑处理器，扫描引擎按逻辑核数并行。',
+        okText: '知道了',
+        child: SelectableText(body, style: const TextStyle(fontSize: 12, height: 1.6)),
       ),
     );
   }

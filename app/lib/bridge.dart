@@ -118,6 +118,14 @@ class Native {
   static Future<Map<String, dynamic>> cpuFeaturesAsync() =>
       Isolate.run(() => _callBuf('cpu_features', cap: 8192) ?? <String, dynamic>{});
 
+  /// 动态资源最大级压缩（工作集/临时文件/后台优先级/全核亲和）
+  static Future<Map<String, dynamic>> resourceOptimizeAsync() =>
+      Isolate.run(() => _callBuf('resource_optimize', cap: 8192) ?? <String, dynamic>{});
+
+  /// 多 CPU 调度：绑全核
+  static Future<Map<String, dynamic>> multiCpuAsync() =>
+      Isolate.run(() => _callBuf('multi_cpu_apply', cap: 4096) ?? <String, dynamic>{});
+
   /// 显存位宽 / 带宽（NVML）
   static Future<Map<String, dynamic>> gpuMemAsync() =>
       Isolate.run(() => _callBuf('gpu_mem_detail', cap: 8192) ?? <String, dynamic>{});
