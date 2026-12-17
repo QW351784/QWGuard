@@ -2564,6 +2564,7 @@ class _ToolsPageState extends State<ToolsPage> {
     ('实时防护', Icons.radar_rounded, '新进程起来就按规则打分，默认开启', '系统优化'),
     ('资源压缩', Icons.compress_rounded, '动态压内存/清临时/降优先级/绑全核', '系统优化'),
     ('多核调度', Icons.hub_rounded, '把调度绑到全部逻辑处理器', '系统优化'),
+    ('内核防护', Icons.security_rounded, '内核态进程回调、拦截名单与安装进度', '系统优化'),
     ('启动项管理', Icons.toggle_on_rounded, '查看和管理开机启动的程序', '系统优化'),
     ('进程管理', Icons.bar_chart_rounded, '看谁在吃 CPU 和内存', '系统优化'),
     ('环境自检', Icons.verified_rounded, '检查本机环境是否完整', '系统优化'),
@@ -2774,6 +2775,9 @@ Get-CimInstance Win32_VideoController | Select-Object Name,CurrentHorizontalReso
         break;
       case '多核调度':
         await _multiCpu(context);
+        break;
+      case '内核防护':
+        await _kernelPanel(context);
         break;
       case '驱动列表':
         await _psInfo(context, name, r'''
@@ -3242,6 +3246,89 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
         ),
       ),
     );
+  }
+
+  /// 内核防护面板：状态、安装进度、事件回调
+  Future<void> _kernelPanel(BuildContext context) async {
+    var r = await Native.kernelStatusAsync();
+    if (!context.mounted) return;
+    var d = (r['data'] as Map?)?.cast<String, dynamic>() ?? <String, dynamic>{};
+    final available = d['available'] == true;
+    final install = await showDialog<bool>(
+      context: context,
+      builder: (ctx) {
+        final b = StringBuffer();
+        if (available) {
+          b
+            ..writeln('状态：内核驱动在线')
+            ..writeln('版本：${d['version'] ?? '-'}')
+            ..writeln('累计新建进程：${d['total_created'] ?? 0}')
+            ..writeln('内核拦截次数：${d['total_blocked'] ?? 0}')
+            ..writeln('待读事件：${d['queue_count'] ?? 0}')
+            ..writeln('拦截规则数：${d['block_rule_count'] ?? 0}')
+            ..writeln('驱动文件：${d['driver_file'] ?? '-'}');
+        } else {
+          b
+            ..writeln('状态：内核驱动未加载')
+            ..writeln('驱动文件存在：${d['file_exists'] == true ? '是' : '否'}')
+            ..writeln('说明：${d['detail'] ?? '-'}');
+        }
+        return QDialog(
+          icon: Icons.security_rounded,
+          title: 'QW 安全电脑管家 · 内核防护',
+          body: '基于 WDM 内核驱动的进程创建回调（PsSetCreateProcessNotifyRoutineEx2）。',
+          okText: available ? '查看事件' : '安装并启动',
+          cancelText: '关闭',
+          child: SelectableText(b.toString(), style: const TextStyle(fontSize: 12, height: 1.6)),
+        );
+      },
+    );
+    if (!context.mounted) return;
+    if (install == true && !available) {
+      final ins = await Native.kernelInstallAsync();
+      if (!context.mounted) return;
+      final dd = (ins['data'] as Map?)?.cast<String, dynamic>() ?? <String, dynamic>{};
+      final steps = ((dd['steps'] as List?) ?? const []).cast<dynamic>();
+      final b = StringBuffer();
+      for (final s in steps) {
+        final m = (s as Map).cast<String, dynamic>();
+        b.writeln('${m['ok'] == true ? '✓' : '✗'} ${m['name']}  ${m['detail'] ?? ''}');
+      }
+      await showDialog<void>(
+        context: context,
+        builder: (_) => QDialog(
+          icon: Icons.security_rounded,
+          title: '内核驱动安装进度',
+          body: dd['installed'] == true ? '安装成功，内核防护已上线。' : '未能加载，请查看每一步的结果。',
+          okText: '知道了',
+          child: SelectableText(b.toString(), style: const TextStyle(fontSize: 12, height: 1.6)),
+        ),
+      );
+    } else if (install == true && available) {
+      final ev = await Native.kernelEventsAsync();
+      if (!context.mounted) return;
+      final ed = (ev['data'] as Map?)?.cast<String, dynamic>() ?? <String, dynamic>{};
+      final list = ((ed['events'] as List?) ?? const []).cast<dynamic>();
+      final b = StringBuffer();
+      if (list.isEmpty) {
+        b.writeln('暂无新进程事件');
+      } else {
+        for (final e in list.take(30)) {
+          final m = (e as Map).cast<String, dynamic>();
+          b.writeln('${m['blocked'] == true ? '[拦截]' : '[放行]'} pid=${m['pid']} ppid=${m['parent_pid']} ${m['image'] ?? ''}');
+        }
+      }
+      await showDialog<void>(
+        context: context,
+        builder: (_) => QDialog(
+          icon: Icons.security_rounded,
+          title: '内核进程事件',
+          body: '由内核回调实时记录（最多显示 30 条）。',
+          okText: '知道了',
+          child: SelectableText(b.toString(), style: const TextStyle(fontSize: 12, height: 1.6)),
+        ),
+      );
+    }
   }
 
   /// 动态资源最大级压缩

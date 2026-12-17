@@ -126,6 +126,20 @@ class Native {
   static Future<Map<String, dynamic>> multiCpuAsync() =>
       Isolate.run(() => _callBuf('multi_cpu_apply', cap: 4096) ?? <String, dynamic>{});
 
+  /// 内核防护：状态 / 事件 / 安装 / 卸载 / 清空 / 下发拦截名单
+  static Future<Map<String, dynamic>> kernelStatusAsync() =>
+      Isolate.run(() => _callBuf('kernel_status', cap: 8192) ?? <String, dynamic>{});
+  static Future<Map<String, dynamic>> kernelEventsAsync() =>
+      Isolate.run(() => _callBuf('kernel_events', cap: 65536) ?? <String, dynamic>{});
+  static Future<Map<String, dynamic>> kernelInstallAsync() =>
+      Isolate.run(() => _callBuf('kernel_install', cap: 16384) ?? <String, dynamic>{});
+  static Future<Map<String, dynamic>> kernelUninstallAsync() =>
+      Isolate.run(() => _callBuf('kernel_uninstall', cap: 8192) ?? <String, dynamic>{});
+  static Future<Map<String, dynamic>> kernelClearAsync() =>
+      Isolate.run(() => _callBuf('kernel_clear', cap: 2048) ?? <String, dynamic>{});
+  static Future<Map<String, dynamic>> kernelSetRulesAsync(String names) =>
+      Isolate.run(() => _str1('kernel_set_rules', names, cap: 8192));
+
   /// 显存位宽 / 带宽（NVML）
   static Future<Map<String, dynamic>> gpuMemAsync() =>
       Isolate.run(() => _callBuf('gpu_mem_detail', cap: 8192) ?? <String, dynamic>{});

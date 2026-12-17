@@ -3168,6 +3168,405 @@ try { $p=[System.Diagnostics.Process]::GetCurrentProcess(); $p.ProcessorAffinity
     })
 }
 
+
+// ================= 内核防护（\\.\QWGuardKernel） =================
+// 与 kernel/qwguard_kernel.c 配套的 IOCTL 定义与结构体（x64 自然对齐）
+const QW_IOCTL_GET_EVENTS: u32 = 0x0022_2040;
+const QW_IOCTL_SET_RULES: u32 = 0x0022_2044;
+const QW_IOCTL_GET_STATS: u32 = 0x0022_2048;
+const QW_IOCTL_CLEAR: u32 = 0x0022_204C;
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct QwEvent {
+    time: i64,
+    pid: u32,
+    parent_pid: u32,
+    blocked: u32,
+    _pad: u32,
+    image: [u16; 260],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct QwStats {
+    total_created: u64,
+    total_blocked: u64,
+    queue_count: u32,
+    block_rule_count: u32,
+    driver_version: u32,
+    reserved: u32,
+}
+
+#[repr(C)]
+struct QwBlockRules {
+    count: u32,
+    names: [[u16; 64]; 32],
+}
+
+#[cfg(windows)]
+mod kdrv {
+    extern "system" {
+        fn CreateFileW(
+            lpfilename: *const u16,
+            dwdesiredaccess: u32,
+            dwsharemode: u32,
+            lpsecurityattributes: *mut core::ffi::c_void,
+            dwcreationdisposition: u32,
+            dwflagsandattributes: u32,
+            htemplatefile: *mut core::ffi::c_void,
+        ) -> *mut core::ffi::c_void;
+        fn DeviceIoControl(
+            hdevice: *mut core::ffi::c_void,
+            dwiocontrolcode: u32,
+            lpinbuffer: *mut core::ffi::c_void,
+            ninbuffersize: u32,
+            lpoutbuffer: *mut core::ffi::c_void,
+            noutbuffersize: u32,
+            lpbytesreturned: *mut u32,
+            lpoverlapped: *mut core::ffi::c_void,
+        ) -> i32;
+        fn CloseHandle(hobject: *mut core::ffi::c_void) -> i32;
+    }
+
+    pub fn open() -> Result<*mut core::ffi::c_void, String> {
+        let wide: Vec<u16> = "\\\\.\\QWGuardKernel"
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
+        let h = unsafe {
+            CreateFileW(
+                wide.as_ptr(),
+                0xC000_0000,
+                3,
+                std::ptr::null_mut(),
+                3,
+                0,
+                std::ptr::null_mut(),
+            )
+        };
+        if h.is_null() || h as isize == -1 {
+            Err("打开 \\\\.\\QWGuardKernel 失败（驱动未安装或未启动，或未开启测试签名）".into())
+        } else {
+            Ok(h)
+        }
+    }
+
+    pub fn close(h: *mut core::ffi::c_void) {
+        unsafe {
+            CloseHandle(h);
+        }
+    }
+
+    pub unsafe fn ioctl(
+        h: *mut core::ffi::c_void,
+        code: u32,
+        in_buf: *mut core::ffi::c_void,
+        in_len: u32,
+        out_buf: *mut core::ffi::c_void,
+        out_len: u32,
+    ) -> Result<u32, String> {
+        let mut ret: u32 = 0;
+        let r = DeviceIoControl(h, code, in_buf, in_len, out_buf, out_len, &mut ret, std::ptr::null_mut());
+        if r == 0 {
+            Err(format!("DeviceIoControl 失败（错误码 {}）", std::io::Error::last_os_error().raw_os_error().unwrap_or(0)))
+        } else {
+            Ok(ret)
+        }
+    }
+}
+
+fn qw_driver_path() -> String {
+    let sys = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into());
+    format!("{}\\System32\\drivers\\qwguard_kernel.sys", sys)
+}
+
+/// 内核驱动状态：是否在线 + 统计
+#[no_mangle]
+pub extern "C" fn kernel_status(buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        #[cfg(windows)]
+        {
+            let file = qw_driver_path();
+            let file_exists = std::path::Path::new(&file).exists();
+            match kdrv::open() {
+                Ok(h) => {
+                    let mut st = QwStats {
+                        total_created: 0,
+                        total_blocked: 0,
+                        queue_count: 0,
+                        block_rule_count: 0,
+                        driver_version: 0,
+                        reserved: 0,
+                    };
+                    let r = unsafe {
+                        kdrv::ioctl(
+                            h,
+                            QW_IOCTL_GET_STATS,
+                            std::ptr::null_mut(),
+                            0,
+                            &mut st as *mut QwStats as *mut core::ffi::c_void,
+                            std::mem::size_of::<QwStats>() as u32,
+                        )
+                    };
+                    kdrv::close(h);
+                    match r {
+                        Ok(_) => ok(
+                            buf,
+                            len,
+                            "内核驱动在线",
+                            serde_json::json!({
+                                "available": true,
+                                "driver_file": file,
+                                "file_exists": true,
+                                "total_created": st.total_created,
+                                "total_blocked": st.total_blocked,
+                                "queue_count": st.queue_count,
+                                "block_rule_count": st.block_rule_count,
+                                "version": format!("{}.{}.{}", (st.driver_version >> 16) & 0xFFFF, (st.driver_version >> 8) & 0xFF, st.driver_version & 0xFF),
+                            }),
+                        ),
+                        Err(e) => ok(
+                            buf,
+                            len,
+                            "内核驱动设备打不开",
+                            serde_json::json!({ "available": false, "file_exists": file_exists, "driver_file": file, "detail": e }),
+                        ),
+                    }
+                }
+                Err(e) => ok(
+                    buf,
+                    len,
+                    "内核驱动未加载",
+                    serde_json::json!({ "available": false, "file_exists": file_exists, "driver_file": file, "detail": e }),
+                ),
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            fail(buf, len, -2, "内核防护目前仅支持 Windows")
+        }
+    })
+}
+
+/// 取内核记录的新进程事件（每次最多 64 条）
+#[no_mangle]
+pub extern "C" fn kernel_events(buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        #[cfg(windows)]
+        {
+            let h = match kdrv::open() {
+                Ok(h) => h,
+                Err(e) => return fail(buf, len, -3, &e),
+            };
+            let cap = 64usize;
+            let mut out = vec![0u8; 4 + cap * std::mem::size_of::<QwEvent>()];
+            let r = unsafe {
+                kdrv::ioctl(
+                    h,
+                    QW_IOCTL_GET_EVENTS,
+                    std::ptr::null_mut(),
+                    0,
+                    out.as_mut_ptr() as *mut core::ffi::c_void,
+                    out.len() as u32,
+                )
+            };
+            kdrv::close(h);
+            match r {
+                Ok(_) => {
+                    let count = u32::from_le_bytes([out[0], out[1], out[2], out[3]]) as usize;
+                    let mut events = Vec::new();
+                    let off0 = 4usize;
+                    let esz = std::mem::size_of::<QwEvent>();
+                    for i in 0..count.min(cap) {
+                        let p = unsafe { out.as_ptr().add(off0 + i * esz) };
+                        let ev: QwEvent = unsafe { std::ptr::read_unaligned(p as *const QwEvent) };
+                        let mut n = 0usize;
+                        while n < 260 && ev.image[n] != 0 {
+                            n += 1;
+                        }
+                        events.push(serde_json::json!({
+                            "time": ev.time,
+                            "pid": ev.pid,
+                            "parent_pid": ev.parent_pid,
+                            "blocked": ev.blocked != 0,
+                            "image": String::from_utf16_lossy(&ev.image[..n]),
+                        }));
+                    }
+                    ok(buf, len, "读取内核事件完成", serde_json::json!({ "events": events }))
+                }
+                Err(e) => fail(buf, len, -3, &e),
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            fail(buf, len, -2, "内核防护目前仅支持 Windows")
+        }
+    })
+}
+
+/// 下发内核态拦截名单（参数：逗号或分号分隔的文件名子串，空串清除）
+#[no_mangle]
+pub extern "C" fn kernel_set_rules(names: *const c_char, buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        #[cfg(windows)]
+        {
+            let raw = cstr(names).unwrap_or_default();
+            let mut rules = QwBlockRules { count: 0, names: [[0u16; 64]; 32] };
+            let mut applied: Vec<String> = Vec::new();
+            for part in raw.split(|c| c == ',' || c == ';' || c == '\n') {
+                let t = part.trim();
+                if t.is_empty() || rules.count as usize >= 32 {
+                    continue;
+                }
+                let units: Vec<u16> = t.encode_utf16().take(63).collect();
+                let idx = rules.count as usize;
+                for (j, u) in units.iter().enumerate() {
+                    rules.names[idx][j] = *u;
+                }
+                rules.count += 1;
+                applied.push(t.to_string());
+            }
+            let h = match kdrv::open() {
+                Ok(h) => h,
+                Err(e) => return fail(buf, len, -3, &e),
+            };
+            let r = unsafe {
+                kdrv::ioctl(
+                    h,
+                    QW_IOCTL_SET_RULES,
+                    &mut rules as *mut QwBlockRules as *mut core::ffi::c_void,
+                    std::mem::size_of::<QwBlockRules>() as u32,
+                    std::ptr::null_mut(),
+                    0,
+                )
+            };
+            kdrv::close(h);
+            match r {
+                Ok(_) => ok(buf, len, "内核拦截名单已更新", serde_json::json!({ "count": applied.len(), "rules": applied })),
+                Err(e) => fail(buf, len, -3, &e),
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = names;
+            fail(buf, len, -2, "内核防护目前仅支持 Windows")
+        }
+    })
+}
+
+/// 清空内核事件队列
+#[no_mangle]
+pub extern "C" fn kernel_clear(buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        #[cfg(windows)]
+        {
+            let h = match kdrv::open() {
+                Ok(h) => h,
+                Err(e) => return fail(buf, len, -3, &e),
+            };
+            let r = unsafe {
+                kdrv::ioctl(h, QW_IOCTL_CLEAR, std::ptr::null_mut(), 0, std::ptr::null_mut(), 0)
+            };
+            kdrv::close(h);
+            match r {
+                Ok(_) => ok(buf, len, "内核事件已清空", serde_json::json!({ "cleared": true })),
+                Err(e) => fail(buf, len, -3, &e),
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            fail(buf, len, -2, "内核防护目前仅支持 Windows")
+        }
+    })
+}
+
+/// 安装并启动内核驱动（逐步返回进度：写文件→建服务→启动→验证）
+#[no_mangle]
+pub extern "C" fn kernel_install(buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        #[cfg(windows)]
+        {
+            use std::process::Command;
+            let file = qw_driver_path();
+            let mut steps: Vec<serde_json::Value> = Vec::new();
+            let mut push = |name: &str, ok: bool, detail: String| {
+                steps.push(serde_json::json!({ "name": name, "ok": ok, "detail": detail }));
+            };
+            // 1) 写驱动文件
+            let bytes: &[u8] = include_bytes!("../kernel/qwguard_kernel.sys");
+            let ok_write = std::fs::write(&file, bytes).is_ok();
+            push(
+                "写入驱动文件",
+                ok_write,
+                if ok_write { file.clone() } else { format!("写入失败（需要管理员权限）: {file}") },
+            );
+            if !ok_write {
+                return ok(buf, len, "安装内核驱动失败", serde_json::json!({ "installed": false, "steps": steps }));
+            }
+            // 2) 停止旧服务（忽略错误）
+            let _ = crate::proc::cmd("sc").args(["stop", "QWGuardKernel"]).output();
+            // 3) 创建服务
+            let out = crate::proc::cmd("sc")
+                .args(["create", "QWGuardKernel", "type=", "kernel", "start=", "demand", "binPath=", &file])
+                .output();
+            let text = out.as_ref().map(|o| String::from_utf8_lossy(&o.stdout).to_string() + &String::from_utf8_lossy(&o.stderr)).unwrap_or_default();
+            let exists = text.contains("1073") || text.contains("已存在") || text.contains("already exists");
+            let ok_create = out.as_ref().map(|o| o.status.success()).unwrap_or(false) || exists;
+            push("创建内核服务", ok_create, if exists { "服务已存在，继续".into() } else { text.trim().to_string() });
+            // 4) 启动服务
+            let out2 = crate::proc::cmd("sc").args(["start", "QWGuardKernel"]).output();
+            let text2 = out2.as_ref().map(|o| String::from_utf8_lossy(&o.stdout).to_string() + &String::from_utf8_lossy(&o.stderr)).unwrap_or_default();
+            let ok_start = out2.as_ref().map(|o| o.status.success()).unwrap_or(false)
+                || text2.contains("1056") || text2.contains("已启动") || text2.contains("已经在运行");
+            push("启动内核服务", ok_start, text2.trim().to_string());
+            // 5) 验证设备
+            let verified = match kdrv::open() {
+                Ok(h) => {
+                    let mut st = QwStats { total_created: 0, total_blocked: 0, queue_count: 0, block_rule_count: 0, driver_version: 0, reserved: 0 };
+                    let r = unsafe {
+                        kdrv::ioctl(h, QW_IOCTL_GET_STATS, std::ptr::null_mut(), 0, &mut st as *mut QwStats as *mut core::ffi::c_void, std::mem::size_of::<QwStats>() as u32)
+                    };
+                    kdrv::close(h);
+                    r.is_ok()
+                }
+                Err(_) => false,
+            };
+            push("验证设备可打开", verified, if verified { "\\\\.\\QWGuardKernel 在线".into() } else { "打不开：驱动可能因签名不受信任被拒载（需开启测试签名 bcdedit /set testsigning on 并重启）".into() });
+            let installed = verified;
+            ok(buf, len, if installed { "内核驱动安装成功" } else { "内核驱动未能加载" }, serde_json::json!({ "installed": installed, "steps": steps }))
+        }
+        #[cfg(not(windows))]
+        {
+            fail(buf, len, -2, "内核防护目前仅支持 Windows")
+        }
+    })
+}
+
+/// 卸载内核驱动：停服务→删服务→删文件
+#[no_mangle]
+pub extern "C" fn kernel_uninstall(buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        #[cfg(windows)]
+        {
+            let mut steps: Vec<serde_json::Value> = Vec::new();
+            let _ = crate::proc::cmd("sc").args(["stop", "QWGuardKernel"]).output();
+            steps.push(serde_json::json!({ "name": "停止内核服务", "ok": true, "detail": "" }));
+            let out = crate::proc::cmd("sc").args(["delete", "QWGuardKernel"]).output();
+            let ok_del = out.as_ref().map(|o| o.status.success()).unwrap_or(false);
+            steps.push(serde_json::json!({ "name": "删除内核服务", "ok": ok_del, "detail": "" }));
+            let file = qw_driver_path();
+            let ok_file = std::fs::remove_file(&file).is_ok();
+            steps.push(serde_json::json!({ "name": "删除驱动文件", "ok": ok_file, "detail": file }));
+            ok(buf, len, "内核驱动已卸载", serde_json::json!({ "uninstalled": true, "steps": steps }))
+        }
+        #[cfg(not(windows))]
+        {
+            fail(buf, len, -2, "内核防护目前仅支持 Windows")
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
