@@ -1246,7 +1246,7 @@ class _ScanPageState extends State<ScanPage> {
             ],
           ),
           Text(
-            '病毒库：哈希 $hashes 条 · 文件名规则 $names 条',
+            '病毒库：哈希 $hashes 条 · 文件名规则 $names 条${_rulesUpdatedText()}',
             style: TextStyle(
               fontSize: 11.5,
               color: isDark ? Colors.white54 : Colors.black54,
@@ -1274,16 +1274,28 @@ class _ScanPageState extends State<ScanPage> {
     );
   }
 
-  /// 在线更新病毒库：从 GitHub 公开 IOC 源拉取新版 SHA-256 并合并
+  String _rulesUpdatedText() {
+    final ms = (_rules['last_update'] as num?)?.toInt() ?? 0;
+    if (ms <= 0) return '';
+    final d = DateTime.fromMillisecondsSinceEpoch(ms);
+    String two(int v) => v.toString().padLeft(2, '0');
+    return ' · 上次在线更新 ${two(d.month)}-${two(d.day)} ${two(d.hour)}:${two(d.minute)}';
+  }
+
+  /// 在线更新病毒库：一次拉三样（SHA-256 哈希、文件名规则、YARA 在线规则）
   Future<void> _updateRulesOnline() async {
     if (!await strictAuth(context, '在线更新病毒库')) return;
     _toastScan('正在从 GitHub 拉取最新特征库…');
     final r = await Isolate.run(() => Api.rulesUpdate());
     if (!mounted) return;
     if (r['success'] == true) {
-      final a = (r['data']?['added'] as num?)?.toInt() ?? 0;
-      final t = (r['data']?['total'] as num?)?.toInt() ?? 0;
-      _toastScan('在线更新完成：新增 $a 条，库内共 $t 条');
+      final d = r['data'];
+      final ha = (d?['hashes']?['added'] as num?)?.toInt() ?? 0;
+      final na = (d?['names']?['added'] as num?)?.toInt() ?? 0;
+      final yn = (d?['yara']?['online'] as num?)?.toInt() ?? 0;
+      final errs = ((d?['errors'] as List?) ?? const []).cast<dynamic>();
+      final tail = errs.isEmpty ? '' : '（部分失败：${errs.join('；')}）';
+      _toastScan('在线更新完成：哈希 +$ha、名称规则 +$na、YARA $yn 条$tail');
     } else {
       _toastScan(r['message']?.toString() ?? '在线更新失败');
     }

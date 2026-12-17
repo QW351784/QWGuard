@@ -1261,20 +1261,41 @@ fn merge_hashes(incoming: Vec<String>) -> Result<(usize, usize, usize), String> 
 /// 规则只编译一次：整盘扫描几十万个文件，不能每个文件都重新解析规则。
 /// 编译失败（用户规则里有 YARA-X 不支持的写法）就退回「没有 YARA」，
 /// 绝不让一条坏规则把整个查杀流程搞崩。
-static YARA_RULES: std::sync::OnceLock<Option<yara_x::Rules>> = std::sync::OnceLock::new();
+static YARA_RULES: std::sync::OnceLock<std::sync::RwLock<Option<std::sync::Arc<yara_x::Rules>>>> =
+    std::sync::OnceLock::new();
 
-fn yara_rules() -> Option<&'static yara_x::Rules> {
-    YARA_RULES
-        .get_or_init(|| {
-            // 第一次用时先把内置规则落地，别因为文件不存在就静默不扫
-            ensure_default_rules();
-            let path = rules_dir().join("qw_basic.yar");
-            let text = fs::read_to_string(&path).ok()?;
-            let mut compiler = yara_x::Compiler::new();
-            compiler.add_source(text.as_str()).ok()?;
-            Some(compiler.build())
-        })
-        .as_ref()
+/// 编译内置 + 在线两份规则；在线那份编译失败就只用内置的，绝不让坏规则
+/// 把整个 YARA 引擎拖死。
+fn compile_yara_sources(base: &str, online: Option<&str>) -> Option<yara_x::Rules> {
+    let mut compiler = yara_x::Compiler::new();
+    compiler.add_source(base).ok()?;
+    if let Some(t) = online {
+        let _ = compiler.add_source(t);
+    }
+    Some(compiler.build())
+}
+
+fn yara_slot() -> &'static std::sync::RwLock<Option<std::sync::Arc<yara_x::Rules>>> {
+    YARA_RULES.get_or_init(|| {
+        // 第一次用时先把内置规则落地，别因为文件不存在就静默不扫
+        ensure_default_rules();
+        let base = fs::read_to_string(rules_dir().join("qw_basic.yar")).unwrap_or_default();
+        let online = fs::read_to_string(rules_dir().join("qw_online.yar")).ok();
+        let r = compile_yara_sources(&base, online.as_deref()).map(std::sync::Arc::new);
+        std::sync::RwLock::new(r)
+    })
+}
+
+fn yara_rules() -> Option<std::sync::Arc<yara_x::Rules>> {
+    yara_slot().read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// 在线更新 YARA 规则后热替换已编译规则（不用重启进程）。
+pub(crate) fn reload_yara_rules() {
+    let base = fs::read_to_string(rules_dir().join("qw_basic.yar")).unwrap_or_default();
+    let online = fs::read_to_string(rules_dir().join("qw_online.yar")).ok();
+    let r = compile_yara_sources(&base, online.as_deref()).map(std::sync::Arc::new);
+    *yara_slot().write().unwrap_or_else(|e| e.into_inner()) = r;
 }
 
 /// 进程内 YARA 扫描：返回 (是否命中, 命中的规则名)。
@@ -1291,7 +1312,7 @@ pub(crate) fn yara_scan(path: &str) -> (bool, Vec<String>) {
     let Ok(file) = fs::File::open(path) else {
         return (false, Vec::new());
     };
-    let mut scanner = yara_x::Scanner::new(rules);
+    let mut scanner = yara_x::Scanner::new(&rules);
 
     // 不再有 128 MB 硬上限：
     //   ≤ 32 MB  直接读进内存，少一次映射开销；
@@ -1346,6 +1367,14 @@ pub(crate) fn import_hashes(src: &str) -> Result<(usize, usize, usize), String> 
 /// SHA-256 合并进本地黑名单，SHA1/MD5 直接跳过。
 pub(crate) const ONLINE_RULES_URL: &str =
     "https://raw.githubusercontent.com/Neo23x0/signature-base/master/iocs/hash-iocs.txt";
+
+/// 名称规则在线源：仓库内 `online_rules/name_blacklist.txt`，一行一个文件名子串。
+pub(crate) const ONLINE_NAME_URL: &str =
+    "https://github.com/QW351784/QWGuard/raw/refs/heads/merge/1.3.0/online_rules/name_blacklist.txt";
+
+/// YARA 在线规则源：仓库内 `online_rules/qw_online.yar`，下载后先编译校验再落盘。
+pub(crate) const ONLINE_YARA_URL: &str =
+    "https://github.com/QW351784/QWGuard/raw/refs/heads/merge/1.3.0/online_rules/qw_online.yar";
 
 #[cfg(not(windows))]
 fn http_get_file(url: &str, out: &Path) -> Result<(), String> {
@@ -1417,6 +1446,181 @@ pub(crate) fn fetch_online_hashes(url: &str) -> Result<(usize, usize, usize), St
     Ok((parsed, added, total))
 }
 
+/// 把在线文件名规则合并进本地 name_blacklist.txt（小写、去重、限长 128）。
+/// 返回 (解析数, 新增数, 库内总数)。
+fn merge_names(text: &str, cap: usize) -> Result<(usize, usize, usize), String> {
+    ensure_default_rules_inner();
+    let mut list: Vec<String> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+    let path = rules_dir().join("name_blacklist.txt");
+    if let Ok(old) = fs::read_to_string(&path) {
+        for line in old.lines() {
+            let s = line.trim().to_lowercase();
+            if s.is_empty() || s.starts_with('#') {
+                continue;
+            }
+            if seen.insert(s.clone()) {
+                list.push(s);
+            }
+        }
+    }
+    let before = list.len();
+    let mut parsed = 0usize;
+    for line in text.lines() {
+        let s = line.trim().to_lowercase();
+        if s.is_empty() || s.starts_with('#') || s.len() > 128 {
+            continue;
+        }
+        parsed += 1;
+        if seen.insert(s.clone()) {
+            list.push(s);
+        }
+    }
+    if parsed == 0 {
+        return Err("没解析到文件名规则".into());
+    }
+    let kept = list.len().min(cap);
+    let added = kept.saturating_sub(before);
+    let mut body = String::with_capacity(kept * 16);
+    for n in list.iter().take(kept) {
+        body.push_str(n);
+        body.push('\n');
+    }
+    fs::write(
+        &path,
+        format!("# QW 特征库 · 文件名子串黑名单\n# 一行一个子串，不区分大小写\n{body}"),
+    )
+    .map_err(|e| format!("写名称规则失败: {e}"))?;
+    reload_rules();
+    Ok((parsed, added, kept))
+}
+
+/// 下载在线名称规则并合并。返回 (解析数, 新增数, 库内总数)。
+pub(crate) fn fetch_online_names(url: &str) -> Result<(usize, usize, usize), String> {
+    if !(url.starts_with("https://") || url.starts_with("http://")) {
+        return Err("只支持 http(s) 链接".into());
+    }
+    let tmp = std::env::temp_dir().join(format!("qw_names_online_{}.txt", std::process::id()));
+    http_get_file(url, &tmp)?;
+    let size = fs::metadata(&tmp).map(|m| m.len()).unwrap_or(0);
+    if size == 0 {
+        let _ = fs::remove_file(&tmp);
+        return Err("下载内容为空".into());
+    }
+    if size > 4 * 1024 * 1024 {
+        let _ = fs::remove_file(&tmp);
+        return Err("下载内容过大（超过 4MB）".into());
+    }
+    let text = fs::read_to_string(&tmp).unwrap_or_default();
+    let _ = fs::remove_file(&tmp);
+    merge_names(&text, 20_000)
+}
+
+/// 下载在线 YARA 规则：先与内置规则一起试编译，编译通过才写入
+/// `rules/qw_online.yar` 并热替换；返回 (在线规则条数, 总规则条数, 0)。
+pub(crate) fn fetch_online_yara(url: &str) -> Result<(usize, usize, usize), String> {
+    if !(url.starts_with("https://") || url.starts_with("http://")) {
+        return Err("只支持 http(s) 链接".into());
+    }
+    let tmp = std::env::temp_dir().join(format!("qw_yara_online_{}.txt", std::process::id()));
+    http_get_file(url, &tmp)?;
+    let size = fs::metadata(&tmp).map(|m| m.len()).unwrap_or(0);
+    if size == 0 {
+        let _ = fs::remove_file(&tmp);
+        return Err("下载内容为空".into());
+    }
+    if size > 4 * 1024 * 1024 {
+        let _ = fs::remove_file(&tmp);
+        return Err("下载内容过大（超过 4MB）".into());
+    }
+    let text = fs::read_to_string(&tmp).unwrap_or_default();
+    let _ = fs::remove_file(&tmp);
+    ensure_default_rules_inner();
+    let base = fs::read_to_string(rules_dir().join("qw_basic.yar")).unwrap_or_default();
+    let mut compiler = yara_x::Compiler::new();
+    compiler
+        .add_source(base.as_str())
+        .map_err(|e| format!("内置 YARA 编译失败: {e}"))?;
+    compiler
+        .add_source(text.as_str())
+        .map_err(|e| format!("在线 YARA 规则编译失败: {e}"))?;
+    let compiled = compiler.build();
+    let count_rules = |t: &str| {
+        t.lines()
+            .filter(|l| l.trim_start().starts_with("rule "))
+            .count()
+    };
+    let online_n = count_rules(&text);
+    if online_n == 0 {
+        return Err("在线 YARA 里没有找到规则".into());
+    }
+    let total_n = count_rules(&base) + online_n;
+    fs::write(rules_dir().join("qw_online.yar"), &text)
+        .map_err(|e| format!("写在线 YARA 失败: {e}"))?;
+    // 直接用刚编译好的结果热替换，避免重复编译
+    let slot = yara_slot();
+    *slot.write().unwrap_or_else(|e| e.into_inner()) = Some(std::sync::Arc::new(compiled));
+    Ok((online_n, total_n, 0))
+}
+
+/// 一次性在线更新三样：SHA-256 哈希、文件名规则、YARA 规则。
+/// 单项失败不拖累其它项，最后在 `errors` 里列出失败项；三项全失败才报错。
+pub(crate) fn fetch_online_all(hash_url: &str) -> Result<serde_json::Value, String> {
+    let mut errs: Vec<String> = Vec::new();
+    let h = match fetch_online_hashes(hash_url) {
+        Ok((p, a, t)) => serde_json::json!({"parsed": p, "added": a, "total": t}),
+        Err(e) => {
+            errs.push(format!("哈希: {e}"));
+            serde_json::json!({"parsed": 0, "added": 0, "total": 0})
+        }
+    };
+    let n = match fetch_online_names(ONLINE_NAME_URL) {
+        Ok((p, a, t)) => serde_json::json!({"parsed": p, "added": a, "total": t}),
+        Err(e) => {
+            errs.push(format!("名称规则: {e}"));
+            serde_json::json!({"parsed": 0, "added": 0, "total": 0})
+        }
+    };
+    let y = match fetch_online_yara(ONLINE_YARA_URL) {
+        Ok((online_n, total_n, _)) => {
+            serde_json::json!({"online": online_n, "total": total_n})
+        }
+        Err(e) => {
+            errs.push(format!("YARA: {e}"));
+            serde_json::json!({"online": 0, "total": 0})
+        }
+    };
+    if errs.len() == 3 {
+        return Err(errs.join("；"));
+    }
+    let hash_used = if hash_url.trim().is_empty() {
+        ONLINE_RULES_URL
+    } else {
+        hash_url.trim()
+    };
+    let _ = fs::write(
+        rules_dir().join("last_update.txt"),
+        format!(
+            "{}\n{}\n{}\n{}\n",
+            crate::util::now_millis(),
+            hash_used,
+            ONLINE_NAME_URL,
+            ONLINE_YARA_URL
+        ),
+    );
+    let added = h["added"].as_u64().unwrap_or(0);
+    let total = h["total"].as_u64().unwrap_or(0);
+    Ok(serde_json::json!({
+        "parsed": h["parsed"],
+        "added": added,
+        "total": total,
+        "hashes": h,
+        "names": n,
+        "yara": y,
+        "errors": errs,
+    }))
+}
+
 /// 规则库状态：各文件有效行数
 pub(crate) fn rules_status() -> serde_json::Value {
     ensure_default_rules_inner();
@@ -1444,8 +1648,40 @@ pub(crate) fn rules_status() -> serde_json::Value {
         "hashes": count(dir.join("hash_blacklist.txt")),
         "names": count(dir.join("name_blacklist.txt")),
         "yara": dir.join("qw_basic.yar").exists(),
+        "yara_online": dir.join("qw_online.yar").exists(),
         "yara_path": dir.join("qw_basic.yar").to_string_lossy(),
         "feed_url": ONLINE_RULES_URL,
         "last_update": last_update,
     })
+}
+
+#[cfg(test)]
+mod online_rule_tests {
+    use super::*;
+
+    #[test]
+    fn online_yara_compiles_with_builtin() {
+        let online = include_str!("../../online_rules/qw_online.yar");
+        let mut c = yara_x::Compiler::new();
+        c.add_source(DEFAULT_YARA).expect("内置 YARA 必须可编译");
+        c.add_source(online).expect("在线 YARA 必须可编译");
+        let rules = c.build();
+        let mut sc = yara_x::Scanner::new(&rules);
+        let data = b"lsass.exe MiniDumpWriteDump";
+        let res = sc.scan(&data[..]).unwrap();
+        let names: Vec<String> = res.matching_rules().map(|r| r.identifier().to_string()).collect();
+        assert!(names.contains(&"QW_Online_CredDump_LSASS".to_string()), "got {names:?}");
+    }
+
+    #[test]
+    fn online_name_list_parses() {
+        let t = include_str!("../../online_rules/name_blacklist.txt");
+        let live = t
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty() && !l.starts_with('#'))
+            .count();
+        assert!(live >= 20, "在线名称规则太少: {live}");
+        assert!(t.to_lowercase().contains("mimikatz"));
+    }
 }

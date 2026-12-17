@@ -3020,18 +3020,14 @@ pub extern "C" fn rules_import(src: *const c_char, buf: *mut u8, len: usize) -> 
     })
 }
 
-/// 在线更新 SHA-256 黑名单（参数：url，空串用默认 GitHub 公开 IOC 源）
+/// 在线更新病毒库（参数：url，空串用默认 GitHub 公开 IOC 源）。
+/// 一次拉三样：SHA-256 哈希、文件名规则、YARA 在线规则（全部可选单项失败）。
 #[no_mangle]
 pub extern "C" fn rules_update(url: *const c_char, buf: *mut u8, len: usize) -> i32 {
     crate::ffi_guard!(buf, len, {
         let u = cstr(url).unwrap_or_default();
-        match crate::engines::fetch_online_hashes(&u) {
-            Ok((p, a, t)) => ok(
-                buf,
-                len,
-                "在线更新完成",
-                serde_json::json!({ "parsed": p, "added": a, "total": t }),
-            ),
+        match crate::engines::fetch_online_all(&u) {
+            Ok(v) => ok(buf, len, "在线更新完成", v),
             Err(e) => fail(buf, len, -3, &e),
         }
     })

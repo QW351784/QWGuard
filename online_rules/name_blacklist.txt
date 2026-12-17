@@ -1,0 +1,36 @@
+# QW 特征库 · 在线文件名规则
+# 一行一个文件名子串（不区分大小写，# 开头是注释）
+# 内容只放明确恶意的文件名/工具名，避免误报正常软件
+mimikatz
+eicar.com
+eicar_test
+xmrig
+minerd
+nbminer
+lolminer
+phoenixminer
+ethminer
+cobaltstrike
+meterpreter
+wannacry
+wcry
+petya
+notpetya
+locky
+cerber
+teslacrypt
+cryptolocker
+gandcrab
+ryuk
+conti.exe
+revil
+darkside
+blackmamba
+ghostracer
+nc.exe
+ncat.exe
+socat.exe
+psexecsvc
+psexesvc
+ms17_010
+eternalblue
