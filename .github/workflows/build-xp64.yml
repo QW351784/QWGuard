@@ -19,7 +19,7 @@ jobs:
         working-directory: native
         shell: pwsh
         run: |
-          cargo +nightly -Z build-std=std,panic_abort build --release --target patches/xp64/x86_64-qwguard-xp64-windows-msvc.json --bin qw_xp64
+          cargo +nightly -Z json-target-spec -Z build-std=std,panic_abort build --release --target patches/xp64/x86_64-qwguard-xp64-windows-msvc.json --bin qw_xp64
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $exe = Get-ChildItem -Recurse -Filter qw_xp64.exe target | Select-Object -First 1
           if (-not $exe) { Write-Error "qw_xp64.exe not found"; exit 1 }
