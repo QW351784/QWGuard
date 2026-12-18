@@ -140,6 +140,16 @@ class Native {
   static Future<Map<String, dynamic>> kernelSetRulesAsync(String names) =>
       Isolate.run(() => _str1('kernel_set_rules', names, cap: 8192));
 
+  /// 第 4 项：GPU 加速查杀 / 烤机压力测试 / 内存 SPD / 硬件报告导出
+  static Future<Map<String, dynamic>> gpuScanAccelAsync(String path) =>
+      Isolate.run(() => _str1('gpu_scan_accel', path, cap: 262144));
+  static Future<Map<String, dynamic>> burnInTestAsync(int seconds) =>
+      Isolate.run(() => _str1('burn_in_test', '$seconds', cap: 16384));
+  static Future<Map<String, dynamic>> memorySpdAsync() =>
+      Isolate.run(() => _callBuf('memory_spd', cap: 32768) ?? <String, dynamic>{});
+  static Future<Map<String, dynamic>> hwExportAsync(String path) =>
+      Isolate.run(() => _str1('hw_export', path, cap: 16384));
+
   /// 系统音量/亮度读取与设置（鸿蒙式粒子条）
   static Future<Map<String, dynamic>> avStatusAsync() =>
       Isolate.run(() => _callBuf('av_status', cap: 4096) ?? <String, dynamic>{});

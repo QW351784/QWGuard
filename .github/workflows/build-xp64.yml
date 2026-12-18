@@ -1,0 +1,32 @@
+name: Build Windows XP x64 (pure Rust core)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  xp64:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup nightly Rust + rust-src
+        uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: rust-src
+      - name: Apply XP runtime sync patch to std
+        shell: pwsh
+        run: ./native/patches/xp64/apply-xp64.ps1
+      - name: Build qw_xp64.exe (build-std, XP 5.2 baseline)
+        working-directory: native
+        shell: pwsh
+        run: |
+          cargo +nightly -Z build-std=std,panic_abort build --release --target patches/xp64/x86_64-qwguard-xp64-windows-msvc.json --bin qw_xp64
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $exe = Get-ChildItem -Recurse -Filter qw_xp64.exe target | Select-Object -First 1
+          if (-not $exe) { Write-Error "qw_xp64.exe not found"; exit 1 }
+          New-Item -ItemType Directory -Force -Path dist/xp64 | Out-Null
+          Copy-Item $exe.FullName dist/xp64/qw_xp64.exe
+          Get-FileHash dist/xp64/qw_xp64.exe -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  qw_xp64.exe" } | Set-Content dist/xp64/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qwguard-xp64
+          path: native/dist/xp64/*

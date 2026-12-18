@@ -34,6 +34,8 @@ pbkdf2 = { version = "0.12", default-features = false }
 aes-gcm = "0.10"
 getrandom = "0.2"
 hmac = "0.12"
+# GPU 加速查杀 / 烤机：wgpu 计算着色器（DX12 / Vulkan / Metal）
+wgpu = "=0.19.4"
 
 [target.'cfg(not(windows))'.dependencies]
 ureq = "2.10"

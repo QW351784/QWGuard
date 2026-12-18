@@ -12,6 +12,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
+use std::time::Instant;
 use sysinfo::{Components, Disks, System};
 
 // ---- 清理扫描实时进度（前端轮询，画文件名滚动用） ----
@@ -20,8 +21,10 @@ static CLEAN_FILES: AtomicU64 = AtomicU64::new(0);
 static CLEAN_BYTES: AtomicU64 = AtomicU64::new(0);
 static CLEAN_CUR: Mutex<String> = Mutex::new(String::new());
 
+mod adv;
 mod engines;
 pub mod ext;
+mod gpu;
 mod installer;
 
 /// FFI 边界 panic 屏障：任何内部 panic 都转成 -4，绝不让整个进程 abort。
@@ -3907,6 +3910,238 @@ pub extern "C" fn kernel_uninstall(buf: *mut u8, len: usize) -> i32 {
         #[cfg(not(windows))]
         {
             fail(buf, len, -2, "内核防护目前仅支持 Windows")
+        }
+    })
+}
+
+
+// ===== 第 4 项：GPU 加速查杀 / 烤机压测 / 内存 SPD / 硬件报告导出 =====
+
+/// 遍历目录收集待查杀文件（最多 2000 个 / 深度 6）
+fn collect_scan_files(root: &Path, out: &mut Vec<PathBuf>, depth: usize) {
+    if out.len() >= 2000 || depth > 6 {
+        return;
+    }
+    let rd = match fs::read_dir(root) {
+        Ok(r) => r,
+        Err(_) => return,
+    };
+    for e in rd.flatten() {
+        if out.len() >= 2000 {
+            break;
+        }
+        let p = e.path();
+        let meta = match fs::metadata(&p) {
+            Ok(m) => m,
+            Err(_) => continue,
+        };
+        if meta.is_dir() {
+            // 跳过系统目录与回收站，避免无意义遍历
+            let name = p.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+            if matches!(name.as_str(), "$recycle.bin" | "system volume information" | "proc" | "sys" | "dev" | ".git" | "node_modules") {
+                continue;
+            }
+            collect_scan_files(&p, out, depth + 1);
+        } else if meta.is_file() && meta.len() > 0 {
+            out.push(p);
+        }
+    }
+}
+
+/// GPU 加速查杀：计算着色器算字节直方图+指纹并预筛高熵/加壳文件，命中候选再交 CPU 深度复核（SHA-256 哈希库 / 特征码 / YARA）
+#[no_mangle]
+pub extern "C" fn gpu_scan_accel(path: *const c_char, buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        let raw = cstr(path).unwrap_or_default();
+        let root = if raw.trim().is_empty() {
+            std::env::var("USERPROFILE")
+                .or_else(|_| std::env::var("HOME"))
+                .map(PathBuf::from)
+                .unwrap_or_else(|_| PathBuf::from("."))
+        } else {
+            crate::expand(&raw).unwrap_or_else(|| PathBuf::from(&raw))
+        };
+        if !root.exists() {
+            return fail(buf, len, -1, &format!("路径不存在：{}", root.display()));
+        }
+        let t0 = Instant::now();
+        let mut files: Vec<PathBuf> = Vec::new();
+        if root.is_file() {
+            files.push(root.clone());
+        } else {
+            collect_scan_files(&root, &mut files, 0);
+        }
+        let gpu_ctx = gpu::init();
+        let backend = match &gpu_ctx {
+            Ok(g) => format!("GPU: {}", g.name),
+            Err(e) => format!("CPU 回退（{}）", e),
+        };
+        const MAX_PER_FILE: usize = 8 * 1024 * 1024;
+        const MAX_TOTAL: usize = 256 * 1024 * 1024;
+        let mut total_bytes: u64 = 0;
+        let mut scanned = 0u64;
+        let mut skipped_big = 0u64;
+        let mut candidates: Vec<(PathBuf, f64, String)> = Vec::new();
+        let mut gpu_fail = 0u64;
+        for f in &files {
+            if total_bytes as usize >= MAX_TOTAL {
+                break;
+            }
+            let data = match fs::read(f) {
+                Ok(d) => d,
+                Err(_) => continue,
+            };
+            let orig_len = data.len();
+            if orig_len > MAX_PER_FILE {
+                skipped_big += 1;
+            }
+            let slice = &data[..orig_len.min(MAX_PER_FILE)];
+            scanned += 1;
+            total_bytes += slice.len() as u64;
+            let upper = f.file_name().map(|n| n.to_string_lossy().to_uppercase()).unwrap_or_default();
+            let is_exe_like = upper.ends_with(".EXE") || upper.ends_with(".DLL") || upper.ends_with(".SYS")
+                || upper.ends_with(".SCR") || upper.ends_with(".COM") || upper.ends_with(".MSI")
+                || upper.ends_with(".ZIP") || upper.ends_with(".RAR") || upper.ends_with(".7Z")
+                || upper.ends_with(".PS1") || upper.ends_with(".JS") || upper.ends_with(".VBS") || upper.ends_with(".BAT");
+            let (hist, fp) = match &gpu_ctx {
+                Ok(g) => match gpu::gpu_scan_bytes(g, slice) {
+                    Ok(o) => (o.hist, format!("{:08x}", o.fnv)),
+                    Err(_) => {
+                        gpu_fail += 1;
+                        let (h, fp) = cpu_scan_bytes(slice);
+                        (h, format!("{:08x}", fp))
+                    }
+                },
+                Err(_) => {
+                    let (h, fp) = cpu_scan_bytes(slice);
+                    (h, format!("{:08x}", fp))
+                }
+            };
+            let ent = gpu::shannon(&hist, slice.len() as u64);
+            let mut reason = String::new();
+            if slice.len() >= 4096 && ent >= 7.2 && is_exe_like {
+                reason = format!("高熵 {:.2} / 疑似加壳或加密", ent);
+            } else if let Some(r) = engines::name_hit(&upper) {
+                reason = format!("文件名命中：{r}");
+            }
+            if !reason.is_empty() {
+                candidates.push((f.clone(), ent, format!("{reason} · fp={fp}")));
+            }
+        }
+        // 候选深度复核（CPU：哈希库 + 特征码 + YARA）
+        let mut deep_verified = 0u64;
+        let mut threats: Vec<serde_json::Value> = Vec::new();
+        for (p, ent, reason) in &candidates {
+            deep_verified += 1;
+            let mut hits: Vec<String> = vec![reason.clone()];
+            if let Ok(digest) = engines::sha256_file(p) {
+                if let Some(name) = engines::hash_hit(&digest) {
+                    hits.push(format!("哈希库命中：{name}"));
+                }
+            }
+            let ps = p.to_string_lossy().to_string();
+            let (sig_bad, sig_hits) = engines::signature_scan(&ps);
+            if sig_bad {
+                hits.push(format!("特征码命中：{}", sig_hits.join("、")));
+            }
+            let (yar_bad, yar_hits) = engines::yara_scan(&ps);
+            if yar_bad {
+                hits.push(format!("YARA 命中：{}", yar_hits.join("、")));
+            }
+            if threats.len() < 200 {
+                threats.push(serde_json::json!({
+                    "path": ps,
+                    "entropy": (ent * 100.0).round() / 100.0,
+                    "reasons": hits,
+                    "confirmed": hits.len() > 1,
+                }));
+            }
+        }
+        let el = t0.elapsed().as_secs_f64().max(0.001);
+        let mb = total_bytes as f64 / 1024.0 / 1024.0;
+        let confirmed = threats.iter().filter(|t| t.get("confirmed").and_then(|c| c.as_bool()).unwrap_or(false)).count();
+        ok(buf, len, &format!("GPU 加速查杀完成：扫描 {scanned} 个文件，候选 {} 个，确认威胁 {} 个", candidates.len(), confirmed), serde_json::json!({
+            "root": root.to_string_lossy(),
+            "backend": backend,
+            "gpu_prefilter": gpu_ctx.is_ok(),
+            "gpu_fail_fallback": gpu_fail,
+            "scanned_files": scanned,
+            "scanned_mb": (mb * 100.0).round() / 100.0,
+            "elapsed_ms": (el * 1000.0).round() as u64,
+            "throughput_mbs": (mb / el * 100.0).round() / 100.0,
+            "candidates": candidates.len(),
+            "deep_verified": deep_verified,
+            "confirmed_threats": confirmed,
+            "threats": threats,
+            "skipped_large_files": skipped_big,
+        }))
+    })
+}
+
+/// CPU 回退扫描：直方图 + 词级 FNV
+fn cpu_scan_bytes(bytes: &[u8]) -> ([u32; 256], u32) {
+    let mut hist = [0u32; 256];
+    for &b in bytes {
+        hist[b as usize] += 1;
+    }
+    let mut h: u32 = 2166136261;
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let mut w: u32 = 0;
+        for k in 0..4 {
+            if i + k < bytes.len() {
+                w |= (bytes[i + k] as u32) << (8 * k);
+            }
+        }
+        h = (h ^ w).wrapping_mul(16777619);
+        i += 4;
+    }
+    (hist, h)
+}
+
+/// 烤机压力测试（CPU + 内存 + GPU），arg 为秒数（可空，默认 20）
+#[no_mangle]
+pub extern "C" fn burn_in_test(arg: *const c_char, buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        let a = cstr(arg).unwrap_or_default();
+        let secs: u64 = a
+            .trim()
+            .trim_matches(|c| c == '{' || c == '}' || c == '"')
+            .parse::<u64>()
+            .unwrap_or(20);
+        let r = adv::burn_in(secs);
+        let okv = r.get("passed").and_then(|v| v.as_bool()).unwrap_or(false);
+        let msg = if okv {
+            format!("压力测试完成（{} 秒）：CPU {} GFLOPS，内存 {} GB/s", r["duration_s"], r["cpu"]["gflops"], r["memory"]["bandwidth_gbs"])
+        } else {
+            "压力测试完成，但未获得有效负载".to_string()
+        };
+        ok(buf, len, &msg, r)
+    })
+}
+
+/// 内存 SPD 信息（插槽/容量/频率/厂商/型号/序列号/电压/类型）
+#[no_mangle]
+pub extern "C" fn memory_spd(buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        let r = adv::memory_spd();
+        let n = r.get("slots").and_then(|s| s.as_array()).map(|a| a.len()).unwrap_or(0);
+        ok(buf, len, &format!("读取到 {n} 条内存插槽信息"), r)
+    })
+}
+
+/// HWiNFO 级硬件报告导出（HTML），path 为空写到桌面
+#[no_mangle]
+pub extern "C" fn hw_export(path: *const c_char, buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        let p = cstr(path).unwrap_or_default();
+        match adv::hw_export(&p) {
+            Ok((path, bytes, sections)) => ok(buf, len, &format!("硬件报告已导出：{}（{} 字节）", path.display(), bytes), serde_json::json!({
+                "path": path.to_string_lossy(),
+                "bytes": bytes,
+                "sections": sections,
+            })),
+            Err(e) => fail(buf, len, -3, &e),
         }
     })
 }

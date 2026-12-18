@@ -2569,6 +2569,10 @@ class _ToolsPageState extends State<ToolsPage> {
     ('GPU 降耗', Icons.battery_saver_rounded, '按程序设省电显卡偏好并测 GPU 占用', '系统优化'),
     ('多 GPU 调度', Icons.memory_rounded, '多显卡枚举、逐卡监控与并行分工方案', '系统优化'),
     ('音量/亮度条', Icons.tune_rounded, '鸿蒙式光粒跟随音量条与亮度条', '系统优化'),
+    ('GPU 加速查杀', Icons.bolt_rounded, '计算着色器预筛高熵/加壳文件，再深度复核', '系统优化'),
+    ('烤机压力测试', Icons.local_fire_department_rounded, 'CPU+内存+GPU 满载压测，看算力与温度', '硬件检测'),
+    ('内存 SPD', Icons.view_week_rounded, '插槽/容量/频率/厂商/型号/电压/序列号', '硬件检测'),
+    ('硬件报告导出', Icons.description_rounded, 'HWiNFO 级 HTML 报告一键导出', '硬件检测'),
     ('启动项管理', Icons.toggle_on_rounded, '查看和管理开机启动的程序', '系统优化'),
     ('进程管理', Icons.bar_chart_rounded, '看谁在吃 CPU 和内存', '系统优化'),
     ('环境自检', Icons.verified_rounded, '检查本机环境是否完整', '系统优化'),
@@ -2791,6 +2795,18 @@ Get-CimInstance Win32_VideoController | Select-Object Name,CurrentHorizontalReso
         break;
       case '音量/亮度条':
         await _avPanel(context);
+        break;
+      case 'GPU 加速查杀':
+        await _gpuScanPanel(context);
+        break;
+      case '烤机压力测试':
+        await _burnInPanel(context);
+        break;
+      case '内存 SPD':
+        await _spdPanel(context);
+        break;
+      case '硬件报告导出':
+        await _hwExportPanel(context);
         break;
       case '驱动列表':
         await _psInfo(context, name, r'''
@@ -3257,6 +3273,170 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
           '目录：$path\n\n${restore ? ((d['errors'] as List?)?.join('\n') ?? '') : (d['log'] ?? '').toString()}',
           style: const TextStyle(fontSize: 12, height: 1.6),
         ),
+      ),
+    );
+  }
+
+  /// GPU 加速查杀：wgpu 计算着色器预筛 + CPU 深度复核
+  Future<void> _gpuScanPanel(BuildContext context) async {
+    final home = Platform.environment['USERPROFILE'] ??
+        Platform.environment['HOME'] ??
+        '';
+    final ctl = TextEditingController(text: home);
+    final okGo = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => QDialog(
+        icon: Icons.bolt_rounded,
+        title: 'QW 安全电脑管家 · GPU 加速查杀',
+        body: 'GPU 计算着色器先算字节直方图与指纹，高熵/加壳候选再交 CPU 哈希库/YARA 深度复核；无显卡自动回退 CPU。',
+        okText: '开始扫描',
+        cancelText: '取消',
+        child: TextField(
+          controller: ctl,
+          decoration: const InputDecoration(labelText: '扫描目录或文件'),
+        ),
+      ),
+    );
+    if (okGo != true || !context.mounted) return;
+    final r = await Native.gpuScanAccelAsync(ctl.text.trim());
+    if (!context.mounted) return;
+    final d = (r['data'] as Map?)?.cast<String, dynamic>() ?? <String, dynamic>{};
+    final threats = ((d['threats'] as List?) ?? const []).cast<dynamic>();
+    final b = StringBuffer();
+    b
+      ..writeln('引擎：${d['backend'] ?? '-'}')
+      ..writeln('扫描文件：${d['scanned_files'] ?? 0} 个，${d['scanned_mb'] ?? 0} MB，耗时 ${d['elapsed_ms'] ?? 0} ms（${d['throughput_mbs'] ?? 0} MB/s）')
+      ..writeln('GPU 预筛：${d['gpu_prefilter'] == true ? '开启' : '未启用（CPU 回退）'}，深度复核 ${d['deep_verified'] ?? 0} 个')
+      ..writeln('候选 ${d['candidates'] ?? 0} 个，确认威胁 ${d['confirmed_threats'] ?? 0} 个');
+    if (threats.isEmpty && r['success'] != true) b.writeln('结果：${r['message'] ?? '-'}');
+    for (final t in threats) {
+      final m = (t as Map).cast<String, dynamic>();
+      final rs = ((m['reasons'] as List?) ?? const []).join('；');
+      b.writeln('  · ${m['path']}（熵 ${m['entropy']}）→ $rs');
+    }
+    await showDialog<void>(
+      context: context,
+      builder: (_) => QDialog(
+        icon: Icons.bolt_rounded,
+        title: 'QW 安全电脑管家 · GPU 查杀结果',
+        body: '${r['message'] ?? ''}',
+        okText: '知道了',
+        child: SelectableText(b.toString(), style: const TextStyle(fontSize: 12, height: 1.6)),
+      ),
+    );
+  }
+
+  /// 烤机压力测试：CPU + 内存 + GPU 满载
+  Future<void> _burnInPanel(BuildContext context) async {
+    final ctl = TextEditingController(text: '20');
+    final okGo = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => QDialog(
+        icon: Icons.local_fire_department_rounded,
+        title: 'QW 安全电脑管家 · 烤机压力测试',
+        body: 'CPU 多线程 FMA + 内存带宽 + GPU 计算着色器同时满载，完成后给出算力/带宽/温度。',
+        okText: '开始压测',
+        cancelText: '取消',
+        child: TextField(
+          controller: ctl,
+          keyboardType: TextInputType.number,
+          decoration: const InputDecoration(labelText: '压测秒数（5~60）'),
+        ),
+      ),
+    );
+    if (okGo != true || !context.mounted) return;
+    final secs = (int.tryParse(ctl.text.trim()) ?? 20).clamp(5, 60);
+    final r = await Native.burnInTestAsync(secs);
+    if (!context.mounted) return;
+    final d = (r['data'] as Map?)?.cast<String, dynamic>() ?? <String, dynamic>{};
+    final cpu = (d['cpu'] as Map?)?.cast<String, dynamic>() ?? {};
+    final mem = (d['memory'] as Map?)?.cast<String, dynamic>() ?? {};
+    final gpu = (d['gpu'] as Map?)?.cast<String, dynamic>() ?? {};
+    final b = StringBuffer();
+    b
+      ..writeln('时长：${d['duration_s'] ?? '-'} 秒')
+      ..writeln('CPU：${cpu['threads'] ?? '-'} 线程，${cpu['gflops'] ?? '-'} GFLOPS，频率 ${cpu['clock_mhz'] ?? '未知'} MHz')
+      ..writeln('内存：${mem['bandwidth_gbs'] ?? '-'} GB/s')
+      ..writeln(gpu['available'] == true
+          ? 'GPU：${gpu['adapter']}，${gpu['gflops'] ?? '-'} GFLOPS（${gpu['dispatches'] ?? 0} 次 dispatch）'
+          : 'GPU：未压测（${gpu['reason'] ?? '无可用适配器'}）')
+      ..writeln('温度：${d['temp_c'] != null ? '${d['temp_c']} ℃' : 'WMI 未提供温区读数'}')
+      ..writeln('结论：${d['verdict'] ?? '-'}');
+    await showDialog<void>(
+      context: context,
+      builder: (_) => QDialog(
+        icon: Icons.local_fire_department_rounded,
+        title: 'QW 安全电脑管家 · 烤机结果',
+        body: '${r['message'] ?? ''}',
+        okText: '知道了',
+        child: SelectableText(b.toString(), style: const TextStyle(fontSize: 12, height: 1.6)),
+      ),
+    );
+  }
+
+  /// 内存 SPD：插槽、容量、频率、厂商、型号、电压、序列号
+  Future<void> _spdPanel(BuildContext context) async {
+    final r = await Native.memorySpdAsync();
+    if (!context.mounted) return;
+    final d = (r['data'] as Map?)?.cast<String, dynamic>() ?? <String, dynamic>{};
+    final slots = ((d['slots'] as List?) ?? const []).cast<dynamic>();
+    final b = StringBuffer();
+    b
+      ..writeln('总容量：${d['total_gb'] ?? '-'} GB，已插 ${d['slot_count'] ?? slots.length} 条，最大插槽 ${d['max_slots'] ?? '-'}，最大支持 ${d['max_capacity_gb'] ?? '-'} GB');
+    for (final s in slots) {
+      final m = (s as Map).cast<String, dynamic>();
+      b.writeln('  · ${m['slot'] ?? '-'}：${m['capacity_gb'] ?? '-'} GB ${m['memory_type_name'] ?? ''} ${m['form_factor_name'] ?? ''}');
+      b.writeln('      标称 ${m['speed_mts'] ?? '-'} MT/s / 运行 ${m['configured_mts'] ?? '-'} MT/s，${m['voltage_mv'] ?? '-'} mV');
+      b.writeln('      厂商 ${m['manufacturer'] ?? '-'}，型号 ${m['part'] ?? '-'}，序列号 ${m['serial'] ?? '-'}');
+    }
+    if (d['note'] != null) b.writeln('说明：${d['note']}');
+    if (d['error'] != null) b.writeln('错误：${d['error']}');
+    await showDialog<void>(
+      context: context,
+      builder: (_) => QDialog(
+        icon: Icons.view_week_rounded,
+        title: 'QW 安全电脑管家 · 内存 SPD',
+        body: '${r['message'] ?? ''}',
+        okText: '知道了',
+        child: SelectableText(b.toString(), style: const TextStyle(fontSize: 12, height: 1.6)),
+      ),
+    );
+  }
+
+  /// 硬件报告导出（HWiNFO 级 HTML）
+  Future<void> _hwExportPanel(BuildContext context) async {
+    final ctl = TextEditingController(text: '');
+    final okGo = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => QDialog(
+        icon: Icons.description_rounded,
+        title: 'QW 安全电脑管家 · 硬件报告导出',
+        body: '导出 HWiNFO 级分节 HTML：系统 / BIOS / 主板 / CPU / 内存 / 显卡 / 存储 / 网络 / 电池 / 温度。',
+        okText: '导出报告',
+        cancelText: '取消',
+        child: TextField(
+          controller: ctl,
+          decoration: const InputDecoration(labelText: '保存路径（留空=桌面）'),
+        ),
+      ),
+    );
+    if (okGo != true || !context.mounted) return;
+    final r = await Native.hwExportAsync(ctl.text.trim());
+    if (!context.mounted) return;
+    final d = (r['data'] as Map?)?.cast<String, dynamic>() ?? <String, dynamic>{};
+    final b = StringBuffer();
+    b
+      ..writeln('文件：${d['path'] ?? '-'}')
+      ..writeln('大小：${((d['bytes'] ?? 0) as num) / 1024} KB')
+      ..writeln('章节：${((d['sections'] as List?) ?? const []).join(' / ')}');
+    await showDialog<void>(
+      context: context,
+      builder: (_) => QDialog(
+        icon: Icons.description_rounded,
+        title: 'QW 安全电脑管家 · 报告导出',
+        body: '${r['message'] ?? ''}',
+        okText: '知道了',
+        child: SelectableText(b.toString(), style: const TextStyle(fontSize: 12, height: 1.6)),
       ),
     );
   }
