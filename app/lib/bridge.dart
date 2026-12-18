@@ -140,6 +140,12 @@ class Native {
   static Future<Map<String, dynamic>> kernelSetRulesAsync(String names) =>
       Isolate.run(() => _str1('kernel_set_rules', names, cap: 8192));
 
+  /// GPU 降低占用（传空字符串=当前 QWGuard 进程）与多 GPU 同时调度
+  static Future<Map<String, dynamic>> gpuLowerUsageAsync([String exe = '']) =>
+      Isolate.run(() => _str1('gpu_lower_usage', exe, cap: 32768));
+  static Future<Map<String, dynamic>> multiGpuAsync() =>
+      Isolate.run(() => _callBuf('multi_gpu_schedule', cap: 65536) ?? <String, dynamic>{});
+
   /// 显存位宽 / 带宽（NVML）
   static Future<Map<String, dynamic>> gpuMemAsync() =>
       Isolate.run(() => _callBuf('gpu_mem_detail', cap: 8192) ?? <String, dynamic>{});

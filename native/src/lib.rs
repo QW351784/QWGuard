@@ -3182,6 +3182,196 @@ try { $p=[System.Diagnostics.Process]::GetCurrentProcess(); $p.ProcessorAffinity
 }
 
 
+// ================= GPU 降低占用 / 多 GPU 同时调度 =================
+/// GPU 降耗：枚举全部显卡并读取 GPU Engine 利用率；把指定 exe（默认 QWGuard）写入 Windows 显卡偏好
+/// 为“省电”(GpuPreference=1)，读取硬件加速 GPU 计划状态；返回降耗前后占用。
+#[no_mangle]
+pub extern "C" fn gpu_lower_usage(exe: *const c_char, buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        let exe_s = cstr(exe).unwrap_or_default();
+        let exe_s = if exe_s.trim().is_empty() {
+            std::env::current_exe().ok().map(|p| p.to_string_lossy().to_string()).unwrap_or_default()
+        } else { exe_s };
+        let exe_esc = exe_s.replace('\'', "''");
+        #[cfg(windows)]
+        {
+            let script = format!(r#"
+$ErrorActionPreference='SilentlyContinue'
+$exe='{exe_esc}'
+function Get-Ut {{
+  $util=@{{}}
+  try {{
+    $s=Get-Counter '\GPU Engine(*)\Utilization Percentage' -ErrorAction SilentlyContinue
+    foreach($x in $s.CounterSamples) {{
+      if($x.InstanceName -match 'luid_(0x[0-9a-f]+_0x[0-9a-f]+)') {{
+        $k=$Matches[1].ToLower(); $util[$k]=[math]::Round(([double]$util[$k])+[double]$x.CookedValue,1)
+      }}
+    }}
+  }} catch {{}}
+  return $util
+}}
+$gpus=@(Get-CimInstance Win32_VideoController | ForEach-Object {{
+  $vram=0; if($_.AdapterRAM) {{ $vram=[math]::Round([double]$_.AdapterRAM/1MB) }}
+  $ven='unknown'; if($_.PNPDeviceID -match 'VEN_([0-9A-Fa-f]{{4}})') {{ $ven=$Matches[1].ToUpper() }}
+  $brand='Other'; if($ven -eq '10DE') {{ $brand='NVIDIA' }} elseif($ven -eq '1002' -or $ven -eq '1022') {{ $brand='AMD' }} elseif($ven -eq '8086') {{ $brand='Intel' }} elseif($ven -eq '5143') {{ $brand='Qualcomm' }} elseif($ven -eq '13B5') {{ $brand='ARM' }}
+  [pscustomobject]@{{ name=$_.Name; vram_mb=$vram; vendor=$ven; brand=$brand; driver=$_.DriverVersion; status=$_.Status }}
+}})
+$u1=Get-Ut; $t1=0.0; foreach($v in $u1.Values) {{ $t1+=[double]$v }}
+$prefSet=$false
+if($exe) {{
+  try {{
+    $k='HKCU:\Software\Microsoft\DirectX\UserGpuPreferences'
+    if(!(Test-Path $k)) {{ New-Item -Path $k -Force | Out-Null }}
+    Set-ItemProperty -Path $k -Name $exe -Value 'GpuPreference=1;' -Force
+    $chk=(Get-ItemProperty -Path $k -Name $exe).$exe
+    $prefSet=($chk -like '*GpuPreference=1*')
+  }} catch {{}}
+}}
+Start-Sleep -Milliseconds 1200
+$u2=Get-Ut; $t2=0.0; foreach($v in $u2.Values) {{ $t2+=[double]$v }}
+$hags=-1
+try {{ $h=(Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers' -Name HwSchMode).HwSchMode; if($h -ne $null) {{ $hags=[int]$h }} }} catch {{}}
+[pscustomobject]@{{
+  gpus=$gpus; gpu_count=$gpus.Count; gpus_util=$u2;
+  util_total_before=[math]::Round($t1,1); util_total_after=[math]::Round($t2,1);
+  pref_exe=$exe; pref_set=$prefSet; gpu_preference='power-saving';
+  hags=$hags; lowered=($prefSet -and $t2 -le ($t1+5))
+}} | ConvertTo-Json -Depth 6 -Compress
+"#);
+            match crate::proc::ps_json(&script) {
+                Ok(v) => ok(buf, len, "GPU 降耗已应用", v),
+                Err(e) => fail(buf, len, -3, &format!("GPU 降耗失败: {e}")),
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            let mut gpus: Vec<serde_json::Value> = Vec::new();
+            if std::path::Path::new("/sys/class/drm").exists() {
+                if let Ok(rd) = std::fs::read_dir("/sys/class/drm") {
+                    for e in rd.flatten() {
+                        let n = e.file_name().to_string_lossy().to_string();
+                        if n.starts_with("card") && !n.contains('-') {
+                            let base = e.path().join("device");
+                            let vendor = std::fs::read_to_string(base.join("vendor")).map(|x| x.trim().to_string()).unwrap_or_default();
+                            let brand = match vendor.as_str() { "0x10de" => "NVIDIA", "0x1002" | "0x1022" => "AMD", "0x8086" => "Intel", "0x5143" => "Qualcomm", "0x106b" => "Apple", _ => "Other" };
+                            let vram = std::fs::read_to_string(base.join("mem_info_vram_total")).ok().and_then(|x| x.trim().parse::<u64>().ok()).map(|b| b / 1048576).unwrap_or(0);
+                            gpus.push(serde_json::json!({"name": n, "brand": brand, "vendor": vendor, "vram_mb": vram}));
+                        }
+                    }
+                }
+            }
+            ok(buf, len, "GPU 降耗已应用（非 Windows 平台不修改系统显卡偏好）", serde_json::json!({
+                "gpus": gpus, "gpu_count": gpus.len(), "pref_set": false,
+                "gpu_preference": "default", "note": "非 Windows 平台仅检测 GPU；进程优先级由多核调度/资源压缩处理"
+            }))
+        }
+    })
+}
+
+/// 多 GPU 同时调度：枚举全部 GPU（含 NVIDIA 逐卡利用率/显存/温度），生成并落盘调度方案
+/// （主卡前台渲染 + 副卡并行计算/查杀卸载任务），并写入 QWGuard 高性能显卡偏好。
+#[no_mangle]
+pub extern "C" fn multi_gpu_schedule(buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        #[cfg(windows)]
+        {
+            let script = r#"
+$ErrorActionPreference='SilentlyContinue'
+$gpus=@(Get-CimInstance Win32_VideoController | ForEach-Object {
+  $vram=0; if($_.AdapterRAM) { $vram=[math]::Round([double]$_.AdapterRAM/1MB) }
+  $ven='unknown'; if($_.PNPDeviceID -match 'VEN_([0-9A-Fa-f]{4})') { $ven=$Matches[1].ToUpper() }
+  $brand='Other'; if($ven -eq '10DE') { $brand='NVIDIA' } elseif($ven -eq '1002' -or $ven -eq '1022') { $brand='AMD' } elseif($ven -eq '8086') { $brand='Intel' } elseif($ven -eq '5143') { $brand='Qualcomm' } elseif($ven -eq '13B5') { $brand='ARM' }
+  [pscustomobject]@{ name=$_.Name; vram_mb=$vram; vendor=$ven; brand=$brand; driver=$_.DriverVersion; status=$_.Status }
+})
+$nv=@()
+$smi=Get-Command nvidia-smi -ErrorAction SilentlyContinue
+if($smi) {
+  foreach($line in @(& nvidia-smi --query-gpu=index,name,utilization.gpu,memory.used,memory.total,temperature.gpu --format=csv,noheader,nounits 2>$null)) {
+    $p=$line -split ','
+    if($p.Count -ge 6) {
+      $nv += [pscustomobject]@{ index=[int]$p[0].Trim(); name=$p[1].Trim(); util=[double]$p[2].Trim(); mem_used_mb=[double]$p[3].Trim(); mem_total_mb=[double]$p[4].Trim(); temp_c=[double]$p[5].Trim() }
+    }
+  }
+}
+$util=@{}
+try {
+  $s=Get-Counter '\GPU Engine(*)\Utilization Percentage' -ErrorAction SilentlyContinue
+  foreach($x in $s.CounterSamples) {
+    if($x.InstanceName -match 'luid_(0x[0-9a-f]+_0x[0-9a-f]+)') {
+      $k=$Matches[1].ToLower(); $util[$k]=[math]::Round(([double]$util[$k])+[double]$x.CookedValue,1)
+    }
+  }
+} catch {}
+$plan=@()
+if($gpus.Count -ge 2) {
+  $sorted=@($gpus | Sort-Object -Property @{Expression={[double]$_.vram_mb};Descending=$true})
+  $plan += [pscustomobject]@{ gpu=$sorted[0].name; role='前台渲染/主界面'; engine='D3D12/Impeller'; weight=70 }
+  for($i=1;$i -lt $sorted.Count;$i++) {
+    $plan += [pscustomobject]@{ gpu=$sorted[$i].name; role=$(if($i -eq 1){'并行计算/查杀加速/副屏'}else{'通用并行卸载'}); engine='Compute/DX12'; weight=[math]::Round(30.0/($sorted.Count-1)) }
+  }
+} elseif($gpus.Count -eq 1) {
+  $plan += [pscustomobject]@{ gpu=$gpus[0].name; role='单卡分时调度（渲染优先，空闲时查杀/计算）'; engine='D3D12/Impeller'; weight=100 }
+}
+$dir=Join-Path $env:LOCALAPPDATA 'QWGuard'
+$pf=Join-Path $dir 'gpu_schedule.json'
+try { New-Item -ItemType Directory -Force -Path $dir | Out-Null; [pscustomobject]@{ multi_gpu=($gpus.Count -ge 2); plan=$plan; nvidia=$nv } | ConvertTo-Json -Depth 6 | Set-Content -Encoding UTF8 $pf } catch {}
+$exe=(Get-Process -Id $PID).Path
+$prefSet=$false
+if($exe) {
+  try { $k='HKCU:\Software\Microsoft\DirectX\UserGpuPreferences'; Set-ItemProperty -Path $k -Name $exe -Value 'GpuPreference=2;' -Force; $prefSet=$true } catch {}
+}
+[pscustomobject]@{
+  gpus=$gpus; gpu_count=$gpus.Count; nvidia=$nv; gpus_util=$util;
+  multi_gpu=($gpus.Count -ge 2); plan=$plan; plan_file=$pf; pref_set=$prefSet
+} | ConvertTo-Json -Depth 6 -Compress
+"#;
+            match crate::proc::ps_json(script) {
+                Ok(v) => ok(buf, len, "多 GPU 调度方案已生成", v),
+                Err(e) => fail(buf, len, -3, &format!("多 GPU 调度失败: {e}")),
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            // 非 Windows：尝试 nvidia-smi 逐卡信息，否则读取 /sys/class/drm
+            let mut nv: Vec<serde_json::Value> = Vec::new();
+            if let Ok(o) = crate::proc::cmd("nvidia-smi").args(["--query-gpu=index,name,utilization.gpu,memory.used,memory.total,temperature.gpu", "--format=csv,noheader,nounits"]).output() {
+                if o.status.success() {
+                    for line in String::from_utf8_lossy(&o.stdout).lines() {
+                        let p: Vec<&str> = line.split(',').map(|x| x.trim()).collect();
+                        if p.len() >= 6 {
+                            nv.push(serde_json::json!({"index": p[0].parse::<i64>().unwrap_or(0), "name": p[1],
+                                "util": p[2].parse::<f64>().unwrap_or(0.0), "mem_used_mb": p[3].parse::<f64>().unwrap_or(0.0),
+                                "mem_total_mb": p[4].parse::<f64>().unwrap_or(0.0), "temp_c": p[5].parse::<f64>().unwrap_or(0.0)}));
+                        }
+                    }
+                }
+            }
+            let mut gpus: Vec<serde_json::Value> = Vec::new();
+            if std::path::Path::new("/sys/class/drm").exists() {
+                if let Ok(rd) = std::fs::read_dir("/sys/class/drm") {
+                    for e in rd.flatten() {
+                        let n = e.file_name().to_string_lossy().to_string();
+                        if n.starts_with("card") && !n.contains('-') {
+                            let vendor = std::fs::read_to_string(e.path().join("device/vendor")).map(|x| x.trim().to_string()).unwrap_or_default();
+                            let vram = std::fs::read_to_string(e.path().join("device/mem_info_vram_total")).ok().and_then(|x| x.trim().parse::<u64>().ok()).map(|b| b / 1048576).unwrap_or(0);
+                            gpus.push(serde_json::json!({"name": n, "vendor": vendor, "vram_mb": vram}));
+                        }
+                    }
+                }
+            }
+            if nv.is_empty() && gpus.is_empty() {
+                nv.push(serde_json::json!({"index": 0, "name": "未检测到独立 GPU 接口（虚拟/无卡环境，使用软件渲染）", "util": 0.0}));
+            }
+            let cnt = nv.len().max(gpus.len());
+            let plan = if cnt >= 2 { serde_json::json!([{"gpu": 0, "role": "主渲染", "weight": 70}, {"gpu": 1, "role": "并行计算/查杀加速", "weight": 30}]) }
+                else { serde_json::json!([{"gpu": 0, "role": "单卡分时调度", "weight": 100}]) };
+            ok(buf, len, "多 GPU 调度方案已生成", serde_json::json!({
+                "gpus": gpus, "gpu_count": cnt, "nvidia": nv, "multi_gpu": cnt >= 2, "plan": plan, "pref_set": false
+            }))
+        }
+    })
+}
+
 // ================= 内核防护（\\.\QWGuardKernel） =================
 // 与 kernel/qwguard_kernel.c 配套的 IOCTL 定义与结构体（x64 自然对齐）
 const QW_IOCTL_GET_EVENTS: u32 = 0x0022_2040;

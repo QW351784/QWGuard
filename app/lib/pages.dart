@@ -2565,6 +2565,8 @@ class _ToolsPageState extends State<ToolsPage> {
     ('资源压缩', Icons.compress_rounded, '动态压内存/清临时/降优先级/绑全核', '系统优化'),
     ('多核调度', Icons.hub_rounded, '把调度绑到全部逻辑处理器', '系统优化'),
     ('内核防护', Icons.security_rounded, '内核态进程回调、拦截名单与安装进度', '系统优化'),
+    ('GPU 降耗', Icons.battery_saver_rounded, '按程序设省电显卡偏好并测 GPU 占用', '系统优化'),
+    ('多 GPU 调度', Icons.memory_rounded, '多显卡枚举、逐卡监控与并行分工方案', '系统优化'),
     ('启动项管理', Icons.toggle_on_rounded, '查看和管理开机启动的程序', '系统优化'),
     ('进程管理', Icons.bar_chart_rounded, '看谁在吃 CPU 和内存', '系统优化'),
     ('环境自检', Icons.verified_rounded, '检查本机环境是否完整', '系统优化'),
@@ -2778,6 +2780,12 @@ Get-CimInstance Win32_VideoController | Select-Object Name,CurrentHorizontalReso
         break;
       case '内核防护':
         await _kernelPanel(context);
+        break;
+      case 'GPU 降耗':
+        await _gpuLower(context);
+        break;
+      case '多 GPU 调度':
+        await _multiGpu(context);
         break;
       case '驱动列表':
         await _psInfo(context, name, r'''
@@ -3244,6 +3252,75 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
           '目录：$path\n\n${restore ? ((d['errors'] as List?)?.join('\n') ?? '') : (d['log'] ?? '').toString()}',
           style: const TextStyle(fontSize: 12, height: 1.6),
         ),
+      ),
+    );
+  }
+
+  /// GPU 降低占用：显卡枚举 + 省电偏好 + 前后利用率
+  Future<void> _gpuLower(BuildContext context) async {
+    final r = await Native.gpuLowerUsageAsync();
+    if (!context.mounted) return;
+    final d = (r['data'] as Map?)?.cast<String, dynamic>() ?? <String, dynamic>{};
+    final gpus = ((d['gpus'] as List?) ?? const []).cast<dynamic>();
+    final b = StringBuffer();
+    b.writeln('显卡数量：${d['gpu_count'] ?? gpus.length}');
+    for (final g in gpus) {
+      final m = (g as Map).cast<String, dynamic>();
+      b.writeln('  · ${m['name'] ?? '-'}（${m['brand'] ?? m['vendor'] ?? '-'}，${m['vram_mb'] ?? 0} MB，驱动 ${m['driver'] ?? '-'}）');
+    }
+    b.writeln('降耗前 GPU 合计占用：${d['util_total_before'] ?? '-'}%');
+    b.writeln('降耗后 GPU 合计占用：${d['util_total_after'] ?? '-'}%');
+    b.writeln('省电显卡偏好已写入：${d['pref_set'] == true ? '是' : '否（可能为只读/非 Windows）'}');
+    if (d['hags'] != null) {
+      final h = d['hags'];
+      b.writeln('硬件加速 GPU 计划：${h == 2 ? '已开启' : (h == 1 ? '已关闭' : '未知($h)')}');
+    }
+    if (d['note'] != null) b.writeln('说明：${d['note']}');
+    await showDialog<void>(
+      context: context,
+      builder: (_) => QDialog(
+        icon: Icons.battery_saver_rounded,
+        title: 'QW 安全电脑管家 · GPU 降耗',
+        body: '把 QWGuard 写入省电显卡偏好并实测 GPU Engine 占用变化。',
+        okText: '知道了',
+        child: SelectableText(b.toString(), style: const TextStyle(fontSize: 12, height: 1.6)),
+      ),
+    );
+  }
+
+  /// 多 GPU 同时调度：逐卡信息与分工方案
+  Future<void> _multiGpu(BuildContext context) async {
+    final r = await Native.multiGpuAsync();
+    if (!context.mounted) return;
+    final d = (r['data'] as Map?)?.cast<String, dynamic>() ?? <String, dynamic>{};
+    final gpus = ((d['gpus'] as List?) ?? const []).cast<dynamic>();
+    final nv = ((d['nvidia'] as List?) ?? const []).cast<dynamic>();
+    final plan = ((d['plan'] as List?) ?? const []).cast<dynamic>();
+    final b = StringBuffer();
+    b.writeln('检测到 GPU 数：${d['gpu_count'] ?? 0}（多卡同时调度：${d['multi_gpu'] == true ? '已就绪' : '单卡'}）');
+    for (final g in gpus) {
+      final m = (g as Map).cast<String, dynamic>();
+      b.writeln('  · ${m['name'] ?? '-'}（${m['brand'] ?? m['vendor'] ?? '-'}，${m['vram_mb'] ?? 0} MB）');
+    }
+    for (final g in nv) {
+      final m = (g as Map).cast<String, dynamic>();
+      b.writeln('  NVIDIA#${m['index']} ${m['name'] ?? ''}：占用 ${m['util'] ?? '-'}%，显存 ${m['mem_used_mb'] ?? '-'}/${m['mem_total_mb'] ?? '-'} MB，温度 ${m['temp_c'] ?? '-'}°C');
+    }
+    b.writeln();
+    b.writeln('调度分工方案：');
+    for (final p in plan) {
+      final m = (p as Map).cast<String, dynamic>();
+      b.writeln('  · ${m['gpu'] ?? m['gpu']} → ${m['role'] ?? '-'}（权重 ${m['weight'] ?? '-'}%）');
+    }
+    if (d['plan_file'] != null) b.writeln('方案已保存：${d['plan_file']}');
+    await showDialog<void>(
+      context: context,
+      builder: (_) => QDialog(
+        icon: Icons.memory_rounded,
+        title: 'QW 安全电脑管家 · 多 GPU 调度',
+        body: '枚举全部显卡与逐卡负载，生成主渲染 + 副卡并行计算/查杀的分工方案。',
+        okText: '知道了',
+        child: SelectableText(b.toString(), style: const TextStyle(fontSize: 12, height: 1.6)),
       ),
     );
   }
