@@ -140,6 +140,14 @@ class Native {
   static Future<Map<String, dynamic>> kernelSetRulesAsync(String names) =>
       Isolate.run(() => _str1('kernel_set_rules', names, cap: 8192));
 
+  /// 系统音量/亮度读取与设置（鸿蒙式粒子条）
+  static Future<Map<String, dynamic>> avStatusAsync() =>
+      Isolate.run(() => _callBuf('av_status', cap: 4096) ?? <String, dynamic>{});
+  static Future<Map<String, dynamic>> volumeSetAsync(int pct) =>
+      Isolate.run(() => _str1('system_volume_set', '$pct', cap: 2048));
+  static Future<Map<String, dynamic>> brightnessSetAsync(int pct) =>
+      Isolate.run(() => _str1('system_brightness_set', '$pct', cap: 2048));
+
   /// GPU 降低占用（传空字符串=当前 QWGuard 进程）与多 GPU 同时调度
   static Future<Map<String, dynamic>> gpuLowerUsageAsync([String exe = '']) =>
       Isolate.run(() => _str1('gpu_lower_usage', exe, cap: 32768));

@@ -3372,6 +3372,147 @@ if($exe) {
     })
 }
 
+// ================= 系统音量 / 亮度控制（鸿蒙式粒子条底层） =================
+#[cfg(windows)]
+unsafe extern "system" {
+    fn waveOutSetVolume(hwo: *mut core::ffi::c_void, dwvolume: u32) -> u32;
+    fn waveOutGetVolume(hwo: *mut core::ffi::c_void, pdwvolume: *mut u32) -> u32;
+}
+
+/// 读取当前音量(0~100)/亮度(0~100，不支持时 -1)/平台
+#[no_mangle]
+pub extern "C" fn av_status(buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        #[cfg(windows)]
+        {
+            let mut vol: u32 = 0;
+            let vok = unsafe { waveOutGetVolume(core::ptr::null_mut(), &mut vol) } == 0;
+            let pct = if vok { ((vol & 0xFFFF) as f64 * 100.0 / 65535.0).round() as i64 } else { -1 };
+            let script = r#"
+$ErrorActionPreference='SilentlyContinue'
+$b=-1
+try { $m=Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightness -ErrorAction Stop | Select-Object -First 1; if($m){ $b=[int]$m.CurrentBrightness } } catch {}
+[pscustomobject]@{ brightness=$b } | ConvertTo-Json -Compress
+"#;
+            let br = crate::proc::ps_json(script).ok().and_then(|v| v.get("brightness").and_then(|x| x.as_i64())).unwrap_or(-1);
+            ok(buf, len, "av_status", serde_json::json!({"platform":"windows","volume":pct,"brightness":br}))
+        }
+        #[cfg(target_os = "linux")]
+        {
+            let run = |a: &[&str]| -> String {
+                crate::proc::cmd(a[0]).args(&a[1..]).output().map(|o| String::from_utf8_lossy(&o.stdout).to_string()).unwrap_or_default()
+            };
+            let am = run(&["amixer", "get", "Master"]);
+            let mut vol = -1i64;
+            if let Some(pos) = am.rfind('[') {
+                if let Some(e) = am[pos + 1..].find('%') {
+                    vol = am[pos + 1..pos + 1 + e].trim().parse::<i64>().unwrap_or(-1);
+                }
+            }
+            let mut br = -1i64;
+            if let Ok(rd) = std::fs::read_dir("/sys/class/backlight") {
+                for e in rd.flatten() {
+                    let cur = std::fs::read_to_string(e.path().join("brightness")).ok().and_then(|x| x.trim().parse::<i64>().ok());
+                    let mx = std::fs::read_to_string(e.path().join("max_brightness")).ok().and_then(|x| x.trim().parse::<i64>().ok());
+                    if let (Some(c), Some(m)) = (cur, mx) { if m > 0 { br = (c as f64 * 100.0 / m as f64).round() as i64; break; } }
+                }
+            }
+            ok(buf, len, "av_status", serde_json::json!({"platform":"linux","volume":vol,"brightness":br}))
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let o = crate::proc::cmd("osascript").args(["-e", "output volume of (get volume settings)"]).output().ok();
+            let vol = o.and_then(|o| String::from_utf8_lossy(&o.stdout).trim().parse::<i64>().ok()).unwrap_or(-1);
+            ok(buf, len, "av_status", serde_json::json!({"platform":"macos","volume":vol,"brightness":-1}))
+        }
+        #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+        {
+            ok(buf, len, "av_status", serde_json::json!({"platform":"other","volume":-1,"brightness":-1}))
+        }
+    })
+}
+
+/// 设置系统音量 0~100
+#[no_mangle]
+pub extern "C" fn system_volume_set(arg: *const c_char, buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        let pct = cstr(arg).and_then(|s| s.trim().parse::<i64>().ok()).unwrap_or(-1).clamp(0, 100);
+        #[cfg(windows)]
+        {
+            let vol = ((pct as f64) * 65535.0 / 100.0).round() as u32;
+            let r = unsafe { waveOutSetVolume(core::ptr::null_mut(), vol | (vol << 16)) };
+            if r == 0 {
+                ok(buf, len, "音量已设置", serde_json::json!({"volume": pct, "ok": true}))
+            } else {
+                fail(buf, len, -1, "设置音量失败")
+            }
+        }
+        #[cfg(target_os = "linux")]
+        {
+            let a = format!("{pct}%");
+            let r = crate::proc::cmd("amixer").args(["-q", "sset", "Master", &a, "unmute"]).status().map(|s| s.success()).unwrap_or(false);
+            let r2 = if r { true } else { crate::proc::cmd("pactl").args(["set-sink-volume", "@DEFAULT_SINK@", &a]).status().map(|s| s.success()).unwrap_or(false) };
+            if r2 || r { ok(buf, len, "音量已设置", serde_json::json!({"volume": pct, "ok": true})) }
+            else { fail(buf, len, -1, "未找到 amixer/pactl，无法设置音量") }
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let r = crate::proc::cmd("osascript").args(["-e", &format!("set volume output volume {pct}")]).status().map(|s| s.success()).unwrap_or(false);
+            if r { ok(buf, len, "音量已设置", serde_json::json!({"volume": pct, "ok": true})) }
+            else { fail(buf, len, -1, "osascript 设置音量失败") }
+        }
+        #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+        { fail(buf, len, -1, "当前平台不支持") }
+    })
+}
+
+/// 设置屏幕亮度 0~100
+#[no_mangle]
+pub extern "C" fn system_brightness_set(arg: *const c_char, buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        let pct = cstr(arg).and_then(|s| s.trim().parse::<i64>().ok()).unwrap_or(-1).clamp(0, 100);
+        #[cfg(windows)]
+        {
+            let script = format!(r#"
+$ErrorActionPreference='Stop'
+try {{
+  $m=Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightnessMethods -ErrorAction Stop
+  if(!$m) {{ throw 'no WmiMonitorBrightnessMethods' }}
+  $m | ForEach-Object {{ $_.WmiSetBrightness(1,{pct}) | Out-Null }}
+  [pscustomobject]@{{ brightness={pct}; ok=$true }} | ConvertTo-Json -Compress
+}} catch {{ [pscustomobject]@{{ brightness={pct}; ok=$false; detail="$($_.Exception.Message)" }} | ConvertTo-Json -Compress }}
+"#);
+            match crate::proc::ps_json(&script) {
+                Ok(v) => {
+                    if v.get("ok").and_then(|x| x.as_bool()).unwrap_or(false) { ok(buf, len, "亮度已设置", v) }
+                    else { fail(buf, len, -2, &format!("亮度设置失败: {}", v.get("detail").and_then(|x| x.as_str()).unwrap_or("可能为外接显示器，不支持 WMI 亮度"))) }
+                }
+                Err(e) => fail(buf, len, -3, &format!("亮度设置失败: {e}")),
+            }
+        }
+        #[cfg(target_os = "linux")]
+        {
+            let mut done = false;
+            if let Ok(rd) = std::fs::read_dir("/sys/class/backlight") {
+                for e in rd.flatten() {
+                    if let Some(mx) = std::fs::read_to_string(e.path().join("max_brightness")).ok().and_then(|x| x.trim().parse::<i64>().ok()) {
+                        if mx > 0 {
+                            let val = ((pct as f64) * mx as f64 / 100.0).round() as i64;
+                            if std::fs::write(e.path().join("brightness"), val.to_string()).is_ok() { done = true; break; }
+                        }
+                    }
+                }
+            }
+            if done { ok(buf, len, "亮度已设置", serde_json::json!({"brightness": pct, "ok": true})) }
+            else { fail(buf, len, -1, "无法写入 /sys/class/backlight（无权限或设备不支持）") }
+        }
+        #[cfg(target_os = "macos")]
+        { fail(buf, len, -1, "macOS 未接入亮度控制接口") }
+        #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+        { fail(buf, len, -1, "当前平台不支持") }
+    })
+}
+
 // ================= 内核防护（\\.\QWGuardKernel） =================
 // 与 kernel/qwguard_kernel.c 配套的 IOCTL 定义与结构体（x64 自然对齐）
 const QW_IOCTL_GET_EVENTS: u32 = 0x0022_2040;

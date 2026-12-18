@@ -16,6 +16,7 @@ import 'bridge.dart';
 import 'desktop_monitor.dart';
 import 'state.dart';
 import 'i18n.dart';
+import 'harmony_slider.dart';
 import 'scan_fx.dart';
 import 'theme.dart';
 import 'update_util.dart';
@@ -2567,6 +2568,7 @@ class _ToolsPageState extends State<ToolsPage> {
     ('内核防护', Icons.security_rounded, '内核态进程回调、拦截名单与安装进度', '系统优化'),
     ('GPU 降耗', Icons.battery_saver_rounded, '按程序设省电显卡偏好并测 GPU 占用', '系统优化'),
     ('多 GPU 调度', Icons.memory_rounded, '多显卡枚举、逐卡监控与并行分工方案', '系统优化'),
+    ('音量/亮度条', Icons.tune_rounded, '鸿蒙式光粒跟随音量条与亮度条', '系统优化'),
     ('启动项管理', Icons.toggle_on_rounded, '查看和管理开机启动的程序', '系统优化'),
     ('进程管理', Icons.bar_chart_rounded, '看谁在吃 CPU 和内存', '系统优化'),
     ('环境自检', Icons.verified_rounded, '检查本机环境是否完整', '系统优化'),
@@ -2786,6 +2788,9 @@ Get-CimInstance Win32_VideoController | Select-Object Name,CurrentHorizontalReso
         break;
       case '多 GPU 调度':
         await _multiGpu(context);
+        break;
+      case '音量/亮度条':
+        await _avPanel(context);
         break;
       case '驱动列表':
         await _psInfo(context, name, r'''
@@ -3253,6 +3258,83 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
           style: const TextStyle(fontSize: 12, height: 1.6),
         ),
       ),
+    );
+  }
+
+  /// 音量/亮度条：鸿蒙式拖动光粒跟随即时反馈，松手写入系统
+  Future<void> _avPanel(BuildContext context) async {
+    final r = await Native.avStatusAsync();
+    if (!context.mounted) return;
+    final d = (r['data'] as Map?)?.cast<String, dynamic>() ?? <String, dynamic>{};
+    var vol = (d['volume'] as num?)?.toDouble() ?? 50;
+    var bri = (d['brightness'] as num?)?.toDouble() ?? 50;
+    if (vol < 0) vol = 50;
+    if (bri < 0) bri = 50;
+    String msg = '';
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setS) {
+        return QDialog(
+          icon: Icons.tune_rounded,
+          title: 'QW 安全电脑管家 · 音量/亮度条',
+          body: '鸿蒙式粒子跟随：拖动时拇指迸发光粒拖尾并惯性消散，松手后写入系统。',
+          okText: '关闭',
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              HarmonySlider(
+                value: vol,
+                label: '音量',
+                icon: Icons.volume_up_rounded,
+                accent: const Color(0xFF4DA3FF),
+                onChanged: (v) => setS(() => vol = v),
+                onChangeEnd: (v) async {
+                  final x = await Native.volumeSetAsync(v.round());
+                  if (ctx.mounted) {
+                    setS(() => msg = (x['success'] == true)
+                        ? '音量已写入系统：${v.round()}%'
+                        : '音量写入失败：${x['message'] ?? ''}');
+                  }
+                },
+              ),
+              HarmonySlider(
+                value: bri,
+                label: '亮度',
+                icon: Icons.brightness_6_rounded,
+                accent: const Color(0xFFFFB347),
+                onChanged: (v) => setS(() => bri = v),
+                onChangeEnd: (v) async {
+                  final x = await Native.brightnessSetAsync(v.round());
+                  if (ctx.mounted) {
+                    setS(() => msg = (x['success'] == true)
+                        ? '亮度已写入系统：${v.round()}%'
+                        : '亮度写入失败：${x['message'] ?? ''}');
+                  }
+                },
+              ),
+              if (msg.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(msg,
+                        style: TextStyle(
+                            fontSize: 11,
+                            color: Theme.of(ctx).colorScheme.primary)),
+                  ),
+                ),
+              const Padding(
+                padding: EdgeInsets.only(top: 6),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text('说明：外接显示器/部分虚拟机不支持 WMI 亮度；非 Windows 平台尝试 amixer/backlight。',
+                      style: TextStyle(fontSize: 10.5, color: Colors.grey)),
+                ),
+              ),
+            ],
+          ),
+        );
+      }),
     );
   }
 
