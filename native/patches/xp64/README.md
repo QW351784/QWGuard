@@ -2,7 +2,7 @@
 
 | 项目 | 说明 |
 | --- | --- |
-| 目标三元组 | 自定义 target：`x86_64-qwguard-xp64-windows-msvc`（`_WIN32_WINNT=0x0502`，链接器 `/SUBSYSTEM:CONSOLE,5.02` `/OSVERSION:5.2`） |
+| 目标三元组 | 内置 tier-3 `x86_64-win7-windows-msvc` + XP x64 链接基线 `RUSTFLAGS=-C link-arg=/SUBSYSTEM:CONSOLE,5.02 -C link-arg=/OSVERSION:5.2`（附带自定义 target 规格 JSON 供参考） |
 | 产物 | `native/src/bin/qw_xp64.rs` → `qw_xp64.exe`（纯 Rust 控制台核心，无 Flutter） |
 | 功能 | info / scan / clean / optimize / volume / brightness（不支持提示） |
 | 运行时补丁 | 复用 `native/patches/windows7-runtime` 的 Mutex/Condvar 双路径（SRWLOCK→GetProcAddress，XP 走 CRITICAL_SECTION/信号量） |
@@ -18,10 +18,11 @@
 # Windows runner / 开发机（管理员 PowerShell，安装 VS Build Tools + Windows SDK）
 .\apply-xp64.ps1            # 或 bash apply-xp64.sh
 rustup component add rust-src --toolchain nightly
-cargo +nightly -Z build-std=std,panic_abort -Z build-std-features=panic_immediate_abort `
-  build --release --target x86_64-qwguard-xp64-windows-msvc --bin qw_xp64
+$env:RUSTFLAGS = "-C link-arg=/SUBSYSTEM:CONSOLE,5.02 -C link-arg=/OSVERSION:5.2"
+cargo +nightly -Z build-std=std,panic_abort `
+  build --release --target x86_64-win7-windows-msvc --bin qw_xp64
 ```
-产物：`target/x86_64-qwguard-xp64-windows-msvc/release/qw_xp64.exe`。
+产物：`target/x86_64-win7-windows-msvc/release/qw_xp64.exe`。
 
 ## 验证状态
 - 代码与目标文件已入库，CI 工作流 `build-xp64.yml` 手动触发；需真实 XP x64 虚拟机/真机验收。
