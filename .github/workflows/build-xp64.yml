@@ -15,11 +15,12 @@ jobs:
       - name: Apply XP runtime sync patch to std
         shell: pwsh
         run: ./native/patches/xp64/apply-xp64.ps1
-      - name: Build qw_xp64.exe (build-std, XP 5.2 baseline)
+      - name: Build qw_xp64.exe (build-std, XP x64 5.2 linker baseline)
         working-directory: native
         shell: pwsh
         run: |
-          cargo +nightly -Z json-target-spec -Z build-std=std,panic_abort build --release --target patches/xp64/x86_64-qwguard-xp64-windows-msvc.json --bin qw_xp64
+          $env:RUSTFLAGS = "-C link-arg=/SUBSYSTEM:CONSOLE,5.02 -C link-arg=/OSVERSION:5.2"
+          cargo +nightly -Z build-std=std,panic_abort build --release --target x86_64-win7-windows-msvc --bin qw_xp64
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $exe = Get-ChildItem -Recurse -Filter qw_xp64.exe target | Select-Object -First 1
           if (-not $exe) { Write-Error "qw_xp64.exe not found"; exit 1 }
