@@ -3129,8 +3129,21 @@ $after = [math]::Round((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemor
                     }
                 }
             }
-            extern "C" { fn malloc_trim(pad: usize) -> i32; }
-            let trimmed = unsafe { malloc_trim(0) };
+            // Linux 用 glibc malloc_trim；macOS 用 malloc_zone_pressure_relief 释放空闲页
+            let trimmed = {
+                #[cfg(target_os = "linux")]
+                {
+                    extern "C" { fn malloc_trim(pad: usize) -> i32; }
+                    unsafe { malloc_trim(0) }
+                }
+                #[cfg(target_os = "macos")]
+                {
+                    extern "C" { fn malloc_zone_pressure_relief(zone: *mut std::ffi::c_void, goal: usize) -> usize; }
+                    unsafe { malloc_zone_pressure_relief(std::ptr::null_mut(), 0) as i32 }
+                }
+                #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+                { 0 }
+            };
             let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
             ok(buf, len, "资源压缩完成", serde_json::json!({
                 "temp_freed_bytes": freed, "malloc_trim": trimmed, "logical_cpus": cores,
