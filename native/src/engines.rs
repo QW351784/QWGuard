@@ -887,7 +887,10 @@ fn pe_checks(data: &[u8], out: &mut Vec<String>) {
 // ================= 规则库：内置默认 YARA + 本地哈希导入（全部离线） =================
 
 /// 内置的原创基础规则（自己写的，不是抄社区规则集，许可证干净）
+const YARA_BASIC_REV: &str = "// QW_BUILTIN_YARA_REV=2";
+
 const DEFAULT_YARA: &str = r#"// QW 引擎内置基础规则 · 原创 · 随 QW 安全电脑管家分发
+// QW_BUILTIN_YARA_REV=2
 // 这些规则只匹配公开的行为特征，不针对任何具体家族
 
 rule QW_PS_Encoded_Download
@@ -1153,13 +1156,137 @@ rule QW_UPX_Section
     condition:
         filesize < 40MB and 2 of them
 }
+
+rule QW_ShadowCopy_Deletion
+{
+    meta:
+        author = "QWGuard"
+        desc = "删除卷影副本（勒索常用）"
+        severity = 7
+    strings:
+        $a = "vssadmin" ascii nocase
+        $b = "delete shadows" ascii nocase
+        $c = "wmic shadowcopy delete" ascii nocase
+        $d = "wbadmin delete catalog" ascii nocase
+    condition:
+        filesize < 8MB and (($a and $b) or $c or $d)
+}
+
+rule QW_Bcdedit_Tamper
+{
+    meta:
+        author = "QWGuard"
+        desc = "篡改启动配置/恢复环境"
+        severity = 6
+    strings:
+        $a = "bcdedit" ascii nocase
+        $b = "recoveryenabled no" ascii nocase
+        $c = "bootstatuspolicy ignoreallfailures" ascii nocase
+        $d = "delete shadows" ascii nocase
+    condition:
+        filesize < 4MB and $a and ($b or $c or $d)
+}
+
+rule QW_WMI_Event_Persistence
+{
+    meta:
+        author = "QWGuard"
+        desc = "WMI 事件订阅持久化"
+        severity = 7
+    strings:
+        $a = "CommandLineEventConsumer" ascii nocase
+        $b = "ActiveScriptEventConsumer" ascii nocase
+        $c = "__FilterToConsumerBinding" ascii nocase
+        $d = "__EventFilter" ascii nocase
+    condition:
+        filesize < 8MB and ($a or $b) and ($c or $d)
+}
+
+rule QW_Office_Macro_AutoOpen
+{
+    meta:
+        author = "QWGuard"
+        desc = "Office 宏自动执行并调 Shell"
+        severity = 6
+    strings:
+        $a = "AutoOpen" ascii nocase
+        $b = "Document_Open" ascii nocase
+        $c = "CreateObject" ascii nocase
+        $d = "WScript.Shell" ascii nocase
+        $e = "Shell(" ascii nocase
+    condition:
+        filesize < 12MB and ($a or $b) and (($c and $d) or $e)
+}
+
+rule QW_Clear_Event_Log
+{
+    meta:
+        author = "QWGuard"
+        desc = "清除系统事件日志"
+        severity = 5
+    strings:
+        $a = "wevtutil cl" ascii nocase
+        $b = "Clear-EventLog" ascii nocase
+        $c = "Security" ascii
+        $d = "System" ascii
+    condition:
+        filesize < 4MB and ($a or $b) and ($c or $d)
+}
+
+rule QW_Disable_UAC
+{
+    meta:
+        author = "QWGuard"
+        desc = "关闭 UAC 配置"
+        severity = 6
+    strings:
+        $a = "EnableLUA" ascii nocase
+        $b = "ConsentPromptBehaviorAdmin" ascii nocase
+    condition:
+        filesize < 4MB and all of them
+}
+
+rule QW_Linux_Cron_Download
+{
+    meta:
+        author = "QWGuard"
+        desc = "Linux 定时任务落地下载脚本"
+        severity = 6
+    strings:
+        $cron = "/etc/cron" ascii nocase
+        $cur  = "curl " ascii nocase
+        $wget = "wget " ascii nocase
+        $sh   = "| sh" ascii nocase
+        $bash = "| bash" ascii nocase
+    condition:
+        filesize < 8MB and $cron and ($cur or $wget) and ($sh or $bash)
+}
+
+rule QW_Startup_Folder_Script
+{
+    meta:
+        author = "QWGuard"
+        desc = "向启动目录释放脚本"
+        severity = 4
+    strings:
+        $a = "\\Start Menu\\Programs\\Startup\\" ascii nocase
+        $b = "powershell" ascii nocase
+        $c = "wscript" ascii nocase
+        $d = "mshta" ascii nocase
+    condition:
+        filesize < 8MB and $a and ($b or $c or $d)
+}
 "#;
 
 fn ensure_default_rules_inner() {
     let dir = rules_dir();
     let _ = fs::create_dir_all(&dir);
     let yara = dir.join("qw_basic.yar");
-    if !yara.exists() {
+    let needs_upgrade = match fs::read_to_string(&yara) {
+        Ok(t) => !t.contains(YARA_BASIC_REV),
+        Err(_) => true,
+    };
+    if needs_upgrade {
         let _ = fs::write(&yara, DEFAULT_YARA);
     }
     let hash = dir.join("hash_blacklist.txt");
@@ -1264,24 +1391,84 @@ fn merge_hashes(incoming: Vec<String>) -> Result<(usize, usize, usize), String> 
 static YARA_RULES: std::sync::OnceLock<std::sync::RwLock<Option<std::sync::Arc<yara_x::Rules>>>> =
     std::sync::OnceLock::new();
 
-/// 编译内置 + 在线两份规则；在线那份编译失败就只用内置的，绝不让坏规则
-/// 把整个 YARA 引擎拖死。
-fn compile_yara_sources(base: &str, online: Option<&str>) -> Option<yara_x::Rules> {
+fn custom_yara_dir() -> PathBuf {
+    rules_dir().join("yara_custom")
+}
+
+fn custom_yara_files() -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> = fs::read_dir(custom_yara_dir())
+        .map(|rd| {
+            rd.flatten()
+                .map(|e| e.path())
+                .filter(|p| {
+                    p.is_file()
+                        && p.extension()
+                            .map(|x| {
+                                let s = x.to_string_lossy().to_ascii_lowercase();
+                                s == "yar" || s == "yara"
+                            })
+                            .unwrap_or(false)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    v.sort();
+    v
+}
+
+fn count_yara_rules(text: &str) -> usize {
+    text.lines()
+        .filter(|l| {
+            let s = l.trim_start();
+            s.starts_with("rule ") || s.starts_with("private rule ") || s.starts_with("global rule ")
+        })
+        .count()
+}
+
+/// 逐个来源校验后再加入编译器：用户导入的某一份规则语法有错，只跳过那一份，
+/// 绝不把内置/在线/其它自定义规则一起拖死。
+fn compile_yara_all() -> Option<yara_x::Rules> {
+    ensure_default_rules_inner();
+    let dir = rules_dir();
+    let base = fs::read_to_string(dir.join("qw_basic.yar"))
+        .unwrap_or_else(|_| DEFAULT_YARA.to_string());
+    let mut sources: Vec<String> = Vec::new();
+    if let Ok(t) = fs::read_to_string(dir.join("qw_online.yar")) {
+        if !t.trim().is_empty() {
+            sources.push(t);
+        }
+    }
+    for p in custom_yara_files() {
+        if let Ok(t) = fs::read_to_string(&p) {
+            if !t.trim().is_empty() {
+                sources.push(t);
+            }
+        }
+    }
     let mut compiler = yara_x::Compiler::new();
-    compiler.add_source(base).ok()?;
-    if let Some(t) = online {
-        let _ = compiler.add_source(t);
+    compiler.add_source(base.as_str()).ok()?;
+    for src in sources {
+        // 与内置基线一起试编译；单份坏规则只跳过自己
+        let mut probe = yara_x::Compiler::new();
+        if probe.add_source(base.as_str()).is_ok() && probe.add_source(src.as_str()).is_ok() {
+            let _ = probe.build();
+            let _ = compiler.add_source(src.as_str());
+        }
     }
     Some(compiler.build())
+}
+
+fn recompile_yara_slot() {
+    let r = compile_yara_all().map(std::sync::Arc::new);
+    let slot = yara_slot();
+    *slot.write().unwrap_or_else(|e| e.into_inner()) = r;
 }
 
 fn yara_slot() -> &'static std::sync::RwLock<Option<std::sync::Arc<yara_x::Rules>>> {
     YARA_RULES.get_or_init(|| {
         // 第一次用时先把内置规则落地，别因为文件不存在就静默不扫
         ensure_default_rules();
-        let base = fs::read_to_string(rules_dir().join("qw_basic.yar")).unwrap_or_default();
-        let online = fs::read_to_string(rules_dir().join("qw_online.yar")).ok();
-        let r = compile_yara_sources(&base, online.as_deref()).map(std::sync::Arc::new);
+        let r = compile_yara_all().map(std::sync::Arc::new);
         std::sync::RwLock::new(r)
     })
 }
@@ -1292,10 +1479,67 @@ fn yara_rules() -> Option<std::sync::Arc<yara_x::Rules>> {
 
 /// 在线更新 YARA 规则后热替换已编译规则（不用重启进程）。
 pub(crate) fn reload_yara_rules() {
+    recompile_yara_slot();
+}
+
+/// 导入外部 YARA 规则文件（.yar/.yara），校验编译通过后复制到
+/// `rules/yara_custom/` 并热重载。返回规则数量信息。
+pub(crate) fn import_yara(src: &str) -> Result<serde_json::Value, String> {
+    let p = Path::new(src.trim());
+    let md = fs::metadata(p).map_err(|e| format!("读不了规则文件: {e}"))?;
+    if !md.is_file() {
+        return Err("只能导入单个 .yar/.yara 文件".into());
+    }
+    if md.len() == 0 || md.len() > 8 * 1024 * 1024 {
+        return Err("规则文件为空或超过 8MB 上限".into());
+    }
+    let ext = p
+        .extension()
+        .map(|x| x.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
+    if ext != "yar" && ext != "yara" {
+        return Err("只支持 .yar / .yara 规则文件".into());
+    }
+    let text = fs::read_to_string(p).map_err(|e| format!("规则文件必须是 UTF-8 文本: {e}"))?;
+    let added = count_yara_rules(&text);
+    if added == 0 {
+        return Err("文件里没有找到 rule 定义".into());
+    }
+    ensure_default_rules_inner();
     let base = fs::read_to_string(rules_dir().join("qw_basic.yar")).unwrap_or_default();
-    let online = fs::read_to_string(rules_dir().join("qw_online.yar")).ok();
-    let r = compile_yara_sources(&base, online.as_deref()).map(std::sync::Arc::new);
-    *yara_slot().write().unwrap_or_else(|e| e.into_inner()) = r;
+    let mut probe = yara_x::Compiler::new();
+    probe
+        .add_source(base.as_str())
+        .map_err(|e| format!("内置 YARA 编译失败: {e}"))?;
+    probe
+        .add_source(text.as_str())
+        .map_err(|e| format!("YARA 编译失败: {e}"))?;
+    let _ = probe.build();
+    let dir = custom_yara_dir();
+    fs::create_dir_all(&dir).map_err(|e| format!("创建自定义规则目录失败: {e}"))?;
+    let fname: String = p
+        .file_name()
+        .map(|x| x.to_string_lossy().to_string())
+        .unwrap_or_else(|| "custom.yar".into())
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') { c } else { '_' })
+        .collect();
+    let dst = dir.join(&fname);
+    crate::write_atomic(&dst, &text).map_err(|e| format!("保存规则失败: {e}"))?;
+    recompile_yara_slot();
+    let files = custom_yara_files();
+    let custom_rules: usize = files
+        .iter()
+        .filter_map(|f| fs::read_to_string(f).ok())
+        .map(|t| count_yara_rules(&t))
+        .sum();
+    Ok(serde_json::json!({
+        "file": dst.to_string_lossy(),
+        "rules_added": added,
+        "custom_rules": custom_rules,
+        "custom_files": files.len(),
+        "yara_active": yara_rules().is_some(),
+    }))
 }
 
 /// 进程内 YARA 扫描：返回 (是否命中, 命中的规则名)。
@@ -1554,12 +1798,16 @@ pub(crate) fn fetch_online_yara(url: &str) -> Result<(usize, usize, usize), Stri
     if online_n == 0 {
         return Err("在线 YARA 里没有找到规则".into());
     }
-    let total_n = count_rules(&base) + online_n;
     fs::write(rules_dir().join("qw_online.yar"), &text)
         .map_err(|e| format!("写在线 YARA 失败: {e}"))?;
-    // 直接用刚编译好的结果热替换，避免重复编译
-    let slot = yara_slot();
-    *slot.write().unwrap_or_else(|e| e.into_inner()) = Some(std::sync::Arc::new(compiled));
+    let _ = compiled;
+    reload_yara_rules();
+    let custom_n: usize = custom_yara_files()
+        .iter()
+        .filter_map(|f| fs::read_to_string(f).ok())
+        .map(|t| count_yara_rules(&t))
+        .sum();
+    let total_n = count_rules(&base) + online_n + custom_n;
     Ok((online_n, total_n, 0))
 }
 
@@ -1643,12 +1891,21 @@ pub(crate) fn rules_status() -> serde_json::Value {
         .next()
         .and_then(|s| s.trim().parse::<u64>().ok())
         .unwrap_or(0);
+    let yfiles = custom_yara_files();
+    let yrules: usize = yfiles
+        .iter()
+        .filter_map(|f| fs::read_to_string(f).ok())
+        .map(|t| count_yara_rules(&t))
+        .sum();
     serde_json::json!({
         "dir": dir.to_string_lossy(),
         "hashes": count(dir.join("hash_blacklist.txt")),
         "names": count(dir.join("name_blacklist.txt")),
         "yara": dir.join("qw_basic.yar").exists(),
         "yara_online": dir.join("qw_online.yar").exists(),
+        "yara_custom": !yfiles.is_empty(),
+        "yara_custom_files": yfiles.len(),
+        "yara_custom_rules": yrules,
         "yara_path": dir.join("qw_basic.yar").to_string_lossy(),
         "feed_url": ONLINE_RULES_URL,
         "last_update": last_update,

@@ -713,6 +713,21 @@ pub fn scan_single(path: &Path) -> Result<(bool, Vec<String>), String> {
 
 /// 设置页“测试连接”：用一个全 0 哈希探路。
 /// 200/404 都说明网络和认证通过；401/403 说明 Key 不对。
+/// 清除本地云查杀缓存（哈希 -> 判定）；下次扫描会重新向云端口查。
+pub fn clear_cache() -> Result<usize, String> {
+    let n = {
+        let mut g = cache().lock().map_err(|_| "缓存锁异常".to_string())?;
+        let n = g.len();
+        g.clear();
+        n
+    };
+    let p = cache_path();
+    if p.exists() {
+        fs::remove_file(&p).map_err(|e| format!("删除缓存文件失败: {e}"))?;
+    }
+    Ok(n)
+}
+
 pub fn test() -> Result<String, String> {
     let cfg = config();
     if cfg.endpoint.is_empty() {

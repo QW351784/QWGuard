@@ -2065,6 +2065,93 @@ pub extern "C" fn scan_auto(target: *const c_char, buf: *mut u8, len: usize) -> 
 }
 
 /// 四种扫描模式：quick 快速 / full 全盘 / usb U 盘 / custom 指定位置
+/// 启动项 / 持久化查杀：不扫磁盘文件树，只检查开机自启、计划任务、启动目录等持久化点，
+/// 并把启动目标交给已有本地引擎复核。结果结构与普通查杀一致，额外带 warnings 列表。
+fn scan_startup_mode(buf: *mut u8, len: usize) -> i32 {
+    SCAN_CANCEL.store(false, Ordering::Relaxed);
+    SCAN_TOTAL.store(0, Ordering::Relaxed);
+    SCAN_DONE.store(0, Ordering::Relaxed);
+    SCAN_HITS.store(0, Ordering::Relaxed);
+    SCAN_RUNNING.store(true, Ordering::Relaxed);
+    if let Ok(mut g) = SCAN_FOUND.lock() {
+        g.clear();
+    }
+    if let Ok(mut g) = SCAN_SCOPE.lock() {
+        *g = "启动项查杀".to_string();
+    }
+    if let Ok(mut g) = SCAN_CUR.lock() {
+        *g = "枚举启动项 / 持久化点".to_string();
+    }
+    let res = crate::persistence::scan();
+    let total = res["total"].as_u64().unwrap_or(0);
+    let high = res["high"].as_u64().unwrap_or(0);
+    let medium = res["medium"].as_u64().unwrap_or(0);
+    let scanned = res["scanned"].as_u64().unwrap_or(0);
+    let warnings: Vec<String> = res["warnings"]
+        .as_array()
+        .map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect())
+        .unwrap_or_default();
+    let raw_threats = res["threats"].as_array().cloned().unwrap_or_default();
+    let threat_lines: Vec<String> = raw_threats
+        .iter()
+        .map(|t| {
+            let file = t["file"].as_str().unwrap_or("");
+            let th: Vec<String> = t["threats"]
+                .as_array()
+                .map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect())
+                .unwrap_or_default();
+            format!("{} · {}", file, th.join(" / "))
+        })
+        .collect();
+    if let Ok(mut g) = SCAN_FOUND.lock() {
+        for t in raw_threats.iter().take(50) {
+            g.push(json!({
+                "file": t["file"].as_str().unwrap_or(""),
+                "name": t["entry"].as_str().unwrap_or(""),
+                "engine": "persistence",
+                "threats": t["threats"],
+            }));
+        }
+    }
+    SCAN_DONE.store(total, Ordering::Relaxed);
+    SCAN_HITS.store(threat_lines.len() as u32, Ordering::Relaxed);
+    SCAN_RUNNING.store(false, Ordering::Relaxed);
+    let infected = !threat_lines.is_empty();
+    let msg = format!(
+        "启动项查杀完成：检查 {} 个启动项，高风险 {} 个、中风险 {} 个，本地引擎命中 {} 个",
+        total, high, medium, threat_lines.len()
+    );
+    ok(
+        buf,
+        len,
+        &msg,
+        json!({
+            "target": "启动项与持久化查杀",
+            "scope": "启动项查杀",
+            "engine": "QW 安全电脑管家 · 持久化检测引擎",
+            "files": total,
+            "skipped": 0,
+            "examined": scanned,
+            "infected": infected,
+            "hits": threat_lines.len(),
+            "canceled": false,
+            "warnings": warnings,
+            "persistence": res,
+            "threats": raw_threats,
+            "engines": [
+                {
+                    "engine": "persistence",
+                    "ok": true,
+                    "infected": infected,
+                    "threats": threat_lines,
+                    "warnings": warnings,
+                    "message": msg,
+                }
+            ],
+        }),
+    )
+}
+
 #[no_mangle]
 pub extern "C" fn scan_by_mode(
     mode: *const c_char,
@@ -2077,6 +2164,10 @@ pub extern "C" fn scan_by_mode(
             return fail(buf, len, -1, "模式为空");
         };
         let path = cstr(path).unwrap_or_default();
+
+        if mode == "startup" {
+            return scan_startup_mode(buf, len);
+        }
 
         let (roots, label): (Vec<PathBuf>, String) = match mode.as_str() {
             "quick" => (quick_dirs(), "快速扫描".to_string()),

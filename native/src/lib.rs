@@ -22,8 +22,10 @@ static CLEAN_BYTES: AtomicU64 = AtomicU64::new(0);
 static CLEAN_CUR: Mutex<String> = Mutex::new(String::new());
 
 mod adv;
+mod cleanup_ext;
 mod cloud;
 mod engines;
+mod persistence;
 pub mod ext;
 mod gpu;
 mod installer;
@@ -706,34 +708,142 @@ pub(crate) fn rules() -> Vec<(&'static str, &'static str, &'static str, &'static
                 "错误报告",
             ),
             (
+                "wer_local",
+                "%LOCALAPPDATA%\\Microsoft\\Windows\\WER",
+                "Windows",
+                "用户错误报告",
+            ),
+            (
                 "thumb",
                 "%LOCALAPPDATA%\\Microsoft\\Windows\\Explorer",
                 "Windows",
                 "缩略图缓存",
             ),
             (
-                "chrome",
+                "crashdumps",
+                "%LOCALAPPDATA%\\CrashDumps",
+                "Windows",
+                "崩溃转储",
+            ),
+            (
+                "chrome_cache",
                 "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\Default\\Cache",
                 "BleachBit",
                 "Chrome 缓存",
             ),
             (
-                "edge",
+                "chrome_code",
+                "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\Default\\Code Cache",
+                "BleachBit",
+                "Chrome 代码缓存",
+            ),
+            (
+                "chrome_gpu",
+                "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\Default\\GPUCache",
+                "BleachBit",
+                "Chrome GPU 缓存",
+            ),
+            (
+                "chrome_profile_cache",
+                "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\Profile *\\Cache",
+                "BleachBit",
+                "Chrome 多用户缓存",
+            ),
+            (
+                "chrome_profile_code",
+                "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\Profile *\\Code Cache",
+                "BleachBit",
+                "Chrome 多用户代码缓存",
+            ),
+            (
+                "edge_cache",
                 "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\Default\\Cache",
                 "BleachBit",
                 "Edge 缓存",
             ),
             (
-                "firefox",
-                "%LOCALAPPDATA%\\Mozilla\\Firefox\\Profiles",
+                "edge_code",
+                "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\Default\\Code Cache",
+                "BleachBit",
+                "Edge 代码缓存",
+            ),
+            (
+                "edge_gpu",
+                "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\Default\\GPUCache",
+                "BleachBit",
+                "Edge GPU 缓存",
+            ),
+            (
+                "edge_profile_cache",
+                "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\Profile *\\Cache",
+                "BleachBit",
+                "Edge 多用户缓存",
+            ),
+            (
+                "firefox_cache",
+                "%LOCALAPPDATA%\\Mozilla\\Firefox\\Profiles\\*\\cache2",
                 "BleachBit",
                 "Firefox 缓存",
+            ),
+            (
+                "firefox_startup",
+                "%LOCALAPPDATA%\\Mozilla\\Firefox\\Profiles\\*\\startupCache",
+                "BleachBit",
+                "Firefox 启动缓存",
+            ),
+            (
+                "d3d_shader",
+                "%LOCALAPPDATA%\\D3DSCache",
+                "Windows",
+                "DirectX 着色器缓存",
+            ),
+            (
+                "nvidia_dx",
+                "%LOCALAPPDATA%\\NVIDIA\\DXCache",
+                "GPU",
+                "NVIDIA DX 着色器缓存",
+            ),
+            (
+                "nvidia_gl",
+                "%LOCALAPPDATA%\\NVIDIA\\GLCache",
+                "GPU",
+                "NVIDIA OpenGL 缓存",
+            ),
+            (
+                "amd_dx",
+                "%LOCALAPPDATA%\\AMD\\DxcCache",
+                "GPU",
+                "AMD 着色器缓存",
+            ),
+            (
+                "intel_shader",
+                "%LOCALAPPDATA%\\Intel\\ShaderCache",
+                "GPU",
+                "Intel 着色器缓存",
+            ),
+            (
+                "steam_html",
+                "%LOCALAPPDATA%\\Steam\\htmlcache",
+                "Steam",
+                "Steam 内嵌浏览器缓存",
             ),
         ]
     } else {
         vec![
-            ("win_temp", "/tmp", "Windows", "系统临时文件"),
+            ("linux_tmp", "/tmp", "Linux", "系统临时文件"),
             ("user_cache", "~/.cache", "BleachBit", "用户缓存"),
+            (
+                "firefox_cache",
+                "~/.cache/mozilla/firefox",
+                "BleachBit",
+                "Firefox 缓存",
+            ),
+            (
+                "thumb_cache",
+                "~/.cache/thumbnails",
+                "BleachBit",
+                "缩略图缓存",
+            ),
         ]
     }
 }
@@ -799,30 +909,39 @@ pub extern "C" fn cleanup_scan_mode(
         // 现在每个目录一个任务，按核心数同时跑。
         let scanned: Vec<(String, String, String, u64, String)> = rules()
             .into_par_iter()
-            .filter_map(|(id, raw, source, category)| {
-                let p = expand(raw)?;
-                if !p.exists() {
-                    return None;
-                }
-                if let Ok(mut g) = CLEAN_CUR.lock() {
-                    *g = format!("定位 {}", category);
-                }
-                let (mut _f, mut b) = (0u64, 0u64);
-                walk_stat(&p, &mut _f, &mut b, 0);
-                if b == 0 {
-                    return None;
-                }
-                Some((
-                    id.to_string(),
-                    category.to_string(),
-                    p.to_string_lossy().to_string(),
-                    b,
-                    source.to_string(),
-                ))
+            .flat_map(|(id, raw, source, category)| {
+                cleanup_ext::expand_any(raw)
+                    .into_iter()
+                    .filter_map(|p| {
+                        if !p.exists() {
+                            return None;
+                        }
+                        if let Ok(mut g) = CLEAN_CUR.lock() {
+                            *g = format!("定位 {}", category);
+                        }
+                        let (mut _f, mut b) = (0u64, 0u64);
+                        walk_stat(&p, &mut _f, &mut b, 0);
+                        if b == 0 {
+                            return None;
+                        }
+                        Some((
+                            format!("{}:{}", id, p.display()),
+                            category.to_string(),
+                            p.to_string_lossy().to_string(),
+                            b,
+                            source.to_string(),
+                        ))
+                    })
+                    .collect::<Vec<_>>()
             })
             .collect();
 
+        let mut seen_clean_paths = std::collections::HashSet::new();
         for (id, category, path, b, source) in scanned {
+            // %TEMP% 与 %LOCALAPPDATA%\Temp 在 Windows 上常是同一目录，按路径去重免得体积翻倍
+            if !seen_clean_paths.insert(path.to_lowercase()) {
+                continue;
+            }
             total += b;
             if let Ok(mut g) = CLEAN_ITEMS.lock() {
                 if g.len() < 40 {
@@ -839,6 +958,29 @@ pub extern "C" fn cleanup_scan_mode(
                 default_checked: true,
                 source,
             });
+        }
+
+        // 1.5) winapp2.ini 规则（用户/测试导入的清理库）：精确到文件条目
+        if let Ok(mut g) = CLEAN_CUR.lock() {
+            *g = "扫描 winapp2.ini 清理规则".to_string();
+        }
+        for (id, category, path, b, default_checked, source) in cleanup_ext::scan_winapp2(300) {
+            total += b;
+            items.push(CleanItem {
+                id: id.clone(),
+                category: category.clone(),
+                path: path.clone(),
+                size_bytes: b,
+                default_checked,
+                source: source.clone(),
+            });
+            if let Ok(mut g) = CLEAN_ITEMS.lock() {
+                if g.len() < 40 {
+                    g.push(serde_json::json!({
+                        "id": id, "category": category, "path": path, "size": b
+                    }));
+                }
+            }
         }
 
         // 2) 全盘：各固定盘上的系统级垃圾
@@ -868,7 +1010,7 @@ pub extern "C" fn cleanup_scan_mode(
                         category: "系统级垃圾".into(),
                         path: p.to_string_lossy().into(),
                         size_bytes: b,
-                        default_checked: !sub.contains("$Recycle.Bin"),
+                        default_checked: !sub.contains("$Recycle.Bin") && !sub.contains("Package Cache"),
                         source: "全盘扫描".into(),
                     });
                 }
@@ -918,6 +1060,7 @@ pub extern "C" fn cleanup_scan_mode(
                 "files": CLEAN_FILES.load(Ordering::Relaxed),
                 "items": items,
                 "accelerator": accelerator,
+                "busy_apps": cleanup_ext::running_busy_apps(),
                 "scope": if mode == "full" { "全盘清理" } else if mode == "custom" { "指定位置清理" } else { "快速清理" },
             }),
         )
@@ -951,26 +1094,38 @@ pub extern "C" fn scan_cleanup(buf: *mut u8, len: usize) -> i32 {
         let mut items = Vec::new();
         let mut total = 0u64;
         for (id, raw, source, category) in rules() {
-            let Some(p) = expand(raw) else { continue };
-            let size = dir_size(&p, 8);
-            if size == 0 {
-                continue;
+            for p in cleanup_ext::expand_any(raw) {
+                let size = dir_size(&p, 8);
+                if size == 0 {
+                    continue;
+                }
+                total += size;
+                items.push(CleanItem {
+                    id: format!("{}:{}", id, p.display()),
+                    category: category.into(),
+                    path: p.to_string_lossy().into(),
+                    size_bytes: size,
+                    default_checked: true,
+                    source: source.into(),
+                });
             }
+        }
+        for (id, category, path, size, default_checked, source) in cleanup_ext::scan_winapp2(300) {
             total += size;
             items.push(CleanItem {
-                id: id.into(),
-                category: category.into(),
-                path: p.to_string_lossy().into(),
+                id,
+                category,
+                path,
                 size_bytes: size,
-                default_checked: true,
-                source: source.into(),
+                default_checked,
+                source,
             });
         }
         ok(
             buf,
             len,
             "扫描完成",
-            serde_json::json!({"total_bytes": total, "items": items}),
+            serde_json::json!({"total_bytes": total, "items": items, "busy_apps": cleanup_ext::running_busy_apps()}),
         )
     })
 }
@@ -1200,12 +1355,13 @@ pub(crate) fn bg_log(line: &str) {
 pub(crate) fn clean_all_quiet() -> (u64, u64) {
     let (mut deleted, mut freed, mut failed) = (0u64, 0u64, Vec::new());
     for (_, raw, _, _) in rules() {
-        let Some(p) = expand(raw) else { continue };
-        let s = p.to_string_lossy().to_string();
-        if is_protected(&s) {
-            continue;
+        for p in cleanup_ext::expand_any(raw) {
+            let s = p.to_string_lossy().to_string();
+            if is_protected(&s) {
+                continue;
+            }
+            wipe(&p, false, &mut deleted, &mut freed, &mut failed);
         }
-        wipe(&p, false, &mut deleted, &mut freed, &mut failed);
     }
     (freed, deleted)
 }
@@ -3115,6 +3271,71 @@ pub extern "C" fn rules_import(src: *const c_char, buf: *mut u8, len: usize) -> 
     })
 }
 
+/// 导入外部 YARA 规则文件（.yar/.yara）到用户规则目录，立即生效。
+#[no_mangle]
+pub extern "C" fn yara_import(src: *const c_char, buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        let Some(src) = cstr(src) else {
+            return fail(buf, len, -1, "参数为空");
+        };
+        match crate::engines::import_yara(&src) {
+            Ok(v) => ok(buf, len, "YARA 规则导入完成", v),
+            Err(e) => fail(buf, len, -3, &e),
+        }
+    })
+}
+
+/// 导入 winapp2.ini 兼容清理规则，后续清理扫描自动追加精确文件条目。
+#[no_mangle]
+pub extern "C" fn winapp2_import(src: *const c_char, buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        let Some(src) = cstr(src) else {
+            return fail(buf, len, -1, "参数为空");
+        };
+        match crate::cleanup_ext::import_winapp2(&src) {
+            Ok((sections, keys)) => ok(
+                buf,
+                len,
+                "清理规则已导入",
+                serde_json::json!({"sections": sections, "file_keys": keys, "status": cleanup_ext::winapp2_status()}),
+            ),
+            Err(e) => fail(buf, len, -3, &e),
+        }
+    })
+}
+
+/// 查询当前 winapp2.ini 规则状态。
+#[no_mangle]
+pub extern "C" fn winapp2_status(buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        ok(buf, len, "清理规则状态", crate::cleanup_ext::winapp2_status())
+    })
+}
+
+/// 启动项 / 持久化点查杀（只读检测，不自动改注册表）。
+#[no_mangle]
+pub extern "C" fn persistence_scan(buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        let v = crate::persistence::scan();
+        let msg = format!(
+            "启动项检查完成：共 {} 项，高风险 {}，中风险 {}",
+            v["total"], v["high"], v["medium"]
+        );
+        ok(buf, len, &msg, v)
+    })
+}
+
+/// 清除云查杀哈希缓存。
+#[no_mangle]
+pub extern "C" fn cloud_cache_clear(buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        match crate::cloud::clear_cache() {
+            Ok(n) => ok(buf, len, "云查杀缓存已清除", serde_json::json!({"cleared": n})),
+            Err(e) => fail(buf, len, -3, &e),
+        }
+    })
+}
+
 /// 在线更新病毒库（参数：url，空串用默认 GitHub 公开 IOC 源）。
 /// 一次拉三样：SHA-256 哈希、文件名规则、YARA 在线规则（全部可选单项失败）。
 #[no_mangle]
@@ -4601,7 +4822,7 @@ pub extern "C" fn gpu_cleanup_accel(path: *const c_char, buf: *mut u8, len: usiz
         let roots: Vec<PathBuf> = if raw.trim().is_empty() {
             rules()
                 .into_iter()
-                .filter_map(|(_, raw, _, _)| expand(&raw))
+                .flat_map(|(_, raw, _, _)| cleanup_ext::expand_any(&raw))
                 .filter(|p| p.exists())
                 .collect()
         } else {

@@ -38,6 +38,13 @@ execute_cleanup   -> 0             dry-run 模式正常，只统计不删除
 - 返回 0 成功、-1 参数错、-2 缓冲区不足、-3 执行失败
 - 缓冲区内为 UTF-8 JSON，末尾自动补 `\0`
 
+### 查杀 / 清理增强（2026-12-19，参考 360 / 火绒 / PYAS 静态逆向）
+- 启动项 / 持久化查杀：`scan_by_mode("startup")` / `persistence_scan`（Windows Run/RunOnce/Winlogon/启动目录/计划任务；Unix autostart/systemd/crontab/LaunchAgents），查杀页「启动项查杀」
+- YARA：内置规则扩到 26 条；支持 `rules/yara_custom/` 自定义规则与 `yara_import`，查杀页「导入 YARA 规则」
+- 清理：winapp2.ini 兼容规则导入与匹配（`winapp2_import` / `winapp2_status`）、内置 Windows 清理类目扩到 24 类、着色器/浏览器多用户缓存、占用进程提示；修复 Firefox Profiles 误删风险
+- 云查杀：`cloud_cache_clear` 清缓存；多命中逐条隔离/信任处理；只发 SHA-256
+- 详细说明：`docs/av-scan-cleanup-integration.md`
+
 ### Flutter 界面（已在 CI 六平台编译）
 
 - iOS 27 液态玻璃材质，浅色/深色两套同一套玻璃逻辑

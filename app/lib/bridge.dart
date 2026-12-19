@@ -248,6 +248,24 @@ class Native {
   static Map<String, dynamic> rulesUpdate([String url = '']) =>
       _str1('rules_update', url);
 
+  /// 导入外部 YARA 规则（.yar/.yara）
+  static Map<String, dynamic> yaraImport(String path) =>
+      _str1('yara_import', path, cap: 16384);
+
+  /// 导入 winapp2.ini 兼容清理规则并查询状态
+  static Map<String, dynamic> winapp2Import(String path) =>
+      _str1('winapp2_import', path, cap: 16384);
+  static Map<String, dynamic> winapp2Status() =>
+      _callBuf('winapp2_status', cap: 8192) ?? <String, dynamic>{};
+
+  /// 启动项 / 持久化点只读查杀
+  static Map<String, dynamic> persistenceScan() =>
+      _callBuf('persistence_scan', cap: 262144) ?? <String, dynamic>{};
+
+  /// 清除云查杀缓存
+  static Map<String, dynamic> cloudCacheClear() =>
+      _callBuf('cloud_cache_clear', cap: 4096) ?? <String, dynamic>{};
+
   static Map<String, dynamic> _callBufInt1(String fn, int arg) {
     final l = lib;
     if (l == null) {

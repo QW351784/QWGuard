@@ -53,13 +53,21 @@ pub(crate) fn is_protected(p: &Path) -> bool {
     let second = normals.get(1).map(String::as_str).unwrap_or("");
     // 系统目录里的「垃圾子目录」放行，其余一律拒绝：
     // 清理规则本身就会扫 Prefetch / WER，不能因为父目录叫 Windows 就全拦掉。
+    let third = normals.get(2).map(String::as_str).unwrap_or("");
     let allowed_system_junk = match first.as_str() {
-        "WINDOWS" => matches!(second, "TEMP" | "PREFETCH"),
-        "PROGRAMDATA" => {
-            normals.get(1).map(String::as_str) == Some("MICROSOFT")
-                && normals.get(2).map(String::as_str) == Some("WINDOWS")
-                && normals.get(3).map(String::as_str) == Some("WER")
+        // 仅放行明确属于清理规则里的系统垃圾子目录，其它 Windows 目录依旧拒绝
+        "WINDOWS" => {
+            matches!(second, "TEMP" | "PREFETCH" | "LOGS")
+                || (second == "SOFTWAREDISTRIBUTION" && third == "DOWNLOAD")
         }
+        "PROGRAMDATA" => {
+            (normals.get(1).map(String::as_str) == Some("MICROSOFT")
+                && normals.get(2).map(String::as_str) == Some("WINDOWS")
+                && normals.get(3).map(String::as_str) == Some("WER"))
+                || second == "PACKAGE CACHE"
+        }
+        // 回收站本身是用户确认后才清理的标准清理项
+        "$RECYCLE.BIN" => true,
         _ => false,
     };
     if allowed_system_junk {

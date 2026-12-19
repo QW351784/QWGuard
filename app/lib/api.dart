@@ -121,7 +121,7 @@ class Api {
 
   /// 四种扫描模式：quick / full / usb / custom
   static Map<String, dynamic> scanByMode(String mode, String path) =>
-      _str('scan_by_mode', [mode, path], cap: 65536);
+      _str('scan_by_mode', [mode, path], cap: 262144);
   static void scanCancel() => _str('scan_cancel', ['']);
   static Map<String, dynamic> cleanupScanMode(String mode, String path) =>
       Native.cleanupScanMode(mode, path);
@@ -139,6 +139,12 @@ class Api {
       Native.rulesImport(path);
   static Map<String, dynamic> rulesUpdate([String url = '']) =>
       Native.rulesUpdate(url);
+  static Map<String, dynamic> yaraImport(String path) =>
+      Native.yaraImport(path);
+  static Map<String, dynamic> winapp2Import(String path) =>
+      Native.winapp2Import(path);
+  static Map<String, dynamic> winapp2Status() => Native.winapp2Status();
+  static Map<String, dynamic> cloudCacheClear() => Native.cloudCacheClear();
 
   static Map<String, dynamic> gpu() => _buf('detect_gpu');
   static Map<String, dynamic> gpuPreference() => _buf('get_gpu_preference');

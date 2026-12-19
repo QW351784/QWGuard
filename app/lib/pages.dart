@@ -706,10 +706,57 @@ class _CleanPageState extends State<CleanPage> {
           _note = '清理加速：${acc['backend'] ?? '-'} · 分析 ${acc['analyzed_files'] ?? 0} 个文件（${acc['analyzed_mb'] ?? 0} MB）'
               ' · 全零空洞 ${_size(zb)} · 重复缓存 ${_size(db)} · ${acc['elapsed_ms'] ?? 0} ms';
         }
+        final busy = ((data['busy_apps'] as List?) ?? const [])
+            .map((e) => e.toString())
+            .toList();
+        if (busy.isNotEmpty) {
+          _note = '${_note ?? ''} · 正在运行可能占用缓存：${busy.join('、')}（关闭后清理更彻底）';
+        }
       } else {
         _note = res['message']?.toString();
       }
     });
+  }
+
+  Future<void> _importWinapp2() async {
+    if (!await strictAuth(context, '导入清理规则')) return;
+    final ctrl = TextEditingController();
+    final path = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('导入 winapp2.ini 清理规则', style: TextStyle(fontSize: 16)),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              '支持标准 winapp2.ini 的 [分区] + FileKeyN=路径|文件通配符|RECURSE；含 ExcludeKey 的分区会整条跳过，导入后重新扫描才生效。',
+              style: TextStyle(fontSize: 12),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: ctrl,
+              decoration: const InputDecoration(hintText: r'C:\Users\me\winapp2.ini', isDense: true),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+            child: const Text('导入'),
+          ),
+        ],
+      ),
+    );
+    if (path == null || path.isEmpty || !mounted) return;
+    final r = Api.winapp2Import(path);
+    if (!mounted) return;
+    final d = r['data'] as Map?;
+    final msg = r['success'] == true
+        ? '已导入 ${d?['sections'] ?? 0} 个分区 / ${d?['file_keys'] ?? 0} 条文件规则，重新扫描即可看到'
+        : (r['message']?.toString() ?? '导入失败');
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
   }
 
   Future<void> _run({required bool dryRun}) async {
@@ -827,7 +874,16 @@ class _CleanPageState extends State<CleanPage> {
               ),
             ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 6),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: _scanning ? null : _importWinapp2,
+              icon: const Icon(Icons.rule_folder_rounded, size: 16),
+              label: const Text('导入 winapp2.ini 清理规则', style: TextStyle(fontSize: 12)),
+            ),
+          ),
+          const SizedBox(height: 10),
           Expanded(
             child: _scanning
                 ? Center(child: ScanFxLive(data: _fx, size: 180))
@@ -1160,6 +1216,15 @@ class _ScanPageState extends State<ScanPage> {
           ),
           actions: [
             TextButton(
+              onPressed: () {
+                final r = Api.cloudCacheClear();
+                setS(() => msg = r['success'] == true
+                    ? '已清除云查杀缓存 ${r['data']?['cleared'] ?? 0} 条，下次扫描重新查询'
+                    : (r['message']?.toString() ?? '清除缓存失败'));
+              },
+              child: const Text('清除缓存'),
+            ),
+            TextButton(
               onPressed: () async {
                 final r = await Native.cloudTestAsync();
                 if (!ctx.mounted) return;
@@ -1279,6 +1344,9 @@ class _ScanPageState extends State<ScanPage> {
           .toList();
       final infected = d['infected'] == true;
       final canceled = d['canceled'] == true;
+      final warnings = ((d['warnings'] as List?) ?? const [])
+          .map((e) => e.toString())
+          .toList();
       final scanFilesLabel = I18n.t('scanFiles');
       final itemsLabel = I18n.t('items');
       final abortedLabel = I18n.t('scanAborted');
@@ -1302,9 +1370,11 @@ class _ScanPageState extends State<ScanPage> {
             'message': '$scope · $scanFilesLabel $files $itemsLabel'
                 '${canceled ? " · $abortedLabel" : ""}'
                 '${infected ? " · $threatLabel ${threats.length} $itemsLabel" : " · $noThreatLabel"}'
+                '${warnings.isNotEmpty ? " · 可疑启动项/持久化点 ${warnings.length} 项" : ""}'
                 '${d['cloud'] is Map && ((d['cloud'] as Map)['message']?.toString() ?? '').isNotEmpty ? " · ${(d['cloud'] as Map)['message']}" : ""}',
             'infected': infected,
             'threats': threats,
+            'warnings': warnings,
           });
         }
         _busy = false;
@@ -1329,6 +1399,9 @@ class _ScanPageState extends State<ScanPage> {
 
   Future<void> _scanQuick() =>
       _runScan(() => Isolate.run(() => Api.scanByMode('quick', '')), '快速扫描');
+
+  Future<void> _scanStartup() =>
+      _runScan(() => Isolate.run(() => Api.scanByMode('startup', '')), '启动项查杀');
 
   Future<void> _scanFull() =>
       _runScan(() => Isolate.run(() => Api.scanByMode('full', '')), '全盘扫描');
@@ -1431,7 +1504,8 @@ class _ScanPageState extends State<ScanPage> {
             ],
           ),
           Text(
-            '病毒库：哈希 $hashes 条 · 文件名规则 $names 条${_rulesUpdatedText()}',
+            '病毒库：哈希 $hashes 条 · 文件名规则 $names 条'
+            ' · 自定义 YARA ${(_rules['yara_custom_rules'] as num?)?.toInt() ?? 0} 条${_rulesUpdatedText()}',
             style: TextStyle(
               fontSize: 11.5,
               color: isDark ? Colors.white54 : Colors.black54,
@@ -1446,6 +1520,11 @@ class _ScanPageState extends State<ScanPage> {
                 onPressed: _importHashes,
                 icon: const Icon(Icons.file_open_rounded, size: 16),
                 label: const Text('导入哈希文件', style: TextStyle(fontSize: 12)),
+              ),
+              FilledButton.tonalIcon(
+                onPressed: _importYara,
+                icon: const Icon(Icons.rule_rounded, size: 16),
+                label: const Text('导入 YARA 规则', style: TextStyle(fontSize: 12)),
               ),
               FilledButton.tonalIcon(
                 onPressed: _updateRulesOnline,
@@ -1536,19 +1615,65 @@ class _ScanPageState extends State<ScanPage> {
     _loadRules();
   }
 
+  Future<void> _importYara() async {
+    if (!await strictAuth(context, '导入 YARA 规则')) return;
+    final ctrl = TextEditingController();
+    final path = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('导入 YARA 规则', style: TextStyle(fontSize: 16)),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              '选一个 .yar / .yara 文件，导入后会先编译校验；语法有错会直接提示，不会影响已有规则。',
+              style: TextStyle(fontSize: 12),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: ctrl,
+              decoration: const InputDecoration(hintText: r'C:\Users\me\custom.yar', isDense: true),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+            child: const Text('导入'),
+          ),
+        ],
+      ),
+    );
+    if (path == null || path.isEmpty) return;
+    final r = Api.yaraImport(path);
+    if (r['success'] == true) {
+      final a = (r['data']?['rules_added'] as num?)?.toInt() ?? 0;
+      final t = (r['data']?['custom_rules'] as num?)?.toInt() ?? 0;
+      _toastScan('YARA 规则已导入：+$a 条，自定义规则共 $t 条');
+    } else {
+      _toastScan(r['message']?.toString() ?? 'YARA 导入失败');
+    }
+    _loadRules();
+  }
+
   void _toastScan(String m) {
     if (m.isEmpty) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
   }
 
   Future<void> _handleThreats(String scope, List<dynamic> threats) async {
-    // 取第一条命中记录里的真实文件路径（"路径 · 描述"），拿它去隔离/弹窗
-    var target = scope;
-    if (threats.isNotEmpty) {
-      final s0 = threats.first.toString();
-      final i = s0.indexOf(' · ');
-      if (i > 0) target = s0.substring(0, i);
+    // 从所有命中记录里取真实文件路径（"路径 · 描述"）；云查杀/启发式可能一次命中多条，
+    // 旧逻辑只拿第一条，后面的云查杀命中不会进隔离库 —— 这里改成逐条处理。
+    final targets = <String>[];
+    for (final t in threats) {
+      final s = t.toString();
+      final i = s.indexOf(' · ');
+      final p = (i > 0 ? s.substring(0, i) : s).trim();
+      if (p.isNotEmpty && !targets.contains(p)) targets.add(p);
     }
+    if (targets.isEmpty) targets.add(scope);
     if (!mounted) return;
     if (!_results.any((r) => r['infected'] == true)) return;
 
@@ -1558,7 +1683,7 @@ class _ScanPageState extends State<ScanPage> {
         : 'ask';
 
     if (action == 'record') {
-      _toastScan('已记录这条威胁，没有动文件');
+      _toastScan('已记录 ${targets.length} 项威胁，没有动文件');
       return;
     }
     if (action == 'auto') {
@@ -1566,19 +1691,30 @@ class _ScanPageState extends State<ScanPage> {
         _toastScan('严格模式：已取消自动隔离');
         return;
       }
-      final r = Api.quarantineAdd(target, 'multi', '查杀命中，自动隔离');
+      var okCount = 0;
+      var failCount = 0;
+      String? lastErr;
+      for (final t in targets.take(32)) {
+        final r = Api.quarantineAdd(t, 'multi', '查杀命中，自动隔离');
+        if (r['success'] == true) {
+          okCount++;
+        } else {
+          failCount++;
+          lastErr = r['message']?.toString();
+        }
+      }
       _toastScan(
-        r['success'] == true
-            ? '已自动移入隔离库，原目录里看不到它了'
-            : (r['message']?.toString() ?? '隔离失败'),
+        '已自动隔离 $okCount 项'
+        '${failCount > 0 ? '，失败 $failCount 项${lastErr != null ? '：$lastErr' : ''}' : '，原目录里看不到它了'}',
       );
       return;
     }
-    await _virusDialog(target);
+    await _virusDialog(targets.first, targets);
   }
 
   /// 发现病毒的弹窗：立即处理 / 展开详情（仅允许一次、加信任区）
-  Future<void> _virusDialog(String target) async {
+  Future<void> _virusDialog(String target, [List<String> extra = const []]) async {
+    final allTargets = <String>[target, ...extra].toSet().toList();
     var expanded = false;
     final act = await showDialog<String>(
       context: context,
@@ -1614,7 +1750,7 @@ class _ScanPageState extends State<ScanPage> {
                   ),
                   const SizedBox(height: 12),
                   Text(
-                    target,
+                    allTargets.length > 1 ? '$target 等 ${allTargets.length} 项' : target,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontSize: 11.5),
@@ -1702,11 +1838,22 @@ class _ScanPageState extends State<ScanPage> {
     switch (act) {
       case 'handle':
         if (!await strictAuth(context, '将威胁移入隔离库')) break;
-        final r = Api.quarantineAdd(target, 'multi', '用户选择立即处理');
+        var okCount = 0;
+        var failCount = 0;
+        String? lastErr;
+        for (final t in allTargets.take(32)) {
+          final r = Api.quarantineAdd(t, 'multi', '用户选择立即处理');
+          if (r['success'] == true) {
+            okCount++;
+          } else {
+            failCount++;
+            lastErr = r['message']?.toString();
+          }
+        }
         _toastScan(
-          r['success'] == true
-              ? '已移入隔离库，原目录里看不到它了，要还原去隔离库点恢复'
-              : (r['message']?.toString() ?? '处理失败'),
+          failCount == 0
+              ? '已移入隔离库 $okCount 项，原目录里看不到它们了，要还原去隔离库点恢复'
+              : '已移入隔离库 $okCount 项，失败 $failCount 项${lastErr != null ? '：$lastErr' : ''}',
         );
         break;
       case 'once':
@@ -1714,8 +1861,10 @@ class _ScanPageState extends State<ScanPage> {
         break;
       case 'trust':
         if (!await strictAuth(context, '加入信任区')) break;
-        Api.whitelistAdd(target);
-        _toastScan('已加入信任区，以后不再扫它');
+        for (final t in allTargets.take(32)) {
+          Api.whitelistAdd(t);
+        }
+        _toastScan('已把 ${allTargets.length.clamp(1, 32)} 项加入信任区，以后不再扫它');
         break;
       default:
         break;
@@ -1797,35 +1946,40 @@ class _ScanPageState extends State<ScanPage> {
                   ),
                 ),
                 const SizedBox(height: 14),
-                Row(
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     LiquidButton(
                       text: '快速扫描',
                       icon: Icons.bolt_rounded,
                       onTap: _busy ? null : _scanQuick,
                     ),
-                    const SizedBox(width: 8),
                     LiquidButton(
                       text: '全盘扫描',
                       icon: Icons.storage_rounded,
                       primary: false,
                       onTap: _busy ? null : _scanFull,
                     ),
-                    const SizedBox(width: 8),
+                    LiquidButton(
+                      text: '启动项查杀',
+                      icon: Icons.power_settings_new_rounded,
+                      primary: false,
+                      onTap: _busy ? null : _scanStartup,
+                    ),
                     LiquidButton(
                       text: 'U 盘扫描',
                       icon: Icons.usb_rounded,
                       primary: false,
                       onTap: _busy ? null : _scanUsb,
                     ),
-                    const SizedBox(width: 8),
                     LiquidButton(
                       text: '指定位置扫描',
                       icon: Icons.folder_open_rounded,
                       primary: false,
                       onTap: _busy ? null : _scanCustom,
                     ),
-                    const Spacer(),
                     if (_busy)
                       LiquidButton(
                         text: '停止',
@@ -1991,6 +2145,22 @@ class _ScanPageState extends State<ScanPage> {
                                               ),
                                             ),
                                           ),
+                                      for (final w
+                                          in ((r['warnings'] as List?) ??
+                                                  const [])
+                                              .take(5))
+                                        Padding(
+                                          padding: const EdgeInsets.only(top: 3),
+                                          child: Text(
+                                            w.toString(),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              fontSize: 10.5,
+                                              color: Colors.amber,
+                                            ),
+                                          ),
+                                        ),
                                     ],
                                   ),
                                 ),
