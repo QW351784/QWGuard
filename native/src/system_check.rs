@@ -647,7 +647,12 @@ $res | ConvertTo-Json -Compress -Depth 4
         .env("QW_FIX_EXE", if fix_exe { "1" } else { "0" })
         .output();
     let stdout = out.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
-    let actions: Value = serde_json::from_str(&stdout).unwrap_or_else(|_| json!([]));
+    let parsed: Value = serde_json::from_str(&stdout).unwrap_or_else(|_| json!([]));
+    let actions: Value = match parsed {
+        Value::Array(_) => parsed,
+        Value::Object(_) => json!([parsed]),
+        _ => json!([]),
+    };
     let after = scan();
     json!({
         "ok": true,
@@ -728,6 +733,13 @@ mod tests {
         assert!(danger.is_empty());
         assert!(custom.is_empty());
         assert_eq!(blocked, 0);
+    }
+
+    #[test]
+    fn repair_is_structured() {
+        let v = repair();
+        assert_eq!(v["ok"], true);
+        assert!(v["actions"].is_array());
     }
 
     #[test]
