@@ -10,7 +10,7 @@ jobs:
   extract:
     name: Install and extract Tencent PC Manager (Windows)
     runs-on: windows-2022
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
@@ -18,8 +18,9 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path out, installer | Out-Null
-          $url = 'https://pm.myapp.com/invc/xfspeed/qqpcmgr/download/QQPCDownload_home_310063.exe'
-          $dst = 'installer\QQPCDownload_home_310063.exe'
+          # 体验版外壳只负责在线调度；真实安装包地址由 QQPCDownload.dll 内置候选给出
+          $url = 'https://dlied6.qq.com/invc/xfspeed/qqpcmgr/versetup/portal/portal/PCMgr_Setup_17_11_28973_206_0eb143.exe'
+          $dst = 'installer\PCMgr_Setup_17_11_28973_206_0eb143.exe'
           curl.exe -L --fail --retry 4 --retry-delay 2 -o $dst $url
           Get-FileHash $dst -Algorithm SHA256 | Format-List
           Get-Item $dst | Select-Object Name,Length
@@ -38,13 +39,13 @@ jobs:
 
       - name: Run silent installer and capture payload
         shell: pwsh
-        timeout-minutes: 32
+        timeout-minutes: 40
         run: |
           $log = 'out\installer-run.log'
           "Start: $(Get-Date -Format o)" | Out-File $log -Encoding utf8
-          $p = Start-Process -FilePath 'installer\QQPCDownload_home_310063.exe' -ArgumentList '/S' -PassThru
+          $p = Start-Process -FilePath 'installer\PCMgr_Setup_17_11_28973_206_0eb143.exe' -ArgumentList '/S ##skiprtpprotect=1&setupover=1' -PassThru
           "PID=$($p.Id)" | Out-File $log -Append -Encoding utf8
-          $deadline = (Get-Date).AddMinutes(28)
+          $deadline = (Get-Date).AddMinutes(35)
           $seen = @{}
           $downloaded = $null
           $installed = $null
@@ -95,6 +96,7 @@ jobs:
             "$env:ProgramData\Tencent\QQPCMgr",
             "$env:ProgramFiles\Tencent\QQPCMgr",
             "${env:ProgramFiles(x86)}\Tencent\QQPCMgr",
+            "$env:ProgramData\Tencent\QQPCMgr\QMUpdate",
             "$env:APPDATA\Tencent\QQ",
             "$env:LOCALAPPDATA\Tencent\QQ"
           )
@@ -118,6 +120,8 @@ jobs:
           } catch { $_ | Out-File "$out\uninstall-registry.err" }
           Get-Service -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'QQPCMgr|Tencent|QM' -or $_.DisplayName -match '管家|QQPCMgr' } |
             Select-Object Name,DisplayName,Status,StartType | ConvertTo-Json -Depth 3 | Out-File "$out\services.json" -Encoding utf8
+          Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.TaskName -match 'QQPCMgr|Tencent|管家' -or $_.TaskPath -match 'QQPCMgr|Tencent' } |
+            Select-Object TaskName,TaskPath,State | ConvertTo-Json -Depth 3 | Out-File "$out\scheduled-tasks.json" -Encoding utf8
           driverquery /fo csv /v | Out-File "$out\driverquery.csv" -Encoding utf8
           Get-ChildItem $out -Recurse -File -ErrorAction SilentlyContinue | Select-Object FullName,Length | Format-Table -AutoSize | Out-String -Width 300 | Out-File "$out\inventory.txt" -Encoding utf8
           # 结束后清理残留进程，避免 runner 卡住
@@ -127,7 +131,7 @@ jobs:
       - name: Upload extracted files
         uses: actions/upload-artifact@v4
         with:
-          name: tencent-pcmgr-extracted
+          name: tencent-pcmgr-installed
           path: out/**
           if-no-files-found: error
           retention-days: 7
