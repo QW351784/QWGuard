@@ -1,6 +1,6 @@
 # 查杀 / 清理能力整合说明
 
-本次整合参考四款杀软安装包的静态逆向结论（详见交付报告《杀软查杀清理专项分析_20261219.md》），在 QWGuard 内新增以下模块：
+本次整合参考四款杀软（360 安全卫士 Beta、腾讯电脑管家 17.11.28973.206、火绒 6.0.13.5、PYAS 3.7.5）的静态逆向结论（详见交付报告《杀软查杀清理专项分析_20261219.md》），在 QWGuard 内新增以下模块：
 
 ## 1. 启动项 / 持久化查杀
 - 代码：`native/src/persistence.rs`，FFI：`persistence_scan`，扫描模式：`scan_by_mode("startup", "")`
@@ -46,7 +46,7 @@
 - Windows 只读检查：Defender 实时保护/行为监控/篡改保护/特征库年龄、防火墙、UAC、Secure Boot、VBS/HVCI、测试签名、SmartScreen、安全中心注册的杀软
 - Linux：ASLR、ptrace_scope、AppArmor/SELinux、CPU 虚拟化
 - macOS：Gatekeeper、SIP、FileVault、应用防火墙、Hypervisor 支持
-- 参考 360 核晶防护（Intel VT/AMD-V）、主动防御、自我保护、驱动/注册表/进程/文件防护、入口防护；火绒 HIPS/自保护/ELAM/WFP/NDIS/设备监控；PYAS minifilter + 驱动规则 + 实时进程监控。QWGuard 坚持只读体检、不装内核驱动、不冒充内核级主动防御
+- 参考 360 核晶防护（Intel VT/AMD-V）、主动防御、自我保护、驱动/注册表/进程/文件防护、入口防护；腾讯电脑管家 QQPCRTP/QMHIPS + TFsFltX64 minifilter + AntiRK/QQSysMon/qmbsec/QQPCHW/QMUdisk 驱动 + 文档/反注入/0day/U 盘防护；火绒 HIPS/自保护/ELAM/WFP/NDIS/设备监控；PYAS minifilter + 驱动规则 + 实时进程监控。QWGuard 坚持只读体检、不装内核驱动、不冒充内核级主动防御
 
 ## 7. 误杀模型加固
 - 360 信任区规则：禁止信任整盘与系统关键目录；白名单仍走路径前缀匹配，后端新增系统目录拒绝
