@@ -1,0 +1,133 @@
+name: Extract Tencent PC Manager Experience Edition
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  extract:
+    name: Install and extract Tencent PC Manager (Windows)
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Prepare workspace
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path out, installer | Out-Null
+          $url = 'https://pm.myapp.com/invc/xfspeed/qqpcmgr/download/QQPCDownload_home_310063.exe'
+          $dst = 'installer\QQPCDownload_home_310063.exe'
+          curl.exe -L --fail --retry 4 --retry-delay 2 -o $dst $url
+          Get-FileHash $dst -Algorithm SHA256 | Format-List
+          Get-Item $dst | Select-Object Name,Length
+
+      - name: Snapshot before
+        shell: pwsh
+        run: |
+          $paths = @(
+            "$env:ProgramFiles\Tencent\QQPCMgr",
+            "${env:ProgramFiles(x86)}\Tencent\QQPCMgr",
+            "$env:APPDATA\Tencent\QQPCMgr",
+            "$env:LOCALAPPDATA\Tencent\QQPCMgr",
+            "$env:ProgramData\Tencent\QQPCMgr"
+          )
+          $paths | ForEach-Object { "$_ exists=$(Test-Path $_)" } | Set-Content out\before.txt -Encoding utf8
+
+      - name: Run silent installer and capture payload
+        shell: pwsh
+        timeout-minutes: 32
+        run: |
+          $log = 'out\installer-run.log'
+          "Start: $(Get-Date -Format o)" | Out-File $log -Encoding utf8
+          $p = Start-Process -FilePath 'installer\QQPCDownload_home_310063.exe' -ArgumentList '/S' -PassThru
+          "PID=$($p.Id)" | Out-File $log -Append -Encoding utf8
+          $deadline = (Get-Date).AddMinutes(28)
+          $seen = @{}
+          $downloaded = $null
+          $installed = $null
+          while ((Get-Date) -lt $deadline) {
+            Start-Sleep -Seconds 10
+            $dlDirs = @("$env:APPDATA\Tencent\QQPCMgr\Download", "$env:LOCALAPPDATA\Tencent\QQPCMgr\Download")
+            foreach ($d in $dlDirs) {
+              if (Test-Path $d) {
+                Get-ChildItem $d -File -ErrorAction SilentlyContinue | ForEach-Object {
+                  $key = "$($_.FullName)|$($_.Length)"
+                  if (-not $seen.ContainsKey($key)) { $seen[$key] = 1; "FOUND-DOWNLOAD: $($_.FullName) ($($_.Length))" | Out-File $log -Append -Encoding utf8 }
+                  if ($_.Extension -in '.exe','.zip','.7z' -and $_.Length -gt 5MB) { $downloaded = $_.FullName }
+                }
+              }
+            }
+            $candDirs = @("$env:ProgramFiles\Tencent\QQPCMgr", "${env:ProgramFiles(x86)}\Tencent\QQPCMgr")
+            foreach ($d in $candDirs) {
+              if ((Test-Path $d) -and (Get-ChildItem $d -Recurse -File -ErrorAction SilentlyContinue | Measure-Object).Count -gt 20) {
+                $installed = $d
+                if (-not $seen.ContainsKey('installed')) { $seen['installed'] = 1; "FOUND-INSTALLED: $d" | Out-File $log -Append -Encoding utf8 }
+              }
+            }
+            $procs = Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match 'QQPCDownload|QQPCMgr|PCMgr_Setup|Txdl|Tencent' } | Select-Object -ExpandProperty ProcessName -Unique
+            "TICK $(Get-Date -Format HH:mm:ss) procs=$($procs -join ',') downloaded=$downloaded installed=$installed" | Out-File $log -Append -Encoding utf8
+            if ($installed -and -not $procs) { Start-Sleep -Seconds 20; break }
+            if ($p.HasExited -and $downloaded -and -not $installed) {
+              # 外壳退出后给真正的安装器最多再等 8 分钟
+              $deadline2 = (Get-Date).AddMinutes(8)
+              while ((Get-Date) -lt $deadline2) {
+                Start-Sleep -Seconds 10
+                foreach ($d in $candDirs) {
+                  if ((Test-Path $d) -and (Get-ChildItem $d -Recurse -File -ErrorAction SilentlyContinue | Measure-Object).Count -gt 20) { $installed = $d; break }
+                }
+                if ($installed) { break }
+              }
+              if (-not $installed) { break }
+            }
+          }
+          "End: $(Get-Date -Format o) exited=$($p.HasExited) code=$(if($p.HasExited){$p.ExitCode}else{'running'}) downloaded=$downloaded installed=$installed" | Out-File $log -Append -Encoding utf8
+
+      - name: Collect files
+        shell: pwsh
+        run: |
+          $out = 'out'
+          $dirs = @(
+            "$env:APPDATA\Tencent\QQPCMgr",
+            "$env:LOCALAPPDATA\Tencent\QQPCMgr",
+            "$env:ProgramData\Tencent\QQPCMgr",
+            "$env:ProgramFiles\Tencent\QQPCMgr",
+            "${env:ProgramFiles(x86)}\Tencent\QQPCMgr",
+            "$env:APPDATA\Tencent\QQ",
+            "$env:LOCALAPPDATA\Tencent\QQ"
+          )
+          $i = 0
+          foreach ($d in $dirs) {
+            if (Test-Path $d) {
+              $i++
+              $safe = ($d -replace '[^A-Za-z0-9]', '_')
+              New-Item -ItemType Directory -Force -Path "$out\collected\$safe" | Out-Null
+              Copy-Item -Path "$d\*" -Destination "$out\collected\$safe" -Recurse -Force -ErrorAction SilentlyContinue
+              "COPIED: $d -> $safe" | Out-File "$out\collected\map.txt" -Append -Encoding utf8
+            }
+          }
+          "dirs copied: $i" | Out-File "$out\collected\map.txt" -Append -Encoding utf8
+          Get-ChildItem $out -Recurse -File -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum | ForEach-Object { "TOTAL-FILES=$($_.Count) TOTAL-BYTES=$($_.Sum)" }
+          # 收集安装痕迹
+          try {
+            Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall','HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall' -ErrorAction SilentlyContinue |
+              Get-ItemProperty -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -match '管家|Tencent|QQPCMgr' } |
+              Select-Object DisplayName,DisplayVersion,InstallLocation,UninstallString,Publisher | ConvertTo-Json -Depth 3 | Out-File "$out\uninstall-registry.json" -Encoding utf8
+          } catch { $_ | Out-File "$out\uninstall-registry.err" }
+          Get-Service -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'QQPCMgr|Tencent|QM' -or $_.DisplayName -match '管家|QQPCMgr' } |
+            Select-Object Name,DisplayName,Status,StartType | ConvertTo-Json -Depth 3 | Out-File "$out\services.json" -Encoding utf8
+          driverquery /fo csv /v | Out-File "$out\driverquery.csv" -Encoding utf8
+          Get-ChildItem $out -Recurse -File -ErrorAction SilentlyContinue | Select-Object FullName,Length | Format-Table -AutoSize | Out-String -Width 300 | Out-File "$out\inventory.txt" -Encoding utf8
+          # 结束后清理残留进程，避免 runner 卡住
+          Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match 'QQPCDownload|QQPCMgr|PCMgr_Setup|Txdl|Tencent' } |
+            Stop-Process -Force -ErrorAction SilentlyContinue
+
+      - name: Upload extracted files
+        uses: actions/upload-artifact@v4
+        with:
+          name: tencent-pcmgr-extracted
+          path: out/**
+          if-no-files-found: error
+          retention-days: 7
