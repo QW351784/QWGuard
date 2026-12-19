@@ -185,7 +185,10 @@ class _SetupAppState extends State<SetupApp> {
     }
     if (!mounted) return;
     // 安装窗口先上云母，再画玻璃；Mica 是 DWM 合成，不额外吃 Flutter 的全屏模糊。
-    await _applyWindowMaterial(dark);
+    // 静默升级窗口全程隐藏，跳过材质调用，避免隐藏窗口等待 DWM/插件回调卡住安装。
+    if (!widget.silent) {
+      await _applyWindowMaterial(dark);
+    }
     if (!mounted) return;
     setState(() {
       _dark = dark;
@@ -419,12 +422,26 @@ class _SetupAppState extends State<SetupApp> {
     final exe = Platform.resolvedExecutable;
     final src = File(exe).parent.path;
     final pre = Api.installPrecheck(src);
-    if (pre['success'] != true) {
+    final preData = pre['data'] is Map ? (pre['data'] as Map) : null;
+    final preOk = pre['success'] == true && preData?['ok'] != false;
+    if (!preOk) {
+      final msg = preData?['missing'] is List
+          ? '缺少安装文件：${(preData?['missing'] as List).join(', ')}'
+          : (pre['message']?.toString() ?? '环境自检失败');
       setState(() {
         _busy = false;
         _step = 1;
-        _hint = pre['message']?.toString() ?? '环境自检失败';
+        _hint = msg;
       });
+      if (widget.silent) {
+        try {
+          File(
+            '${Directory.systemTemp.path}${Platform.pathSeparator}qw_update_result.txt',
+          ).writeAsStringSync('FAIL: $msg');
+        } catch (_) {}
+        await Future.delayed(const Duration(milliseconds: 300));
+        exit(1);
+      }
       return;
     }
     // 解压 + 校验 170MB 是纯 CPU/磁盘活，直接在 UI isolate 里调 FFI 会把消息循环堵死，
