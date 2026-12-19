@@ -56,6 +56,15 @@ fn finish(checks: Vec<Value>, note: &str) -> Value {
         40..=69 => "存在明显劫持风险",
         _ => "高风险，请立即检查",
     };
+    let repairable: Vec<String> = checks
+        .iter()
+        .filter(|c| {
+            let st = c.get("status").and_then(|x| x.as_str()).unwrap_or("pass");
+            let id = c.get("id").and_then(|x| x.as_str()).unwrap_or("");
+            st != "pass" && matches!(id, "hosts" | "proxy" | "appinit" | "exe_assoc")
+        })
+        .filter_map(|c| c.get("id").and_then(|x| x.as_str()).map(|x| x.to_string()))
+        .collect();
     json!({
         "platform": std::env::consts::OS,
         "score": score,
@@ -64,6 +73,7 @@ fn finish(checks: Vec<Value>, note: &str) -> Value {
         "warn": warn,
         "fail": fail,
         "unknown": unknown,
+        "repairable": repairable,
         "checks": checks,
         "note": note,
     })
@@ -217,6 +227,7 @@ try {
 } catch { $o.exe_assoc=$null }
 try { $o.dns=@(Get-DnsClientServerAddress -ErrorAction Stop | Where-Object { $_.ServerAddresses } | ForEach-Object { [string]$_.InterfaceAlias + ': ' + ($_.ServerAddresses -join ',') } | Select-Object -First 20) } catch { $o.dns=@() }
 try { $o.boot=@((Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager' -Name BootExecute -ErrorAction Stop).BootExecute) } catch { $o.boot=@() }
+try { $o.ie_home=[string](Get-ItemProperty 'HKCU:\Software\Microsoft\Internet Explorer\Main' -Name 'Start Page' -ErrorAction Stop).'Start Page' } catch { $o.ie_home=$null }
 $o | ConvertTo-Json -Depth 6 -Compress
 "#;
 
@@ -480,6 +491,23 @@ $o | ConvertTo-Json -Depth 6 -Compress
         push_check(&mut checks, "bootexecute", "BootExecute 启动前执行项", "pass", "low", 10, "仅系统自检或未配置".into(), "保持默认");
     }
 
+    // IE/系统主页（腾讯体检项：检查 IE 默认主页）
+    if let Some(home) = v.get("ie_home").and_then(|x| x.as_str()) {
+        let h = home.trim();
+        let benign = h.is_empty()
+            || h.eq_ignore_ascii_case("about:blank")
+            || h.to_ascii_lowercase().contains("msn.com")
+            || h.to_ascii_lowercase().contains("microsoft.com")
+            || h.to_ascii_lowercase().contains("bing.com");
+        if benign {
+            push_check(&mut checks, "ie_home", "IE / 系统默认主页", "pass", "low", 5, if h.is_empty() { "未设置自定义主页".into() } else { format!("主页为 {h}") }, "保持默认");
+        } else {
+            push_check(&mut checks, "ie_home", "IE / 系统默认主页", "warn", "low", 5, format!("主页被设为 {h}"), "若不是自己设置，在 Internet 选项或系统设置中恢复默认主页");
+        }
+    } else {
+        push_check(&mut checks, "ie_home", "IE / 系统默认主页", "unknown", "low", 5, "读取失败".into(), "在系统设置中确认默认主页");
+    }
+
     finish(checks, "只读体检，不会修改 hosts/注册表；修复建议需用户手动确认或使用系统工具")
 }
 
@@ -523,6 +551,157 @@ pub fn scan() -> Value {
     }
 
     finish(checks, "非 Windows 平台只检查 hosts / 代理环境变量 / LD_PRELOAD / DNS；不修改系统")
+}
+
+
+/// 修复可修复项（Windows）：hosts 敏感映射、系统代理/PAC、AppInit_DLLs、.exe 文件关联，
+/// 并刷新 DNS。操作前把 hosts 和注册表键备份到配置目录的 system_repair_backup/<时间戳>/。
+/// 不自动修改 IFEO/WMI/Winlogon Notify/BootExecute，这些高风险项只给建议。
+#[cfg(windows)]
+pub fn repair() -> Value {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let before = scan();
+    let repairable: Vec<String> = before
+        .get("repairable")
+        .and_then(|x| x.as_array())
+        .map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect())
+        .unwrap_or_default();
+    let ts = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let backup = crate::ext::cfg_dir().join("system_repair_backup").join(ts.to_string());
+    let _ = std::fs::create_dir_all(&backup);
+    let script = r#"
+$ProgressPreference='SilentlyContinue'
+$res=@()
+$b=$env:QW_BACKUP_DIR
+New-Item -ItemType Directory -Force -Path $b | Out-Null
+$hp=Join-Path $env:SystemRoot 'System32\drivers\etc\hosts'
+if(Test-Path -LiteralPath $hp){ try { Copy-Item -LiteralPath $hp -Destination (Join-Path $b 'hosts.bak') -Force } catch {} }
+$regs = [ordered]@{
+  'internet_settings.reg'='HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings';
+  'appinit.reg'='HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Windows';
+  'exe_assoc.reg'='HKCR\.exe';
+  'exefile_cmd.reg'='HKCR\exefile\shell\open\command'
+}
+foreach($k in $regs.Keys){
+  try { & reg.exe export $regs[$k] (Join-Path $b $k) /y *> $null } catch {}
+}
+if($env:QW_FIX_HOSTS -eq '1'){
+  try {
+    if(Test-Path -LiteralPath $hp){
+      $keys=@('360','tencent','qq.com','weixin','wechat','huorong','windowsupdate','microsoft','defender','msftncsi','bank','icbc','ccb','abchina','boc.cn','alipay','taobao','jd.com','paypal','steam','github','apple','icloud','baidu','sogou','bing','avast','kaspersky')
+      $out=@()
+      foreach($l in Get-Content -LiteralPath $hp -ErrorAction Stop){
+        $t=$l.Trim(); $keep=$true
+        if($t -and -not $t.StartsWith('#')){
+          $parts=$t.Split(' ', [System.StringSplitOptions]::RemoveEmptyEntries)
+          if($parts.Length -ge 2){
+            $dl=($parts[1..($parts.Length-1)] -join ' ').ToLowerInvariant()
+            foreach($k in $keys){ if($dl.Contains($k)){ $keep=$false; break } }
+          }
+        }
+        if($keep){ $out += $l }
+      }
+      Set-Content -LiteralPath $hp -Value $out -Encoding ASCII
+      $res += [pscustomobject]@{id='hosts'; ok=$true}
+    } else { $res += [pscustomobject]@{id='hosts'; ok=$true; note='hosts 不存在'} }
+  } catch { $res += [pscustomobject]@{id='hosts'; ok=$false; error=$_.Exception.Message} }
+}
+if($env:QW_FIX_PROXY -eq '1'){
+  try {
+    $p='HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings'
+    Set-ItemProperty -Path $p -Name ProxyEnable -Value 0 -ErrorAction Stop
+    Remove-ItemProperty -Path $p -Name AutoConfigURL -ErrorAction SilentlyContinue
+    $res += [pscustomobject]@{id='proxy'; ok=$true}
+  } catch { $res += [pscustomobject]@{id='proxy'; ok=$false; error=$_.Exception.Message} }
+}
+if($env:QW_FIX_APPINIT -eq '1'){
+  try {
+    $p='HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Windows'
+    Set-ItemProperty -Path $p -Name AppInit_DLLs -Value '' -ErrorAction Stop
+    Set-ItemProperty -Path $p -Name LoadAppInit_DLLs -Value 0 -ErrorAction Stop
+    $res += [pscustomobject]@{id='appinit'; ok=$true}
+  } catch { $res += [pscustomobject]@{id='appinit'; ok=$false; error=$_.Exception.Message} }
+}
+if($env:QW_FIX_EXE -eq '1'){
+  try {
+    & reg.exe add 'HKCR\.exe' /ve /d 'exefile' /f *> $null
+    $e1=$LASTEXITCODE
+    & reg.exe add 'HKCR\exefile\shell\open\command' /ve /d '"%1" %*' /f *> $null
+    $e2=$LASTEXITCODE
+    if($e1 -eq 0 -and $e2 -eq 0){ $res += [pscustomobject]@{id='exe_assoc'; ok=$true} }
+    else { $res += [pscustomobject]@{id='exe_assoc'; ok=$false; error=("reg.exe exit $e1/$e2，可能需要管理员权限")} }
+  } catch { $res += [pscustomobject]@{id='exe_assoc'; ok=$false; error=$_.Exception.Message} }
+}
+try { & ipconfig.exe /flushdns *> $null; $res += [pscustomobject]@{id='flush_dns'; ok=$true} } catch { $res += [pscustomobject]@{id='flush_dns'; ok=$false; error=$_.Exception.Message} }
+$res | ConvertTo-Json -Compress -Depth 4
+"#;
+    let fix_hosts = repairable.iter().any(|x| x == "hosts");
+    let fix_proxy = repairable.iter().any(|x| x == "proxy");
+    let fix_appinit = repairable.iter().any(|x| x == "appinit");
+    let fix_exe = repairable.iter().any(|x| x == "exe_assoc");
+    let out = crate::proc::ps(script)
+        .env("QW_BACKUP_DIR", &backup)
+        .env("QW_FIX_HOSTS", if fix_hosts { "1" } else { "0" })
+        .env("QW_FIX_PROXY", if fix_proxy { "1" } else { "0" })
+        .env("QW_FIX_APPINIT", if fix_appinit { "1" } else { "0" })
+        .env("QW_FIX_EXE", if fix_exe { "1" } else { "0" })
+        .output();
+    let stdout = out.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
+    let actions: Value = serde_json::from_str(&stdout).unwrap_or_else(|_| json!([]));
+    let after = scan();
+    json!({
+        "ok": true,
+        "backup": backup.to_string_lossy().to_string(),
+        "fixed_requested": repairable,
+        "actions": actions,
+        "before_score": before["score"],
+        "after_score": after["score"],
+        "before_fail": before["fail"],
+        "after_fail": after["fail"],
+        "before_warn": before["warn"],
+        "after_warn": after["warn"],
+        "after": after,
+    })
+}
+
+#[cfg(not(windows))]
+pub fn repair() -> Value {
+    use std::process::Command;
+    let mut actions: Vec<Value> = Vec::new();
+    let mut cmds: Vec<(&str, &[&str])> = Vec::new();
+    if cfg!(target_os = "linux") {
+        cmds.push(("resolvectl", &["flush-caches"]));
+        cmds.push(("systemd-resolve", &["--flush-caches"]));
+    } else if cfg!(target_os = "macos") {
+        cmds.push(("dscacheutil", &["-flushcache"]));
+        cmds.push(("killall", &["-HUP", "mDNSResponder"]));
+    }
+    let mut ok = false;
+    let mut err = String::new();
+    for (p, a) in cmds {
+        match Command::new(p).args(a).output() {
+            Ok(o) if o.status.success() => {
+                ok = true;
+                actions.push(json!({"id": "flush_dns", "ok": true, "cmd": format!("{} {}", p, a.join(" "))}));
+                break;
+            }
+            Ok(o) => err = format!("{} 退出码 {:?}", p, o.status.code()),
+            Err(e) => err = e.to_string(),
+        }
+    }
+    if !ok {
+        actions.push(json!({"id": "flush_dns", "ok": false, "error": err}));
+    }
+    let before = scan();
+    json!({
+        "ok": true,
+        "backup": "",
+        "fixed_requested": [],
+        "actions": actions,
+        "before_score": before["score"],
+        "after_score": before["score"],
+        "after": before,
+    })
 }
 
 #[cfg(test)]

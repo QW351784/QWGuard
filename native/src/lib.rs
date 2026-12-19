@@ -3340,6 +3340,23 @@ pub extern "C" fn system_check(buf: *mut u8, len: usize) -> i32 {
     })
 }
 
+/// 修复可修复的系统体检项（hosts/代理/AppInit/.exe 关联 + 刷新 DNS，操作前自动备份）。
+#[no_mangle]
+pub extern "C" fn system_repair(buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        let v = crate::system_check::repair();
+        if v["ok"] == true {
+            let msg = format!(
+                "修复完成：评分 {} → {}，备份位于 {}",
+                v["before_score"], v["after_score"], v["backup"].as_str().unwrap_or("")
+            );
+            ok(buf, len, &msg, v)
+        } else {
+            fail(buf, len, -3, "系统修复失败")
+        }
+    })
+}
+
 /// 清除云查杀哈希缓存。
 #[no_mangle]
 pub extern "C" fn cloud_cache_clear(buf: *mut u8, len: usize) -> i32 {

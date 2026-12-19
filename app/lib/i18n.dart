@@ -8,6 +8,9 @@ class I18n {
     'hw': '硬件检测',
     'clean': '系统清理',
     'scan': '病毒查杀',
+    'systemCheck': '系统体检',
+    'systemRepair': '修复可修复项',
+    'trustRecheck': '信任区复核',
     'tools': '工具合集',
     'settings': '设置',
     'welcome': '欢迎使用 QW 安全电脑管家',
@@ -95,6 +98,9 @@ class I18n {
   };
 
   static const Map<String, String> _en = {
+    'systemCheck': 'System Check',
+    'systemRepair': 'Repair Fixable Items',
+    'trustRecheck': 'Trust Zone Recheck',
     'app': 'QW PC Security Suite',
     'home': 'Home',
     'hw': 'Hardware',
@@ -187,6 +193,9 @@ class I18n {
   };
 
   static const Map<String, String> _ja = {
+    'systemCheck': 'システムチェック',
+    'systemRepair': '修復可能な項目を修復',
+    'trustRecheck': '信頼ゾーン再チェック',
     'app': 'QW PC セキュリティスイート',
     'hw': 'ハードウェア',
     'clean': 'クリーンアップ',
@@ -252,6 +261,9 @@ class I18n {
   };
 
   static const Map<String, String> _ko = {
+    'systemCheck': '시스템 점검',
+    'systemRepair': '수정 가능 항목 복구',
+    'trustRecheck': '신뢰 영역 재검사',
     'app': 'QW PC 보안 관리자',
     'hw': '하드웨어',
     'clean': '시스템 정리',

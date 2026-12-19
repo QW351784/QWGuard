@@ -270,6 +270,11 @@ class Native {
   /// 信任区感染型复核（腾讯电脑管家思路）
   static Map<String, dynamic> trustRecheck() =>
       _callBuf('trust_recheck', cap: 131072) ?? <String, dynamic>{};
+  /// 系统体检可修复项修复（自动备份 hosts/注册表）
+  static Map<String, dynamic> systemRepair() =>
+      _callBuf('system_repair', cap: 131072) ?? <String, dynamic>{};
+  static Future<Map<String, dynamic>> systemRepairAsync() =>
+      Isolate.run(() => systemRepair());
   static Future<Map<String, dynamic>> trustRecheckAsync() =>
       Isolate.run(() => trustRecheck());
 

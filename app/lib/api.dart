@@ -149,6 +149,8 @@ class Api {
       Native.defenseAuditAsync();
   static Future<Map<String, dynamic>> systemCheck() =>
       Native.systemCheckAsync();
+  static Future<Map<String, dynamic>> systemRepair() =>
+      Native.systemRepairAsync();
   static Future<Map<String, dynamic>> trustRecheck() =>
       Native.trustRecheckAsync();
 

@@ -1549,7 +1549,8 @@ class _ScanPageState extends State<ScanPage> {
       return;
     }
     final checks = ((d['checks'] as List?) ?? const []).cast<dynamic>();
-    await showDialog<void>(
+    final repairable = ((d['repairable'] as List?) ?? const []).cast<dynamic>();
+    final act = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text('系统加固体检 · ${d['score'] ?? 0} 分', style: const TextStyle(fontSize: 16)),
@@ -1599,6 +1600,74 @@ class _ScanPageState extends State<ScanPage> {
                       ),
                     ],
                   ),
+                ],
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('关闭')),
+          if (repairable.isNotEmpty)
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop('repair'),
+              child: Text(I18n.t('systemRepair')),
+            ),
+        ],
+      ),
+    );
+    if (act == 'repair' && mounted) {
+      await _systemRepair();
+    }
+  }
+
+  Future<void> _systemRepair() async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('修复系统体检项', style: TextStyle(fontSize: 16)),
+        content: const Text(
+          '将先备份 hosts 与相关注册表项到配置目录，再修复：hosts 敏感域名映射、系统代理/PAC、AppInit_DLLs、.exe 文件关联，并刷新 DNS。\n\n不会修改 IFEO、WMI、Winlogon Notify、BootExecute 等高风险项。继续吗？',
+          style: TextStyle(fontSize: 12),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('取消')),
+          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('确认修复')),
+        ],
+      ),
+    );
+    if (yes != true || !mounted) return;
+    _toastScan('正在备份并修复…');
+    final r = await Api.systemRepair();
+    if (!mounted) return;
+    final d = (r['success'] == true && r['data'] is Map)
+        ? (r['data'] as Map).cast<String, dynamic>()
+        : <String, dynamic>{};
+    if (d.isEmpty) {
+      _toastScan(r['message']?.toString() ?? '系统修复失败');
+      return;
+    }
+    final acts = ((d['actions'] as List?) ?? const []).cast<dynamic>();
+    final okN = acts.where((e) => e is Map && e['ok'] == true).length;
+    final bad = acts.where((e) => e is Map && e['ok'] != true).toList();
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('系统修复结果', style: TextStyle(fontSize: 16)),
+        content: SizedBox(
+          width: 460,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('操作成功 $okN 项，失败 ${bad.length} 项；评分 ${d['before_score'] ?? '-'} → ${d['after_score'] ?? '-'}',
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                const SizedBox(height: 6),
+                Text('备份目录：${d['backup'] ?? ''}', style: TextStyle(fontSize: 11, color: Colors.grey.shade700)),
+                const SizedBox(height: 8),
+                for (final a in acts.whereType<Map>()) ...[
+                  Text('${a['id']}：${a['ok'] == true ? '成功' : '失败 ${a['error'] ?? ''}'}${a['note'] != null ? '（${a['note']}）' : ''}',
+                      style: TextStyle(fontSize: 11, color: a['ok'] == true ? const Color(0xFF34C759) : const Color(0xFFFF3B30))),
                 ],
               ],
             ),
@@ -2215,13 +2284,13 @@ class _ScanPageState extends State<ScanPage> {
                       onTap: _busy ? null : _defenseAudit,
                     ),
                     LiquidButton(
-                      text: '系统体检',
+                      text: I18n.t('systemCheck'),
                       icon: Icons.fact_check_rounded,
                       primary: false,
                       onTap: _busy ? null : _systemCheck,
                     ),
                     LiquidButton(
-                      text: '信任区复核',
+                      text: I18n.t('trustRecheck'),
                       icon: Icons.verified_user_rounded,
                       primary: false,
                       onTap: _busy ? null : _trustRecheck,

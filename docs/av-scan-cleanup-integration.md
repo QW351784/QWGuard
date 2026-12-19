@@ -56,8 +56,10 @@
 ## 8. 系统加固体检（腾讯 / 360 / PYAS 体检表）
 - 模块 `native/src/system_check.rs`，FFI `system_check`，查杀页「系统体检」按钮
 - 参考腾讯 `SafeScanPluginConf.xml`、360 `ExaminCloudScan_KeyPos.ini`、PYAS `scan_system_repair`
-- Windows 只读检查：hosts 敏感域名映射、系统代理/PAC、Winlogon Notify、AppInit_DLLs、IFEO Debugger 映像劫持、WMI 事件订阅持久化、`.exe` 文件关联、DNS 配置、BootExecute 异常项
-- 输出 `score/pass/warn/fail/unknown` 与逐项修复建议；不自动改注册表或删文件
+- Windows 只读检查：hosts 敏感域名映射、系统代理/PAC、Winlogon Notify、AppInit_DLLs、IFEO Debugger 映像劫持、WMI 事件订阅持久化、`.exe` 文件关联、DNS 配置、BootExecute 异常项、IE 默认主页
+- 输出 `score/pass/warn/fail/unknown/repairable` 与逐项修复建议；体检本身不自动改注册表或删文件
+- 新增 FFI `system_repair`（查杀页「系统体检 → 修复可修复项」）：操作前把 hosts 与 Internet Settings/AppInit/.exe 关联注册表导出到 `system_repair_backup/<时间戳>/`，再修复 hosts 敏感映射、代理/PAC、AppInit_DLLs、`.exe` 关联并刷新 DNS；IFEO/WMI/Winlogon Notify/BootExecute 高风险项不自动改动
+- 新增按钮与开头文案接入 i18n（zh/en/ja/ko/繁體）
 - Linux/macOS 检查 hosts、代理环境变量、LD_PRELOAD、DNS 配置
 
 ## 9. 信任区感染型复核（腾讯电脑管家思路）
