@@ -134,7 +134,7 @@ jobs:
                 size   = $_.Length
               }
             }
-          @{ version = '1.3.0'; files = $items } |
+          @{ version = '1.4.0'; files = $items } |
             ConvertTo-Json -Depth 4 |
             Set-Content (Join-Path $rel 'manifest.json') -Encoding utf8
           Write-Host "清单条目数：$($items.Count)"
@@ -150,7 +150,7 @@ jobs:
           Add-Type -AssemblyName System.IO.Compression.FileSystem
           # Compress-Archive 只认 Optimal/Fastest，最大压缩要走 .NET 的 SmallestSize
           [System.IO.Compression.ZipFile]::CreateFromDirectory($rel, 'payload.zip', [System.IO.Compression.CompressionLevel]::SmallestSize, $false)
-          $out = 'QWGuard-Setup-1.3.0.exe'
+          $out = 'QWGuard-Setup-1.4.0.exe'
           Copy-Item 'native\target\x86_64-win7-windows-msvc\release\qw_setup.exe' $out -Force
           $payload = [IO.File]::ReadAllBytes('payload.zip')
           $fs = [IO.File]::Open($out, 'Append', 'Write')
@@ -171,8 +171,8 @@ jobs:
       - name: 生成 SHA256SUMS.txt
         shell: pwsh
         run: |
-          $h = (Get-FileHash 'QWGuard-Setup-1.3.0.exe' -Algorithm SHA256).Hash.ToLower()
-          "$h  QWGuard-Setup-1.3.0.exe" | Set-Content SHA256SUMS.txt -Encoding ascii
+          $h = (Get-FileHash 'QWGuard-Setup-1.4.0.exe' -Algorithm SHA256).Hash.ToLower()
+          "$h  QWGuard-Setup-1.4.0.exe" | Set-Content SHA256SUMS.txt -Encoding ascii
           Get-Content SHA256SUMS.txt
 
       - name: Upload build
@@ -180,6 +180,6 @@ jobs:
         with:
           name: QWGuard-windows-x64
           path: |
-            QWGuard-Setup-1.3.0.exe
+            QWGuard-Setup-1.4.0.exe
             SHA256SUMS.txt
           if-no-files-found: warn

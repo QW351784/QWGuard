@@ -107,14 +107,14 @@ jobs:
           # Flutter 的产物目录叫 x64 / arm64，debian 的架构名才是 amd64 / arm64，别混用
           FARCH="${{ matrix.flutter_arch }}"
           DARCH=$( [ "$FARCH" = "arm64" ] && echo arm64 || echo amd64 )
-          bash installer/linux/package.sh "app/build/linux/${FARCH}/release/bundle" 1.3.0 "$DARCH" dist
+          bash installer/linux/package.sh "app/build/linux/${FARCH}/release/bundle" 1.4.0 "$DARCH" dist
 
       - name: Package macOS (zip + dmg)
         if: matrix.platform == 'macos'
         shell: bash
         run: |
           APP=$(ls -d app/build/macos/Build/Products/Release/*.app | head -1)
-          bash installer/macos/package.sh "$APP" 1.3.0 "${{ matrix.flutter_arch }}" dist
+          bash installer/macos/package.sh "$APP" 1.4.0 "${{ matrix.flutter_arch }}" dist
 
       - name: Upload packaged installers
         if: matrix.platform != 'windows'

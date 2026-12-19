@@ -269,7 +269,7 @@ class _HardwarePageState extends State<HardwarePage> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   const Text(
-                    '版本 1.3.0 · Flutter + Impeller + Rust',
+                    '版本 1.4.0 · Flutter + Impeller + Rust',
                     style: TextStyle(fontSize: 12),
                   ),
                   const SizedBox(height: 16),
@@ -5353,7 +5353,7 @@ class _SettingsPageState extends State<SettingsPage> {
   String _gpuMode = 'auto';
   bool _autoStart = true;
   String _repo = '';
-  String _current = '1.3.0';
+  String _current = '1.4.0';
   String _updateMsg = '';
   List<String> _wl = [];
   String _installMsg = '';
@@ -5522,7 +5522,7 @@ class _SettingsPageState extends State<SettingsPage> {
       _autoStart = sp.getBool('autostart') ?? true;
       _startupSound = sp.getBool('startup_sound') ?? false;
       _repo = sp.getString('github_repo') ?? '';
-      _current = sp.getString('app_version') ?? '1.3.0';
+      _current = sp.getString('app_version') ?? '1.4.0';
       final pending = sp.getString('pending_update') ?? '';
       _updateMsg = pending.isEmpty ? '' : '发现新版本 $pending，点这里更新';
       _desktopFloat = sp.getBool('ui_desktop_float') ?? false;

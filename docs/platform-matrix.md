@@ -1,8 +1,8 @@
 # QWGuard 多平台构建矩阵
 
-更新时间：2026-12-19（版本 1.3.0）
+更新时间：2026-12-19（版本 1.4.0）
 
-## 1.3.0 状态（commit 4d0abbd）
+## 1.4.0 状态（由 1.3.0 升级，基线 commit 4d0abbd）
 
 - 六平台矩阵（Windows x64/ARM64、Linux x64/ARM64、macOS x64/ARM64）四路构建全部成功；XP x64 纯 Rust 核心构建成功。
 - 源码备份：标签 `backup/1.3.0-src-20261219`、分支 `backup/1.3.0-src` 均指向 `4d0abbd`。

@@ -819,7 +819,7 @@ pub extern "C" fn install_run(
             "$k={};\
              New-Item -Path $k -Force | Out-Null;\
              Set-ItemProperty -Path $k -Name DisplayName -Value {};\
-             Set-ItemProperty -Path $k -Name DisplayVersion -Value '1.3.0';\
+             Set-ItemProperty -Path $k -Name DisplayVersion -Value '1.4.0';\
              Set-ItemProperty -Path $k -Name DisplayIcon -Value {};\
              Set-ItemProperty -Path $k -Name InstallLocation -Value {};\
              Set-ItemProperty -Path $k -Name UninstallString -Value {};\

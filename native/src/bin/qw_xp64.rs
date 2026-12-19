@@ -10,7 +10,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-const VERSION: &str = "1.3.0";
+const VERSION: &str = "1.4.0";
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
