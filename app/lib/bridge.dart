@@ -172,6 +172,9 @@ class Native {
   /// 硬件虚拟化探测（决定是否解锁查杀网络驱动器 / 云查杀开关）
   static Future<Map<String, dynamic>> virtualizationProbeAsync() =>
       Isolate.run(() => _callBuf('virtualization_probe', cap: 8192) ?? <String, dynamic>{});
+  /// 云查杀测试连接（PYAS / VirusTotal / 通用接口，用全 0 哈希探路）
+  static Future<Map<String, dynamic>> cloudTestAsync() =>
+      Isolate.run(() => _callBuf('cloud_test', cap: 8192) ?? <String, dynamic>{});
 
   /// 显存位宽 / 带宽（NVML）
   static Future<Map<String, dynamic>> gpuMemAsync() =>

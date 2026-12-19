@@ -295,6 +295,12 @@ pub extern "C" fn get_settings(buf: *mut u8, len: usize) -> i32 {
                 m.insert("github_token".into(), Value::String(String::new()));
                 m.insert("github_token_set".into(), Value::Bool(has));
             }
+            // 云查杀 API Key 同样不回显，只告知是否已配置
+            if let Some(t) = m.get("cloud_api_key").and_then(|v| v.as_str()) {
+                let has = !t.is_empty();
+                m.insert("cloud_api_key".into(), Value::String(String::new()));
+                m.insert("cloud_api_key_set".into(), Value::Bool(has));
+            }
         }
         ok(buf, len, "设置", cfg)
     })
@@ -1699,6 +1705,7 @@ fn scan_one_file(
     threats: &mut Vec<Value>,
     sig_hits: &mut u64,
     heu_hits: &mut u64,
+    cloud_pool: &Mutex<Vec<PathBuf>>,
 ) {
     let s = f.to_string_lossy().to_string();
     if is_whitelisted(&s) {
@@ -1728,37 +1735,20 @@ fn scan_one_file(
             suspects.push(f.to_path_buf());
         }
     }
+    // 云查杀候选：范围/上限由 cloud 配置决定（默认只收 PE，只发 SHA-256）
+    if crate::cloud::should_collect(f, heu) {
+        if let Ok(mut g) = cloud_pool.lock() {
+            if g.len() < crate::cloud::candidate_limit() {
+                g.push(f.to_path_buf());
+            }
+        }
+    }
 }
 
 /// 边遍历边扫：不预先收集文件列表，所以没有"文件数上限"这回事
 /// （360 / 火绒也是这么走的，文件来了就扫，扫完就丢）
 fn scan_roots(roots: Vec<PathBuf>, scope: String, buf: *mut u8, len: usize) -> i32 {
     crate::engines::ensure_default_rules();
-
-    // 云查杀开关：开启后扫描前检查云端特征库，超过 24 小时或未拉过则刷新；
-    // 云端不可达时如实标注并回退本地库，不阻塞扫描。
-    let cfg_cloud = load_config();
-    let cloud_on = cfg_cloud
-        .get("scan_cloud")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(true);
-    let mut cloud_status = "关闭".to_string();
-    if cloud_on {
-        if let Ok(mut g) = SCAN_CUR.lock() {
-            *g = "云查杀 · 检查云端特征库".to_string();
-        }
-        match crate::engines::cloud_rules_age_secs() {
-            Some(age) if age < 24 * 3600 => {
-                cloud_status = format!("云端库有效（{} 分钟前更新）", (age / 60).max(1));
-            }
-            _ => match crate::engines::fetch_online_hashes("") {
-                Ok((p, a, t)) => {
-                    cloud_status = format!("云端哈希库已刷新（解析 {p}，新增 {a}，库内 {t}）")
-                }
-                Err(e) => cloud_status = format!("云端不可达，已回退本地库：{e}"),
-            },
-        }
-    }
 
     SCAN_CANCEL.store(false, Ordering::Relaxed);
     SCAN_TOTAL.store(0, Ordering::Relaxed); // 0 表示总数未知，进度按已扫数递增
@@ -1839,6 +1829,7 @@ fn scan_roots(roots: Vec<PathBuf>, scope: String, buf: *mut u8, len: usize) -> i
 
     let found: std::sync::Mutex<Vec<Value>> = std::sync::Mutex::new(Vec::new());
     let suspect_pool: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+    let cloud_pool: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
     let mut skipped: u64 = 0;
     let mut batch: Vec<PathBuf> = Vec::with_capacity(1024);
 
@@ -1856,7 +1847,7 @@ fn scan_roots(roots: Vec<PathBuf>, scope: String, buf: *mut u8, len: usize) -> i
                         let mut t: Vec<Value> = Vec::new();
                         let mut s: Vec<PathBuf> = Vec::new();
                         let (mut sh, mut hh) = (0u64, 0u64);
-                        scan_one_file(p, &mut s, &mut t, &mut sh, &mut hh);
+                        scan_one_file(p, &mut s, &mut t, &mut sh, &mut hh, &cloud_pool);
                         if !t.is_empty() {
                             if let Ok(mut g) = found.lock() {
                                 g.extend(t);
@@ -1959,6 +1950,26 @@ fn scan_roots(roots: Vec<PathBuf>, scope: String, buf: *mut u8, len: usize) -> i
         }
     }
 
+    // 阶段三：云查杀（逆向 PYAS / VirusTotal / 通用云接口；只查 SHA-256，不上传文件）
+    let cloud_paths = cloud_pool.into_inner().unwrap_or_default();
+    let cloud_report = if SCAN_CANCEL.load(Ordering::Relaxed) {
+        let mut r = crate::cloud::CloudReport::default();
+        r.skipped = "canceled".into();
+        r.message = "已取消，未执行云查杀".into();
+        r
+    } else {
+        if let Ok(mut g) = SCAN_CUR.lock() {
+            *g = format!("云查杀 · 查询 {} 个文件哈希", cloud_paths.len());
+        }
+        crate::cloud::scan_paths(&cloud_paths)
+    };
+    for h in &cloud_report.hits {
+        let th = vec![format!("{}（{} / 置信 {}）", h.threat, h.verdict, h.score)];
+        SCAN_HITS.fetch_add(1, Ordering::Relaxed);
+        push_found(&h.file, "cloud", &th);
+        threats.push(json!({"file": h.file, "engine": "cloud", "hash": h.hash, "threats": th}));
+    }
+
     SCAN_RUNNING.store(false, Ordering::Relaxed);
     let canceled = SCAN_CANCEL.load(Ordering::Relaxed);
 
@@ -1988,6 +1999,7 @@ fn scan_roots(roots: Vec<PathBuf>, scope: String, buf: *mut u8, len: usize) -> i
     let sig_hits_c = pick("signature", &threats).len() as u64;
     let heu_hits_c = pick("heuristic", &threats).len() as u64;
     let yara_hits_c = pick("yara", &threats).len() as u64;
+    let cloud_hits_c = pick("cloud", &threats).len() as u64;
     let infected = !threats.is_empty();
 
     ok(
@@ -2004,8 +2016,7 @@ fn scan_roots(roots: Vec<PathBuf>, scope: String, buf: *mut u8, len: usize) -> i
             "infected": infected,
             "hits": SCAN_HITS.load(Ordering::Relaxed),
             "canceled": canceled,
-            "cloud_scan": cloud_on,
-            "cloud_status": cloud_status,
+            "cloud": cloud_report.json(),
             "virtualization": virt_info(),
             "threats": threats.clone(),
             "engines": [
@@ -2018,6 +2029,10 @@ fn scan_roots(roots: Vec<PathBuf>, scope: String, buf: *mut u8, len: usize) -> i
                 {"engine": "yara", "ok": true, "infected": yara_hits_c > 0,
                  "threats": pick("yara", &threats),
                  "message": format!("YARA 深度复核 {} 个可疑文件，命中 {}", examined, yara_hits_c)},
+                {"engine": "cloud", "ok": cloud_report.errors == 0, "infected": cloud_hits_c > 0,
+                 "threats": pick("cloud", &threats),
+                 "skipped": cloud_report.skipped,
+                 "message": cloud_report.message},
                 {"engine": "defender", "ok": false, "infected": false,
                  "threats": Vec::<String>::new(),
                  "skipped": true,
@@ -2248,6 +2263,7 @@ pub extern "C" fn scan_progress(buf: *mut u8, len: usize) -> i32 {
                 "scope": SCAN_SCOPE.lock().map(|s| s.clone()).unwrap_or_default(),
                 "found": SCAN_FOUND.lock().map(|s| s.clone()).unwrap_or_default(),
                 "progress": round1((pct * 100.0) as f32) / 100.0,
+                "cloud": crate::cloud::progress_json(),
             }),
         )
     })

@@ -36,9 +36,9 @@ getrandom = "0.2"
 hmac = "0.12"
 # GPU 加速查杀 / 烤机：wgpu 计算着色器（DX12 / Vulkan / Metal）
 wgpu = "=0.19.4"
+# 云查杀：纯 Rust TLS 客户端（VirusTotal / PYAS / 通用 HTTP 接口）
+ureq = { version = "2.10", default-features = true }
 
-[target.'cfg(not(windows))'.dependencies]
-ureq = "2.10"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.58", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading", "Win32_System_SystemInformation", "Win32_Media_Audio", "Win32_Media_Audio_Endpoints", "Win32_System_Com", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_LibraryLoader"] }

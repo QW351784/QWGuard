@@ -232,7 +232,7 @@ static HASH_CACHE: OnceLock<RwLock<HashMap<PathBuf, HashCacheEntry>>> = OnceLock
 /// 改成「超限淘汰最久未命中」的一批，热点文件始终留在缓存里。
 const HASH_CACHE_MAX: usize = 200_000;
 
-fn cached_sha256(p: &Path) -> Option<String> {
+pub(crate) fn cached_sha256(p: &Path) -> Option<String> {
     let md = fs::metadata(p).ok()?;
     let mtime = md
         .modified()
@@ -1619,18 +1619,6 @@ pub(crate) fn fetch_online_all(hash_url: &str) -> Result<serde_json::Value, Stri
         "yara": y,
         "errors": errs,
     }))
-}
-
-/// 云端特征库距上次更新的秒数（无记录返回 None）
-pub(crate) fn cloud_rules_age_secs() -> Option<u64> {
-    let ms: u64 = fs::read_to_string(rules_dir().join("last_update.txt"))
-        .ok()?
-        .lines()
-        .next()?
-        .trim()
-        .parse()
-        .ok()?;
-    Some(crate::util::now_millis().saturating_sub(ms) / 1000)
 }
 
 /// 规则库状态：各文件有效行数

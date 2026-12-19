@@ -22,6 +22,7 @@ static CLEAN_BYTES: AtomicU64 = AtomicU64::new(0);
 static CLEAN_CUR: Mutex<String> = Mutex::new(String::new());
 
 mod adv;
+mod cloud;
 mod engines;
 pub mod ext;
 mod gpu;
@@ -896,6 +897,17 @@ pub extern "C" fn cleanup_scan_mode(
             }
         }
 
+        // 清理加速：对本次发现的清理目录做 GPU/CPU 并行特征分析（全零空洞 / 低熵缓存 / 重复文件）
+        let accel_roots: Vec<PathBuf> = items
+            .iter()
+            .map(|it| PathBuf::from(&it.path))
+            .filter(|p| p.exists())
+            .collect();
+        if let Ok(mut g) = CLEAN_CUR.lock() {
+            *g = "清理加速 · GPU/CPU 分析垃圾文件特征".to_string();
+        }
+        let accelerator = gpu_cleanup_accel_roots(&accel_roots);
+
         CLEAN_RUNNING.store(false, Ordering::Relaxed);
         ok(
             buf,
@@ -905,6 +917,7 @@ pub extern "C" fn cleanup_scan_mode(
                 "total_bytes": total,
                 "files": CLEAN_FILES.load(Ordering::Relaxed),
                 "items": items,
+                "accelerator": accelerator,
                 "scope": if mode == "full" { "全盘清理" } else if mode == "custom" { "指定位置清理" } else { "快速清理" },
             }),
         )
@@ -1078,6 +1091,7 @@ pub(crate) fn run_engine(engine: &str, target: &str) -> Result<(bool, Vec<String
         "yara" => return Ok(crate::engines::yara_scan(target)),
         "signature" => return Ok(crate::engines::signature_scan(target)),
         "heuristic" => return Ok(crate::engines::heuristic_scan(target)),
+        "cloud" => return crate::cloud::scan_single(Path::new(target)),
         _ => return Err("未知引擎".into()),
     };
 
@@ -1551,6 +1565,39 @@ pub extern "C" fn cpu_features(buf: *mut u8, len: usize) -> i32 {
             let sys = hw_system().lock().unwrap_or_else(|e| e.into_inner());
             sys.cpus().iter().map(|c| c.frequency()).max().unwrap_or(0)
         };
+        let physical_cores = {
+            let sys = hw_system().lock().unwrap_or_else(|e| e.into_inner());
+            sys.physical_core_count().unwrap_or(0)
+        };
+        let logical_cpus = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
+        // 运行时实际可用的 SIMD 指令集档位（由标准库 CPUID 探测，保证当前 CPU/OS 真能执行）
+        let mut runtime_simd: Vec<&str> = Vec::new();
+        #[cfg(target_arch = "x86_64")]
+        {
+            if std::arch::is_x86_feature_detected!("sse2") { runtime_simd.push("sse2"); }
+            if std::arch::is_x86_feature_detected!("sse4.1") { runtime_simd.push("sse4.1"); }
+            if std::arch::is_x86_feature_detected!("sse4.2") { runtime_simd.push("sse4.2"); }
+            if std::arch::is_x86_feature_detected!("avx") { runtime_simd.push("avx"); }
+            if std::arch::is_x86_feature_detected!("avx2") { runtime_simd.push("avx2"); }
+            if std::arch::is_x86_feature_detected!("fma") { runtime_simd.push("fma"); }
+            if std::arch::is_x86_feature_detected!("avx512f") { runtime_simd.push("avx512f"); }
+            if std::arch::is_x86_feature_detected!("avx512bw") { runtime_simd.push("avx512bw"); }
+            if std::arch::is_x86_feature_detected!("avx512vl") { runtime_simd.push("avx512vl"); }
+            if std::arch::is_x86_feature_detected!("aes") { runtime_simd.push("aes"); }
+            if std::arch::is_x86_feature_detected!("sha") { runtime_simd.push("sha"); }
+            if std::arch::is_x86_feature_detected!("bmi2") { runtime_simd.push("bmi2"); }
+        }
+        let simd_tier = if runtime_simd.contains(&"avx512f") && runtime_simd.contains(&"avx512bw") {
+            "AVX-512"
+        } else if runtime_simd.contains(&"avx2") {
+            "AVX2"
+        } else if runtime_simd.contains(&"sse4.2") {
+            "SSE4.2"
+        } else if runtime_simd.contains(&"sse2") {
+            "SSE2"
+        } else {
+            "基础/NEON"
+        };
 
         let mut sorted = std::collections::BTreeSet::new();
         for f in flags.iter() {
@@ -1569,6 +1616,10 @@ pub extern "C" fn cpu_features(buf: *mut u8, len: usize) -> i32 {
                 "stepping": stepping,
                 "max_leaf": format!("0x{:X}", max_leaf),
                 "mhz_now": mhz,
+                "logical_cpus": logical_cpus,
+                "physical_cores": physical_cores,
+                "simd_tier": simd_tier,
+                "simd_runtime_flags": runtime_simd,
                 "flags": sorted.into_iter().collect::<Vec<String>>(),
             }),
         )
@@ -3168,6 +3219,8 @@ unsafe extern "system" {
     fn GetPriorityClass(hProcess: *mut core::ffi::c_void) -> u32;
     fn SetPriorityClass(hProcess: *mut core::ffi::c_void, dwPriorityClass: u32) -> i32;
     fn SetProcessAffinityMask(hProcess: *mut core::ffi::c_void, dwProcessAffinityMask: usize) -> i32;
+    fn GetActiveProcessorGroupCount() -> u16;
+    fn GetActiveProcessorCount(groupNumber: u16) -> u32;
 }
 
 /// 多 CPU 调度：把当前进程（不是 PowerShell 子进程）绑到全部逻辑处理器并返回核数
@@ -3176,16 +3229,25 @@ pub extern "C" fn multi_cpu_apply(buf: *mut u8, len: usize) -> i32 {
     crate::ffi_guard!(buf, len, {
         #[cfg(windows)]
         {
-            let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
+            let logical = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
+            let groups = unsafe { GetActiveProcessorGroupCount() } as usize;
+            let total = unsafe { GetActiveProcessorCount(0xFFFF) } as usize;
+            let group0 = unsafe { GetActiveProcessorCount(0) } as usize;
+            let cores = total.max(logical);
             let bits = usize::BITS as usize;
-            let mask = if cores >= bits { usize::MAX } else { (1usize << cores) - 1 };
+            let per_group = if group0 > 0 { group0 } else { cores.min(bits) };
+            let mask = if per_group >= bits { usize::MAX } else { (1usize << per_group.max(1)) - 1 };
             let ok_set = unsafe { SetProcessAffinityMask(GetCurrentProcess(), mask) != 0 };
-            ok(buf, len, "多核调度已应用", serde_json::json!({
+            ok(buf, len, if groups > 1 { "多核调度已应用（多处理器组）" } else { "多核调度已应用" }, serde_json::json!({
                 "logical_cpus": cores,
+                "processor_groups": groups,
+                "group0_cpus": group0,
                 "affinity_set": ok_set,
                 "affinity_mask": format!("0x{:x}", mask),
-                "mode": if cores >= bits { "all-cores (64+ 处理器组取满 64 位掩码)" } else { "all-cores" },
-                "api": "SetProcessAffinityMask"
+                "mode": if groups > 1 {
+                    format!("all-cores · {groups} 个处理器组（主进程绑第 0 组 {per_group} 核，扫描/清理线程池按全部 {cores} 逻辑核并行）")
+                } else { "all-cores".to_string() },
+                "api": "SetProcessAffinityMask + GetActiveProcessorCount(ALL_PROCESSOR_GROUPS)"
             }))
         }
         #[cfg(not(windows))]
@@ -3287,6 +3349,17 @@ pub extern "C" fn process_priority_set(arg: *const c_char, buf: *mut u8, len: us
                     "note": "非 Windows 平台不提供 6 档进程优先级"
                 }),
             )
+        }
+    })
+}
+
+/// 云查杀“测试连接”：用全 0 哈希探路，200/404 表示网络与认证通过，401/403 表示 Key 无效。
+#[no_mangle]
+pub extern "C" fn cloud_test(buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        match crate::cloud::test() {
+            Ok(m) => ok(buf, len, &m, serde_json::json!({"ok": true, "message": m})),
+            Err(e) => fail(buf, len, -3, &e),
         }
     })
 }
@@ -4079,7 +4152,7 @@ pub extern "C" fn gpu_scan_accel(path: *const c_char, buf: *mut u8, len: usize) 
             collect_scan_files(&root, &mut files, 0);
         }
 
-        let gpu_list = gpu::init_all(4);
+        let gpu_list = gpu::init_all();
         let gpu_n = gpu_list.len();
         let cpu_threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
         let workers = if gpu_n > 0 { gpu_n } else { cpu_threads.clamp(1, 8) };
@@ -4294,6 +4367,238 @@ pub extern "C" fn gpu_capabilities(buf: *mut u8, len: usize) -> i32 {
             "shader_lang": "WGSL",
             "adapters": adapters,
         }))
+    })
+}
+
+/// AVX2 快速全零判定（运行时探测指令集，避免老 CPU 非法指令）；不可用时返回 None 走标量统计。
+#[cfg(target_arch = "x86_64")]
+fn fast_all_zero(bytes: &[u8]) -> Option<bool> {
+    if !std::arch::is_x86_feature_detected!("avx2") {
+        return None;
+    }
+    unsafe {
+        use std::arch::x86_64::*;
+        let n = bytes.len();
+        let mut i = 0usize;
+        let zero = _mm256_setzero_si256();
+        while i + 32 <= n {
+            let v = _mm256_loadu_si256(bytes.as_ptr().add(i) as *const __m256i);
+            if _mm256_movemask_epi8(_mm256_cmpeq_epi8(v, zero)) != -1 {
+                return Some(false);
+            }
+            i += 32;
+        }
+        while i < n {
+            if bytes[i] != 0 {
+                return Some(false);
+            }
+            i += 1;
+        }
+        Some(true)
+    }
+}
+
+#[cfg(not(target_arch = "x86_64"))]
+fn fast_all_zero(_bytes: &[u8]) -> Option<bool> {
+    None
+}
+
+fn collect_clean_files(root: &Path, out: &mut Vec<PathBuf>, depth: usize, limit: usize) {
+    if out.len() >= limit || depth > 8 {
+        return;
+    }
+    let Ok(rd) = fs::read_dir(root) else { return };
+    for e in rd.flatten() {
+        if out.len() >= limit {
+            break;
+        }
+        let p = e.path();
+        let Ok(md) = fs::symlink_metadata(&p) else { continue };
+        if md.file_type().is_symlink() || crate::util::is_reparse(&md) {
+            continue;
+        }
+        if md.is_dir() {
+            let n = p.file_name().map(|x| x.to_string_lossy().to_string()).unwrap_or_default();
+            if n.starts_with('$') || n == "System Volume Information" || n == "$Recycle.Bin" {
+                continue;
+            }
+            collect_clean_files(&p, out, depth + 1, limit);
+        } else if md.is_file() && md.len() > 0 {
+            out.push(p);
+        }
+    }
+}
+
+/// GPU/CPU 清理加速分析：用全部显卡（无张数上限）+ 全部逻辑核并行读取清理目录里的文件，
+/// GPU 走计算着色器直方图/指纹，CPU 走 AVX2 全零快检 + 直方图，找全零空洞文件、
+/// 低熵可压缩缓存与重复缓存文件，给清理提供加速度指标。
+fn gpu_cleanup_accel_roots(roots: &[PathBuf]) -> serde_json::Value {
+    let t0 = Instant::now();
+    let gpu_list = gpu::init_all();
+    let gpu_n = gpu_list.len();
+    let cpu_threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
+    let workers = if gpu_n > 0 { gpu_n } else { cpu_threads.clamp(1, 8) };
+
+    const MAX_FILES: usize = 2000;
+    const MAX_PER_FILE: usize = 4 * 1024 * 1024;
+    const MAX_TOTAL: usize = 128 * 1024 * 1024;
+    let mut files: Vec<PathBuf> = Vec::new();
+    for r in roots {
+        collect_clean_files(r, &mut files, 0, MAX_FILES);
+        if files.len() >= MAX_FILES {
+            break;
+        }
+    }
+    // 按大小限总量，避免把清理扫描拖慢
+    let mut picked: Vec<PathBuf> = Vec::new();
+    let mut planned = 0usize;
+    for f in files {
+        let sz = fs::metadata(&f).map(|m| m.len()).unwrap_or(0) as usize;
+        let take = sz.min(MAX_PER_FILE);
+        if planned + take > MAX_TOTAL && !picked.is_empty() {
+            break;
+        }
+        planned += take;
+        picked.push(f);
+        if planned >= MAX_TOTAL {
+            break;
+        }
+    }
+
+    // (idx, slice_len, is_zero, entropy_x1000, fnv)
+    type Out = (usize, usize, bool, u32, u32);
+    let outs: Vec<Out> = std::thread::scope(|sc| {
+        let mut hs = Vec::new();
+        for w in 0..workers {
+            let picked_ref = &picked;
+            let gpu_ref = gpu_list.get(w);
+            hs.push(sc.spawn(move || -> Vec<Out> {
+                let mut local = Vec::new();
+                let mut idx = w;
+                while idx < picked_ref.len() {
+                    let f = &picked_ref[idx];
+                    let data = match fs::read(f) {
+                        Ok(d) => d,
+                        Err(_) => {
+                            idx += workers;
+                            continue;
+                        }
+                    };
+                    let slen = data.len().min(MAX_PER_FILE);
+                    let slice = &data[..slen];
+                    // AVX2 全零快检：命中的垃圾空洞文件直接记账，不再跑直方图/指纹
+                    if let Some(true) = fast_all_zero(slice) {
+                        local.push((idx, slen, true, 0, 0));
+                        idx += workers;
+                        continue;
+                    }
+                    let (hist, fnv) = match gpu_ref {
+                        Some(g) => match gpu::gpu_scan_bytes(g, slice) {
+                            Ok(o) => (o.hist, o.fnv),
+                            Err(_) => {
+                                let (h, fp) = cpu_scan_bytes(slice);
+                                (h, fp)
+                            }
+                        },
+                        None => {
+                            let (h, fp) = cpu_scan_bytes(slice);
+                            (h, fp)
+                        }
+                    };
+                    let ent = gpu::shannon(&hist, slen as u64);
+                    local.push((idx, slen, false, (ent * 1000.0) as u32, fnv));
+                    idx += workers;
+                }
+                local
+            }));
+        }
+        let mut all: Vec<Out> = Vec::new();
+        for h in hs {
+            if let Ok(v) = h.join() {
+                all.extend(v);
+            }
+        }
+        all.sort_by_key(|x| x.0);
+        all
+    });
+
+    let mut analyzed_files = 0u64;
+    let mut analyzed_bytes = 0u64;
+    let mut zero_files = 0u64;
+    let mut zero_bytes = 0u64;
+    let mut low_entropy_bytes = 0u64;
+    let mut duplicate_bytes = 0u64;
+    let mut seen: std::collections::HashMap<(u32, usize), usize> = std::collections::HashMap::new();
+    for (idx, slen, is_zero, ent_x1000, fnv) in &outs {
+        analyzed_files += 1;
+        analyzed_bytes += *slen as u64;
+        if *is_zero {
+            zero_files += 1;
+            zero_bytes += *slen as u64;
+            continue;
+        }
+        if *ent_x1000 < 1500 {
+            low_entropy_bytes += *slen as u64;
+        }
+        let key = (*fnv, *slen);
+        if seen.contains_key(&key) {
+            duplicate_bytes += *slen as u64;
+        } else {
+            seen.insert(key, *idx);
+        }
+    }
+    let el = t0.elapsed().as_secs_f64().max(0.001);
+    let mb = analyzed_bytes as f64 / 1024.0 / 1024.0;
+    let gpu_names: Vec<String> = gpu_list.iter().map(|g| g.name.clone()).collect();
+    let backend = if gpu_n > 0 {
+        format!("GPU×{}（清理加速）: {}", gpu_n, gpu_names.join(" + "))
+    } else {
+        format!("CPU 并行×{workers}（清理加速，AVX2 快检{}）", if cfg!(target_arch = "x86_64") { "可用时启用" } else { "不适用" })
+    };
+    serde_json::json!({
+        "ok": true,
+        "backend": backend,
+        "gpu_count": gpu_n,
+        "multi_gpu": gpu_n >= 2,
+        "gpu_names": gpu_names,
+        "workers": workers,
+        "cpu_threads": cpu_threads,
+        "analyzed_files": analyzed_files,
+        "analyzed_mb": (mb * 100.0).round() / 100.0,
+        "zero_files": zero_files,
+        "zero_bytes": zero_bytes,
+        "low_entropy_bytes": low_entropy_bytes,
+        "duplicate_bytes": duplicate_bytes,
+        "reclaimable_hint_bytes": zero_bytes + duplicate_bytes,
+        "elapsed_ms": (el * 1000.0).round() as u64,
+        "throughput_mbs": (mb / el * 100.0).round() / 100.0,
+    })
+}
+
+/// GPU 加速清理分析（独立入口）：path 留空 = 内置清理目录；传入路径 = 指定目录
+#[no_mangle]
+pub extern "C" fn gpu_cleanup_accel(path: *const c_char, buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        let raw = cstr(path).unwrap_or_default();
+        let roots: Vec<PathBuf> = if raw.trim().is_empty() {
+            rules()
+                .into_iter()
+                .filter_map(|(_, raw, _, _)| expand(&raw))
+                .filter(|p| p.exists())
+                .collect()
+        } else {
+            let p = crate::expand(&raw).unwrap_or_else(|| PathBuf::from(&raw));
+            if !p.exists() {
+                return fail(buf, len, -1, &format!("路径不存在：{}", p.display()));
+            }
+            vec![p]
+        };
+        let v = gpu_cleanup_accel_roots(&roots);
+        let msg = format!(
+            "清理加速分析完成：{} 个文件 / {} MB，全零空洞 {} 字节，重复缓存 {} 字节",
+            v["analyzed_files"], v["analyzed_mb"], v["zero_bytes"], v["duplicate_bytes"]
+        );
+        ok(buf, len, &msg, v)
     })
 }
 

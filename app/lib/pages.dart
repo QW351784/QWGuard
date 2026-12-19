@@ -698,6 +698,14 @@ class _CleanPageState extends State<CleanPage> {
                 .where((e) => e['default_checked'] == true)
                 .map((e) => e['path'].toString()),
           );
+        // 清理加速（GPU 无上限多卡 / CPU 多核 AVX2）分析结果
+        final acc = data['accelerator'];
+        if (acc is Map && acc['ok'] == true) {
+          final zb = (acc['zero_bytes'] as num?)?.toInt() ?? 0;
+          final db = (acc['duplicate_bytes'] as num?)?.toInt() ?? 0;
+          _note = '清理加速：${acc['backend'] ?? '-'} · 分析 ${acc['analyzed_files'] ?? 0} 个文件（${acc['analyzed_mb'] ?? 0} MB）'
+              ' · 全零空洞 ${_size(zb)} · 重复缓存 ${_size(db)} · ${acc['elapsed_ms'] ?? 0} ms';
+        }
       } else {
         _note = res['message']?.toString();
       }
@@ -1033,7 +1041,7 @@ class _ScanPageState extends State<ScanPage> {
         final d = sec['data'] as Map;
         setState(() {
           _scanNetDrives = d['scan_network_drives'] == true;
-          _cloudScan = d['scan_cloud'] != false;
+          _cloudScan = d['cloud_enabled'] == true;
         });
       }
     } catch (_) {}
@@ -1044,6 +1052,142 @@ class _ScanPageState extends State<ScanPage> {
     if (r['success'] != true && mounted) {
       _toastScan('保存失败：${r['message'] ?? '-'}');
     }
+  }
+
+  /// 云查杀设置：沿用之前逆向 PYAS 的云查杀协议（PYAS / VirusTotal / 通用 HTTP 接口），只查 SHA-256、不上传文件。
+  Future<void> _cloudConfigDialog() async {
+    final sec = Api.securitySettings();
+    final d = (sec['success'] == true && sec['data'] is Map)
+        ? (sec['data'] as Map).cast<String, dynamic>()
+        : <String, dynamic>{};
+    var provider = d['cloud_provider']?.toString() ?? 'pyas';
+    var scope = d['cloud_scope']?.toString() ?? 'executables';
+    var keySet = d['cloud_api_key_set'] == true;
+    var msg = '只发送 SHA-256 哈希，不发文件名、路径和文件内容；结果缓存 24 小时。';
+    final epCtrl = TextEditingController(text: d['cloud_endpoint']?.toString() ?? '');
+    final keyCtrl = TextEditingController();
+    final maxCtrl = TextEditingController(text: '${d['cloud_max_files'] ?? 40}');
+    final toCtrl = TextEditingController(text: '${d['cloud_timeout_secs'] ?? 8}');
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setS) {
+        Future<void> save(String k, Object v) async {
+          final r = Api.securitySet(k, v);
+          if (r['success'] != true && ctx.mounted) {
+            setS(() => msg = '保存失败：${r['message'] ?? '-'}');
+          }
+        }
+        return AlertDialog(
+          title: const Text('云查杀设置', style: TextStyle(fontSize: 16)),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('服务商', style: TextStyle(fontSize: 12)),
+                DropdownButton<String>(
+                  value: provider,
+                  isExpanded: true,
+                  items: const [
+                    DropdownMenuItem(value: 'virustotal', child: Text('VirusTotal v3（/files/{sha256}）', style: TextStyle(fontSize: 12))),
+                    DropdownMenuItem(value: 'pyas', child: Text('PYAS 云查杀（/api/report/{sha256}）', style: TextStyle(fontSize: 12))),
+                    DropdownMenuItem(value: 'generic', child: Text('通用 HTTP 接口（{endpoint}/{sha256}）', style: TextStyle(fontSize: 12))),
+                  ],
+                  onChanged: (v) async {
+                    if (v == null) return;
+                    setS(() => provider = v);
+                    await save('cloud_provider', v);
+                  },
+                ),
+                const SizedBox(height: 6),
+                TextField(
+                  controller: epCtrl,
+                  decoration: const InputDecoration(labelText: '接口地址（留空用服务商默认）', isDense: true),
+                  style: const TextStyle(fontSize: 12),
+                  onSubmitted: (v) => save('cloud_endpoint', v.trim()),
+                ),
+                const SizedBox(height: 6),
+                TextField(
+                  controller: keyCtrl,
+                  obscureText: true,
+                  decoration: InputDecoration(labelText: keySet ? 'API Key（已设置，留空不变）' : 'API Key', isDense: true),
+                  style: const TextStyle(fontSize: 12),
+                  onSubmitted: (v) {
+                    if (v.trim().isNotEmpty) save('cloud_api_key', v.trim());
+                  },
+                ),
+                const SizedBox(height: 6),
+                const Text('查询范围', style: TextStyle(fontSize: 12)),
+                DropdownButton<String>(
+                  value: scope,
+                  isExpanded: true,
+                  items: const [
+                    DropdownMenuItem(value: 'executables', child: Text('仅 PE 可执行文件（默认）', style: TextStyle(fontSize: 12))),
+                    DropdownMenuItem(value: 'suspicious', child: Text('仅本地引擎判可疑的文件', style: TextStyle(fontSize: 12))),
+                    DropdownMenuItem(value: 'all', child: Text('全部文件（仍只发哈希）', style: TextStyle(fontSize: 12))),
+                    DropdownMenuItem(value: 'off', child: Text('关闭查询（保留配置）', style: TextStyle(fontSize: 12))),
+                  ],
+                  onChanged: (v) async {
+                    if (v == null) return;
+                    setS(() => scope = v);
+                    await save('cloud_scope', v);
+                  },
+                ),
+                Row(children: [
+                  Expanded(
+                    child: TextField(
+                      controller: maxCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(labelText: '单次上限(1-200)', isDense: true),
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      controller: toCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(labelText: '超时秒(3-30)', isDense: true),
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ),
+                ]),
+                const SizedBox(height: 8),
+                Text(msg, style: const TextStyle(fontSize: 11, height: 1.4)),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () async {
+                final r = await Native.cloudTestAsync();
+                if (!ctx.mounted) return;
+                setS(() => msg = '${r['success'] == true ? '测试通过：' : '测试失败：'}${r['message'] ?? '-'}');
+              },
+              child: const Text('测试连接'),
+            ),
+            TextButton(
+              onPressed: () async {
+                await save('cloud_endpoint', epCtrl.text.trim());
+                if (keyCtrl.text.trim().isNotEmpty) {
+                  await save('cloud_api_key', keyCtrl.text.trim());
+                  keySet = true;
+                }
+                await save('cloud_max_files', int.tryParse(maxCtrl.text.trim()) ?? 40);
+                await save('cloud_timeout_secs', int.tryParse(toCtrl.text.trim()) ?? 8);
+                if (!ctx.mounted) return;
+                setS(() => msg = '已保存');
+                await _loadScanOpts();
+                if (ctx.mounted) Navigator.of(ctx).pop();
+              },
+              child: const Text('保存'),
+            ),
+            TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('关闭')),
+          ],
+        );
+      }),
+    );
   }
 
   Future<void> _loadWl() async {
@@ -1158,7 +1302,7 @@ class _ScanPageState extends State<ScanPage> {
             'message': '$scope · $scanFilesLabel $files $itemsLabel'
                 '${canceled ? " · $abortedLabel" : ""}'
                 '${infected ? " · $threatLabel ${threats.length} $itemsLabel" : " · $noThreatLabel"}'
-                '${d['cloud_scan'] == true && (d['cloud_status']?.toString() ?? '').isNotEmpty ? " · 云查杀：${d['cloud_status']}" : ""}',
+                '${d['cloud'] is Map && ((d['cloud'] as Map)['message']?.toString() ?? '').isNotEmpty ? " · ${(d['cloud'] as Map)['message']}" : ""}',
             'infected': infected,
             'threats': threats,
           });
@@ -1734,8 +1878,15 @@ class _ScanPageState extends State<ScanPage> {
                             ? null
                             : (v) {
                                 setState(() => _cloudScan = v);
-                                _setScanOpt('scan_cloud', v);
+                                _setScanOpt('cloud_enabled', v);
                               },
+                      ),
+                      IconButton(
+                        tooltip: '云查杀设置（PYAS / VirusTotal / 通用接口）',
+                        icon: const Icon(Icons.cloud_queue_rounded, size: 18),
+                        onPressed: _busy ? null : () => _cloudConfigDialog(),
+                        padding: const EdgeInsets.only(left: 2),
+                        constraints: const BoxConstraints(),
                       ),
                     ],
                   ],
@@ -2655,10 +2806,10 @@ class _ToolsPageState extends State<ToolsPage> {
     ('进程优先级', Icons.low_priority_rounded, 'Windows 6 档优先级，主程序默认高（第 2 档）', '系统优化'),
     ('内核防护', Icons.security_rounded, '内核态进程回调、拦截名单与安装进度', '系统优化'),
     ('GPU 降耗', Icons.battery_saver_rounded, '按程序设省电显卡偏好并测 GPU 占用', '系统优化'),
-    ('多 GPU 调度', Icons.memory_rounded, '多显卡枚举、逐卡监控与并行分工方案', '系统优化'),
-    ('GPU 能力探测', Icons.grain_rounded, '全部后端、独显+核显双显卡、计算特性与上限', '硬件检测'),
+    ('多 GPU 调度', Icons.memory_rounded, '多显卡（不限张数）枚举、逐卡监控与并行分工', '系统优化'),
+    ('GPU 能力探测', Icons.grain_rounded, '全部后端、多显卡（不限张数）、计算特性与上限', '硬件检测'),
     ('音量/亮度条', Icons.tune_rounded, '鸿蒙式光粒跟随音量条与亮度条', '系统优化'),
-    ('GPU 加速查杀', Icons.bolt_rounded, '计算着色器预筛高熵/加壳文件，再深度复核', '系统优化'),
+    ('GPU 加速查杀', Icons.bolt_rounded, '多显卡并行计算预筛高熵/加壳，再深度复核', '系统优化'),
     ('烤机压力测试', Icons.local_fire_department_rounded, 'CPU+内存+GPU 满载压测，看算力与温度', '硬件检测'),
     ('内存 SPD', Icons.view_week_rounded, '插槽/容量/频率/厂商/型号/电压/序列号', '硬件检测'),
     ('硬件报告导出', Icons.description_rounded, 'HWiNFO 级 HTML 报告一键导出', '硬件检测'),
@@ -3675,7 +3826,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       builder: (_) => QDialog(
         icon: Icons.memory_rounded,
         title: 'QW 安全电脑管家 · 多 GPU 调度',
-        body: '枚举全部显卡与逐卡负载，生成主渲染 + 副卡并行计算/查杀的分工方案。',
+        body: '枚举全部显卡（不限张数）与逐卡负载，生成主渲染 + 多卡并行计算/查杀的分工方案。',
         okText: '知道了',
         child: SelectableText(b.toString(), style: const TextStyle(fontSize: 12, height: 1.6)),
       ),
@@ -3788,7 +3939,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       builder: (_) => QDialog(
         icon: Icons.grain_rounded,
         title: 'QW 安全电脑管家 · GPU 能力与指令集',
-        body: '跨 DX12 / Vulkan / Metal / GLES 枚举全部显卡，列出计算特性与上限；双显卡时 GPU 加速查杀会双卡并行。',
+        body: '跨 DX12 / Vulkan / Metal / GLES 枚举全部显卡（不限张数），列出计算特性与上限；GPU 加速查杀与清理加速会按全部显卡并行。',
         okText: '知道了',
         child: SelectableText(b.toString(), style: const TextStyle(fontSize: 12, height: 1.6)),
       ),

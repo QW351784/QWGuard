@@ -103,8 +103,8 @@ pub fn enumerate_caps() -> Vec<GpuCap> {
     out
 }
 
-/// 初始化全部可用硬件 GPU（最多 max 张卡），双显卡/多显卡时各卡各建一个设备并行计算。
-pub fn init_all(max: usize) -> Vec<GpuCtx> {
+/// 初始化全部可用硬件 GPU（不设张数上限），多显卡时每张卡各建一个设备并行计算。
+pub fn init_all() -> Vec<GpuCtx> {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::default());
     let mut seen = std::collections::HashSet::new();
     let mut adapters: Vec<wgpu::Adapter> = Vec::new();
@@ -120,7 +120,7 @@ pub fn init_all(max: usize) -> Vec<GpuCtx> {
     }
     adapters.sort_by_key(|a| type_rank(&format!("{:?}", a.get_info().device_type)));
     let mut out = Vec::new();
-    for a in adapters.into_iter().take(max.max(1)) {
+    for a in adapters.into_iter() {
         let info = a.get_info();
         let name = format!("{} [{:?}]", info.name, info.backend);
         if let Ok((device, queue)) = block_on(a.request_device(
