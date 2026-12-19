@@ -288,6 +288,18 @@ class Native {
   static Future<Map<String, dynamic>> defenseAuditAsync() =>
       Isolate.run(() => defenseAudit());
 
+  /// 断网修复 / 漏洞扫描 / 弹窗拦截
+  static Map<String, dynamic> netRepair() =>
+      _callBuf('net_repair', cap: 65536) ?? <String, dynamic>{};
+  static Future<Map<String, dynamic>> netRepairAsync() =>
+      Isolate.run(() => netRepair());
+  static Map<String, dynamic> vulnScan() =>
+      _callBuf('vuln_scan', cap: 65536) ?? <String, dynamic>{};
+  static Future<Map<String, dynamic>> vulnScanAsync() =>
+      Isolate.run(() => vulnScan());
+  static Map<String, dynamic> popupBlocker(int doClose) =>
+      _callBufInt1('popup_blocker', doClose);
+
   static Map<String, dynamic> _callBufInt1(String fn, int arg) {
     final l = lib;
     if (l == null) {

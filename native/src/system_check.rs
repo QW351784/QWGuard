@@ -61,7 +61,7 @@ fn finish(checks: Vec<Value>, note: &str) -> Value {
         .filter(|c| {
             let st = c.get("status").and_then(|x| x.as_str()).unwrap_or("pass");
             let id = c.get("id").and_then(|x| x.as_str()).unwrap_or("");
-            st != "pass" && matches!(id, "hosts" | "proxy" | "appinit" | "exe_assoc")
+            st != "pass" && matches!(id, "hosts" | "proxy" | "appinit" | "exe_assoc" | "restrict")
         })
         .filter_map(|c| c.get("id").and_then(|x| x.as_str()).map(|x| x.to_string()))
         .collect();
@@ -228,6 +228,38 @@ try {
 try { $o.dns=@(Get-DnsClientServerAddress -ErrorAction Stop | Where-Object { $_.ServerAddresses } | ForEach-Object { [string]$_.InterfaceAlias + ': ' + ($_.ServerAddresses -join ',') } | Select-Object -First 20) } catch { $o.dns=@() }
 try { $o.boot=@((Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager' -Name BootExecute -ErrorAction Stop).BootExecute) } catch { $o.boot=@() }
 try { $o.ie_home=[string](Get-ItemProperty 'HKCU:\Software\Microsoft\Internet Explorer\Main' -Name 'Start Page' -ErrorAction Stop).'Start Page' } catch { $o.ie_home=$null }
+$rp=@()
+$rkeys=[ordered]@{
+  'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\System'=@('DisableTaskMgr','DisableRegistryTools','DisableCMD','DisableLockWorkstation');
+  'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer'=@('NoRun','NoControlPanel','NoFolderOptions','NoDesktop','NoViewContextMenu');
+  'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'=@('DisableTaskMgr','DisableRegistryTools','DisableCMD')
+}
+foreach($k in $rkeys.Keys){
+  try { $pp=Get-ItemProperty $k -ErrorAction Stop; foreach($n in $rkeys[$k]){ $vv=$pp.$n; if($null -ne $vv -and [int]$vv -ne 0){ $rp += [pscustomobject]@{key=[string]$k; name=[string]$n; value=[int]$vv} } } } catch {}
+}
+$o.restrict=@($rp)
+$bh=@()
+foreach($root in @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\Browser Helper Objects','HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Explorer\Browser Helper Objects','HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Browser Helper Objects')){
+  try { foreach($k in Get-ChildItem $root -ErrorAction Stop){ $nm=(Get-ItemProperty $k.PSPath -ErrorAction SilentlyContinue).'(default)'; if($nm){ $bh += [string]$nm } else { $bh += [string]$k.PSChildName } } } catch {}
+}
+$o.bho=@($bh | Select-Object -Unique -First 20)
+$sl=@()
+try {
+  $ws=New-Object -ComObject WScript.Shell
+  $ldirs=@([Environment]::GetFolderPath('Desktop'), (Join-Path $env:PUBLIC 'Desktop'), [Environment]::GetFolderPath('Programs'))
+  foreach($ld in $ldirs){
+    if(-not $ld -or -not (Test-Path -LiteralPath $ld)){ continue }
+    foreach($lf in Get-ChildItem -LiteralPath $ld -Filter *.lnk -Recurse -ErrorAction SilentlyContinue | Select-Object -First 160){
+      try {
+        $sc=$ws.CreateShortcut($lf.FullName); $tp=[string]$sc.TargetPath; $ar=[string]$sc.Arguments
+        $low=($tp+' '+$ar).ToLowerInvariant()
+        $bad=($low -match '\\temp\\') -or ($low -match '\\downloads\\') -or ($low -match 'http://' ) -or ($low -match 'https://') -or ($low -match 'powershell') -or ($low -match 'cmd.exe /c') -or ($low -match 'wscript') -or ($low -match 'mshta')
+        if($bad){ $sl += [pscustomobject]@{name=[string]$lf.Name; target=[string]$tp; args=[string]$ar} }
+      } catch {}
+    }
+  }
+} catch {}
+$o.shortcuts=@($sl | Select-Object -First 20)
 $o | ConvertTo-Json -Depth 6 -Compress
 "#;
 
@@ -508,6 +540,76 @@ $o | ConvertTo-Json -Depth 6 -Compress
         push_check(&mut checks, "ie_home", "IE / 系统默认主页", "unknown", "low", 5, "读取失败".into(), "在系统设置中确认默认主页");
     }
 
+    // 系统限制策略（PYAS/腾讯系统修复项：任务管理器/注册表/CMD/文件夹选项等被策略禁用）
+    let mut restrict = Vec::new();
+    if let Some(arr) = v.get("restrict").and_then(|x| x.as_array()) {
+        for e in arr {
+            let name = e.get("name").and_then(|x| x.as_str()).unwrap_or("?");
+            let val = e.get("value").and_then(|x| x.as_i64()).unwrap_or(0);
+            restrict.push(format!("{name}={val}"));
+        }
+    }
+    if restrict.is_empty() {
+        push_check(&mut checks, "restrict", "系统限制策略", "pass", "low", 10, "未发现任务管理器/注册表/CMD 等被策略禁用".into(), "保持默认");
+    } else {
+        push_check(
+            &mut checks,
+            "restrict",
+            "系统限制策略",
+            "warn",
+            "medium",
+            10,
+            format!("发现被启用的限制策略：{}", restrict.iter().take(6).cloned().collect::<Vec<_>>().join("；")),
+            "若不是管理员有意配置，可一键修复清除对应策略值",
+        );
+    }
+
+    // 浏览器帮助对象 BHO（IE/资源管理器插件）
+    let bho: Vec<String> = v
+        .get("bho")
+        .and_then(|x| x.as_array())
+        .map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect())
+        .unwrap_or_default();
+    if bho.is_empty() {
+        push_check(&mut checks, "bho", "浏览器插件 BHO", "pass", "low", 5, "未发现 Browser Helper Objects".into(), "保持默认");
+    } else {
+        push_check(
+            &mut checks,
+            "bho",
+            "浏览器插件 BHO",
+            "warn",
+            "low",
+            5,
+            format!("发现 {} 个 BHO：{}", bho.len(), bho.iter().take(4).cloned().collect::<Vec<_>>().join("；")),
+            "确认插件来源；不认识的可在 IE/系统「管理加载项」中禁用后复核",
+        );
+    }
+
+    // 桌面/开始菜单快捷方式劫持
+    let mut bad_links = Vec::new();
+    if let Some(arr) = v.get("shortcuts").and_then(|x| x.as_array()) {
+        for e in arr {
+            let nm = e.get("name").and_then(|x| x.as_str()).unwrap_or("?");
+            let tp = e.get("target").and_then(|x| x.as_str()).unwrap_or("");
+            let ar = e.get("args").and_then(|x| x.as_str()).unwrap_or("");
+            bad_links.push(format!("{nm} -> {tp} {ar}").trim().to_string());
+        }
+    }
+    if bad_links.is_empty() {
+        push_check(&mut checks, "shortcut", "快捷方式劫持检查", "pass", "low", 10, "桌面/开始菜单快捷方式目标未见异常".into(), "保持默认");
+    } else {
+        push_check(
+            &mut checks,
+            "shortcut",
+            "快捷方式劫持检查",
+            "warn",
+            "medium",
+            10,
+            format!("发现可疑快捷方式：{}", bad_links.iter().take(3).cloned().collect::<Vec<_>>().join("；")),
+            "确认快捷方式是否为本人创建；可疑项请删除重建并全盘查杀",
+        );
+    }
+
     finish(checks, "只读体检，不会修改 hosts/注册表；修复建议需用户手动确认或使用系统工具")
 }
 
@@ -580,7 +682,10 @@ $regs = [ordered]@{
   'internet_settings.reg'='HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings';
   'appinit.reg'='HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Windows';
   'exe_assoc.reg'='HKCR\.exe';
-  'exefile_cmd.reg'='HKCR\exefile\shell\open\command'
+  'exefile_cmd.reg'='HKCR\exefile\shell\open\command';
+  'policy_system.reg'='HKCU\Software\Microsoft\Windows\CurrentVersion\Policies\System';
+  'policy_explorer.reg'='HKCU\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer';
+  'policy_system_hklm.reg'='HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
 }
 foreach($k in $regs.Keys){
   try { & reg.exe export $regs[$k] (Join-Path $b $k) /y *> $null } catch {}
@@ -632,6 +737,18 @@ if($env:QW_FIX_EXE -eq '1'){
     else { $res += [pscustomobject]@{id='exe_assoc'; ok=$false; error=("reg.exe exit $e1/$e2，可能需要管理员权限")} }
   } catch { $res += [pscustomobject]@{id='exe_assoc'; ok=$false; error=$_.Exception.Message} }
 }
+if($env:QW_FIX_RESTRICT -eq '1'){
+  $rnames=[ordered]@{
+    'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\System'=@('DisableTaskMgr','DisableRegistryTools','DisableCMD','DisableLockWorkstation');
+    'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer'=@('NoRun','NoControlPanel','NoFolderOptions','NoDesktop','NoViewContextMenu');
+    'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'=@('DisableTaskMgr','DisableRegistryTools','DisableCMD')
+  }
+  $okr=$true; $er=''
+  foreach($k in $rnames.Keys){
+    try { foreach($n in $rnames[$k]){ Remove-ItemProperty -Path $k -Name $n -ErrorAction SilentlyContinue } } catch { $okr=$false; $er=$_.Exception.Message }
+  }
+  $res += [pscustomobject]@{id='restrict'; ok=$okr; error=$er}
+}
 try { & ipconfig.exe /flushdns *> $null; $res += [pscustomobject]@{id='flush_dns'; ok=$true} } catch { $res += [pscustomobject]@{id='flush_dns'; ok=$false; error=$_.Exception.Message} }
 $res | ConvertTo-Json -Compress -Depth 4
 "#;
@@ -639,12 +756,14 @@ $res | ConvertTo-Json -Compress -Depth 4
     let fix_proxy = repairable.iter().any(|x| x == "proxy");
     let fix_appinit = repairable.iter().any(|x| x == "appinit");
     let fix_exe = repairable.iter().any(|x| x == "exe_assoc");
+    let fix_restrict = repairable.iter().any(|x| x == "restrict");
     let out = crate::proc::ps(script)
         .env("QW_BACKUP_DIR", &backup)
         .env("QW_FIX_HOSTS", if fix_hosts { "1" } else { "0" })
         .env("QW_FIX_PROXY", if fix_proxy { "1" } else { "0" })
         .env("QW_FIX_APPINIT", if fix_appinit { "1" } else { "0" })
         .env("QW_FIX_EXE", if fix_exe { "1" } else { "0" })
+        .env("QW_FIX_RESTRICT", if fix_restrict { "1" } else { "0" })
         .output();
     let stdout = out.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
     let parsed: Value = serde_json::from_str(&stdout).unwrap_or_else(|_| json!([]));

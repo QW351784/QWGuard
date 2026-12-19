@@ -151,6 +151,10 @@ class Api {
       Native.systemCheckAsync();
   static Future<Map<String, dynamic>> systemRepair() =>
       Native.systemRepairAsync();
+  static Future<Map<String, dynamic>> netRepair() => Native.netRepairAsync();
+  static Future<Map<String, dynamic>> vulnScan() => Native.vulnScanAsync();
+  static Map<String, dynamic> popupBlocker(bool doClose) =>
+      Native.popupBlocker(doClose ? 1 : 0);
   static Future<Map<String, dynamic>> trustRecheck() =>
       Native.trustRecheckAsync();
 

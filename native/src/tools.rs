@@ -146,17 +146,86 @@ fn is_self_file(p: &Path) -> bool {
 /// 系统关键位置，禁止粉碎——防止手滑把系统删了
 /// 只在入口判一次（路径数量有限），不跟着递归跑
 
-/// 尝试解除占用：rename 探测三次，成功就说明句柄已经放开
+/// 尝试解除占用：清掉只读/系统/隐藏属性，再 rename 探测；最多重试 5 次。
+/// 参考 360 FileSmasher / 火绒 fileshred 的“先解锁再粉碎”流程。
 fn try_unlock(path: &Path) -> bool {
-    for _ in 0..3 {
-        let tmp = path.with_extension("qwtmp");
+    if let Ok(meta) = fs::metadata(path) {
+        let mut perm = meta.permissions();
+        if perm.readonly() {
+            #[allow(clippy::permissions_set_readonly_false)]
+            perm.set_readonly(false);
+            let _ = fs::set_permissions(path, perm);
+        }
+    }
+    #[cfg(windows)]
+    {
+        let p = path.to_string_lossy().replace('\'', "''");
+        let _ = crate::proc::cmd("attrib")
+            .args(["-R", "-S", "-H", &p])
+            .output();
+    }
+    let stem = path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| "qw".into());
+    let parent = path.parent().unwrap_or_else(|| Path::new("."));
+    for i in 0..5u32 {
+        let tmp = parent.join(format!(".{}.qwtmp{}-{}", stem, std::process::id(), i));
         if fs::rename(path, &tmp).is_ok() {
             let _ = fs::rename(&tmp, path);
             return true;
         }
-        std::thread::sleep(std::time::Duration::from_millis(350));
+        std::thread::sleep(std::time::Duration::from_millis(300 + u64::from(i) * 150));
     }
     false
+}
+
+fn shred_seed(len: u64, pass: u8) -> u64 {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let t = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0x9e3779b97f4a7c15);
+    t ^ (len.wrapping_mul(0x100000001b3)) ^ (u64::from(pass) << 32) ^ u64::from(std::process::id())
+}
+
+fn fill_pass(buf: &mut [u8], pass: u8, passes: u8, state: &mut u64, offset: u64) {
+    // 1 遍：随机；2 遍：0x00 + 随机；3 遍及以上：随机 + 0xFF + 0x00 + 多遍随机。
+    // 每遍都用 xorshift64* 产生不可预测字节，比固定 251 取模更难恢复。
+    let kind = if pass == 0 && passes >= 3 {
+        1
+    } else if pass == 1 && passes >= 3 {
+        2
+    } else if pass == 0 && passes == 2 {
+        3
+    } else {
+        0
+    };
+    match kind {
+        1 => buf.fill(0xFF),
+        2 => buf.fill(0x00),
+        3 => buf.fill(0x00),
+        _ => {
+            let mut i = 0;
+            while i < buf.len() {
+                // xorshift64*
+                let mut x = *state;
+                x ^= x >> 12;
+                x ^= x << 25;
+                x ^= x >> 27;
+                *state = x;
+                let mut v = x.wrapping_mul(0x2545F4914F6CDD1D) ^ offset.wrapping_add(i as u64);
+                for _ in 0..8 {
+                    if i >= buf.len() {
+                        break;
+                    }
+                    buf[i] = (v & 0xff) as u8;
+                    v >>= 8;
+                    i += 1;
+                }
+            }
+        }
+    }
 }
 
 fn shred_file(path: &Path, passes: u8) -> Result<u64, String> {
@@ -174,30 +243,61 @@ fn shred_file(path: &Path, passes: u8) -> Result<u64, String> {
         .write(true)
         .open(path)
         .map_err(|e| format!("打不开（可能被占用）: {e}"))?;
-    let mut buf = vec![0u8; 65536];
+    let mut buf = vec![0u8; 256 * 1024];
 
     for pass in 0..passes {
         f.seek(SeekFrom::Start(0))
             .map_err(|e| format!("定位失败: {e}"))?;
+        let mut state = shred_seed(len, pass) | 1;
         let mut written = 0u64;
         while written < len {
             let chunk = ((len - written) as usize).min(buf.len());
-            for (i, slot) in buf.iter_mut().enumerate().take(chunk) {
-                *slot = match pass {
-                    0 => 0x00,
-                    1 => 0xFF,
-                    _ => ((written + i as u64) % 251) as u8,
-                };
-            }
+            fill_pass(&mut buf[..chunk], pass, passes, &mut state, written);
             f.write_all(&buf[..chunk])
                 .map_err(|e| format!("写入失败: {e}"))?;
             written += chunk as u64;
         }
         let _ = f.sync_all();
     }
+    // 最后一层：截断长度并打乱文件名，降低按文件名/长度“再生”或定向恢复的概率。
+    let _ = f.set_len(0);
+    let _ = f.sync_all();
     drop(f);
-    fs::remove_file(path).map_err(|e| format!("删除失败: {e}"))?;
+
+    let seed = shred_seed(len, passes);
+    let renamed = path.with_file_name(format!(".qw-wipe-{seed:016x}"));
+    let target = if fs::rename(path, &renamed).is_ok() {
+        renamed
+    } else {
+        path.to_path_buf()
+    };
+    fs::remove_file(&target).map_err(|e| format!("删除失败: {e}"))?;
+    if target.exists() {
+        return Err("删除后文件仍存在".into());
+    }
     Ok(len)
+}
+
+fn dry_walk(path: &Path, depth: u8, files: &mut u64, bytes: &mut u64) {
+    if depth > 64 {
+        return;
+    }
+    let Ok(meta) = fs::symlink_metadata(path) else { return };
+    if meta.file_type().is_symlink() || crate::util::is_reparse(&meta) {
+        return;
+    }
+    if meta.is_file() {
+        if !is_self_file(path) {
+            *files += 1;
+            *bytes += meta.len();
+        }
+        return;
+    }
+    if let Ok(rd) = fs::read_dir(path) {
+        for e in rd.flatten() {
+            dry_walk(&e.path(), depth + 1, files, bytes);
+        }
+    }
 }
 
 fn shred_walk(
@@ -217,7 +317,7 @@ fn shred_walk(
         failed.push(format!("{}: 不存在", path.display()));
         return;
     };
-    if meta.file_type().is_symlink() {
+    if meta.file_type().is_symlink() || crate::util::is_reparse(&meta) {
         return;
     }
     if meta.is_file() {
@@ -244,6 +344,25 @@ fn shred_walk(
         }
     }
     let _ = fs::remove_dir(path);
+}
+
+fn record_shred_history(files: u64, bytes: u64, passes: u8, failed: usize) -> String {
+    use std::io::Write as _;
+    let dir = cfg_dir();
+    let _ = fs::create_dir_all(&dir);
+    let file = dir.join("shred_history.jsonl");
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(&file) {
+        let _ = writeln!(
+            f,
+            "{}",
+            json!({"ts": ts, "files": files, "bytes": bytes, "passes": passes, "failed": failed})
+        );
+    }
+    file.to_string_lossy().to_string()
 }
 
 /// 粉碎入口：接受 JSON 数组，元素可以是文件或目录
@@ -281,21 +400,25 @@ pub extern "C" fn shredder_run(
                 continue;
             }
             if dry_run != 0 {
-                let Ok(meta) = fs::symlink_metadata(&path) else {
+                if !path.exists() {
                     failed.push(format!("{item}: 不存在"));
                     continue;
-                };
+                }
                 if is_self_file(&path) {
                     failed.push(format!("{item}: 本程序自己的文件，拒绝粉碎"));
                     continue;
                 }
-                done += 1;
-                bytes += if meta.is_file() { meta.len() } else { 0 };
+                dry_walk(&path, 0, &mut done, &mut bytes);
                 continue;
             }
             shred_walk(&path, p, 0, &mut done, &mut bytes, &mut failed);
         }
 
+        let history = if dry_run == 0 {
+            record_shred_history(done, bytes, p, failed.len())
+        } else {
+            String::new()
+        };
         ok(
             buf,
             len,
@@ -309,9 +432,148 @@ pub extern "C" fn shredder_run(
                 "bytes": bytes,
                 "passes": p,
                 "failed": failed,
-                "dry_run": dry_run != 0
+                "dry_run": dry_run != 0,
+                "history_file": history
             }),
         )
+    })
+}
+
+// ================= 断网修复 =================
+
+/// 断网修复：刷新 DNS、清空 ARP、重置 WinHTTP 代理、重置 Winsock 与 TCP/IP 栈，
+/// 并重新续约 DHCP。修改网络栈后部分系统需要重启才完全生效。
+#[no_mangle]
+pub extern "C" fn net_repair(buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        #[cfg(windows)]
+        {
+            if let Err(e) = crate::security::require_admin("断网修复") {
+                return fail(buf, len, -5, &e);
+            }
+            let script = r#"
+$ProgressPreference='SilentlyContinue'
+$res=@()
+function Add($id,$ok,$note){ $script:res += [pscustomobject]@{id=$id; ok=$ok; note=$note} }
+try { & ipconfig.exe /flushdns *> $null; Add 'flush_dns' ($LASTEXITCODE -eq 0) '' } catch { Add 'flush_dns' $false $_.Exception.Message }
+try { & netsh.exe winhttp reset proxy *> $null; Add 'winhttp_proxy' ($LASTEXITCODE -eq 0) '' } catch { Add 'winhttp_proxy' $false $_.Exception.Message }
+try { & netsh.exe int ip reset *> $null; Add 'tcpip_reset' ($LASTEXITCODE -eq 0) '可能需要重启' } catch { Add 'tcpip_reset' $false $_.Exception.Message }
+try { & netsh.exe winsock reset *> $null; Add 'winsock_reset' ($LASTEXITCODE -eq 0) '可能需要重启' } catch { Add 'winsock_reset' $false $_.Exception.Message }
+try { & arp.exe -d *> $null; Add 'arp_flush' ($LASTEXITCODE -eq 0) '' } catch { Add 'arp_flush' $false $_.Exception.Message }
+try { & ipconfig.exe /renew *> $null; Add 'dhcp_renew' ($LASTEXITCODE -eq 0) '' } catch { Add 'dhcp_renew' $false $_.Exception.Message }
+$res | ConvertTo-Json -Compress -Depth 4
+"#;
+            let out = crate::proc::ps(script).output();
+            let stdout = out
+                .as_ref()
+                .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+                .unwrap_or_default();
+            let parsed: serde_json::Value = serde_json::from_str(&stdout).unwrap_or_else(|_| json!([]));
+            let actions: serde_json::Value = match parsed {
+                serde_json::Value::Array(_) => parsed,
+                serde_json::Value::Object(_) => json!([parsed]),
+                _ => json!([]),
+            };
+            let ok_count = actions
+                .as_array()
+                .map(|a| a.iter().filter(|x| x["ok"] == true).count())
+                .unwrap_or(0);
+            ok(
+                buf,
+                len,
+                "断网修复完成（部分项目需重启生效）",
+                json!({"actions": actions, "ok_count": ok_count, "reboot_recommended": true}),
+            )
+        }
+        #[cfg(not(windows))]
+        {
+            fail(buf, len, -3, "断网修复仅支持 Windows")
+        }
+    })
+}
+
+// ================= 漏洞扫描 =================
+
+/// 漏洞/安全基线扫描：系统构建与补丁时间、SMBv1、UAC、防火墙、Guest 账户、
+/// 远程桌面、自动更新、Defender 实时防护等。只读扫描，不修改系统。
+#[no_mangle]
+pub extern "C" fn vuln_scan(buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        #[cfg(windows)]
+        {
+            let script = r#"
+$ProgressPreference='SilentlyContinue'
+$items=@()
+function C($id,$name,$status,$sev,$detail,$rec){ $script:items += [pscustomobject]@{id=$id; name=$name; status=$status; severity=$sev; detail=$detail; recommendation=$rec} }
+try {
+  $os=Get-CimInstance Win32_OperatingSystem -ErrorAction Stop
+  $build=[int]$os.BuildNumber
+  if($build -lt 10240){ C 'os_build' '系统版本' 'fail' 'high' ("Windows 构建 "+$build+" 过旧") '升级到 Windows 10/11 受支持版本' }
+  elseif($build -lt 17763){ C 'os_build' '系统版本' 'warn' 'medium' ("Windows 构建 "+$build+" 已停止支持") '升级到 Windows 10 1809 及以上' }
+  else { C 'os_build' '系统版本' 'pass' 'low' ($os.Caption+' 构建 '+$build) '保持系统更新' }
+} catch { C 'os_build' '系统版本' 'unknown' 'low' '读取系统版本失败' '手动确认 Windows 更新' }
+try {
+  $hf=Get-HotFix -ErrorAction Stop | Where-Object { $_.InstalledOn } | Sort-Object InstalledOn -Descending | Select-Object -First 1
+  if($hf){ $days=[int]((Get-Date)-$hf.InstalledOn).TotalDays; if($days -gt 90){ C 'patch_age' '系统补丁' 'warn' 'medium' ("最近补丁 "+$hf.HotFixID+" 已 "+$days+" 天") '打开 Windows 更新安装最新累积更新' } else { C 'patch_age' '系统补丁' 'pass' 'low' ("最近补丁 "+$hf.HotFixID+"，"+$days+" 天前") '保持自动更新' } }
+  else { C 'patch_age' '系统补丁' 'warn' 'medium' '未读取到补丁安装记录' '打开 Windows 更新检查更新' }
+} catch { C 'patch_age' '系统补丁' 'unknown' 'low' '读取补丁记录失败' '手动打开 Windows 更新' }
+try {
+  $s=(Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\LanmanServer\Parameters' -Name SMB1 -ErrorAction SilentlyContinue).SMB1
+  if($s -eq 1){ C 'smb1' 'SMBv1 协议' 'fail' 'high' 'SMBv1 已启用' '在 Windows 功能中关闭 SMB 1.0/CIFS 文件共享支持' } else { C 'smb1' 'SMBv1 协议' 'pass' 'low' 'SMBv1 未启用' '保持关闭' }
+} catch { C 'smb1' 'SMBv1 协议' 'unknown' 'low' '读取 SMB1 配置失败' '确认 SMB 1.0 功能已关闭' }
+try {
+  $u=(Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' -Name EnableLUA -ErrorAction Stop).EnableLUA
+  if([int]$u -eq 0){ C 'uac' '用户账户控制 UAC' 'fail' 'high' 'UAC 已关闭' '在控制面板中把 UAC 调到默认或更高' } else { C 'uac' '用户账户控制 UAC' 'pass' 'low' 'UAC 已启用' '保持开启' }
+} catch { C 'uac' '用户账户控制 UAC' 'unknown' 'low' '读取 UAC 失败' '手动确认 UAC 设置' }
+try {
+  $fw=@(Get-NetFirewallProfile -ErrorAction Stop | Where-Object { -not $_.Enabled })
+  if($fw.Count -gt 0){ C 'firewall' 'Windows 防火墙' 'warn' 'medium' ("已关闭的配置文件："+($fw.Name -join ',')) '在 Windows 安全中心重新开启防火墙' } else { C 'firewall' 'Windows 防火墙' 'pass' 'low' '防火墙配置均已启用' '保持开启' }
+} catch { C 'firewall' 'Windows 防火墙' 'unknown' 'low' '读取防火墙状态失败' '手动检查 Windows 安全中心' }
+try {
+  $g=Get-LocalUser -Name Guest -ErrorAction Stop
+  if($g.Enabled){ C 'guest' '来宾账户 Guest' 'warn' 'medium' 'Guest 账户已启用' '在本地用户管理中禁用 Guest' } else { C 'guest' '来宾账户 Guest' 'pass' 'low' 'Guest 已禁用' '保持禁用' }
+} catch { C 'guest' '来宾账户 Guest' 'pass' 'low' '未发现 Guest 账户' '保持默认' }
+try {
+  $rdp=(Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server' -Name fDenyTSConnections -ErrorAction Stop).fDenyTSConnections
+  if([int]$rdp -eq 0){ C 'rdp' '远程桌面 RDP' 'warn' 'medium' '远程桌面已开启' '若不需要远程桌面，在系统设置中关闭' } else { C 'rdp' '远程桌面 RDP' 'pass' 'low' '远程桌面未开启' '保持关闭' }
+} catch { C 'rdp' '远程桌面 RDP' 'unknown' 'low' '读取远程桌面设置失败' '手动确认远程桌面状态' }
+try {
+  $mp=Get-MpComputerStatus -ErrorAction Stop
+  if($mp.RealTimeProtectionEnabled){ C 'defender_rt' 'Defender 实时防护' 'pass' 'low' '实时防护已启用' '保持开启' } else { C 'defender_rt' 'Defender 实时防护' 'warn' 'medium' 'Defender 实时防护已关闭' '在 Windows 安全中心开启实时保护' }
+} catch { C 'defender_rt' 'Defender 实时防护' 'unknown' 'low' '读取 Defender 状态失败' '手动检查 Windows 安全中心' }
+[pscustomobject]@{items=@($items)} | ConvertTo-Json -Depth 5 -Compress
+"#;
+            let v = match crate::proc::ps_json(script) {
+                Ok(v) => v,
+                Err(e) => return fail(buf, len, -3, &format!("漏洞扫描失败：{e}")),
+            };
+            let items = v.get("items").cloned().unwrap_or_else(|| json!([]));
+            let mut pass = 0u32;
+            let mut warn = 0u32;
+            let mut fail = 0u32;
+            if let Some(a) = items.as_array() {
+                for it in a {
+                    match it["status"].as_str().unwrap_or("") {
+                        "pass" => pass += 1,
+                        "warn" => warn += 1,
+                        "fail" => fail += 1,
+                        _ => {}
+                    }
+                }
+            }
+            let total = (pass + warn + fail).max(1);
+            let score = (pass as f64 * 100.0 / total as f64).round() as u32;
+            ok(
+                buf,
+                len,
+                if fail > 0 { "发现高危漏洞/风险项" } else if warn > 0 { "发现可加固项" } else { "未发现明显漏洞" },
+                json!({"score": score, "pass": pass, "warn": warn, "fail": fail, "items": items}),
+            )
+        }
+        #[cfg(not(windows))]
+        {
+            fail(buf, len, -3, "漏洞扫描当前仅支持 Windows")
+        }
     })
 }
 

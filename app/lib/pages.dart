@@ -3314,7 +3314,10 @@ class _ToolsPageState extends State<ToolsPage> {
     ('进程管理', Icons.bar_chart_rounded, '看谁在吃 CPU 和内存', '系统优化'),
     ('环境自检', Icons.verified_rounded, '检查本机环境是否完整', '系统优化'),
     ('磁盘分析', Icons.pie_chart_rounded, '哪些目录最占地方', '磁盘与文件'),
-    ('文件粉碎机', Icons.delete_forever_rounded, '先解除占用，再三遍覆写', '磁盘与文件'),
+    ('文件粉碎机', Icons.delete_forever_rounded, '先解除占用，再随机多遍覆写', '磁盘与文件'),
+    ('弹窗拦截', Icons.block_rounded, '识别广告弹窗，一键关闭', '网络与安全'),
+    ('断网修复', Icons.wifi_off_rounded, '重置 Winsock / TCP-IP / DNS / 代理', '网络与安全'),
+    ('漏洞扫描', Icons.bug_report_rounded, '检查补丁 / 防火墙 / UAC / SMBv1 等风险', '网络与安全'),
     ('注册表清理', Icons.settings_rounded, '清无效项，动手前先备份', '磁盘与文件'),
     ('网络诊断', Icons.wifi_rounded, '测连通性、看端口占用', '网络与安全'),
     ('去除快捷方式小箭头', Icons.shortcut_rounded, '可逆，再点一次恢复', '外观与维护'),
@@ -3402,6 +3405,15 @@ class _ToolsPageState extends State<ToolsPage> {
         break;
       case '文件粉碎机':
         await _shredder(context);
+        break;
+      case '弹窗拦截':
+        await _popupBlocker(context);
+        break;
+      case '断网修复':
+        await _netRepair(context);
+        break;
+      case '漏洞扫描':
+        await _vulnScan(context);
         break;
       case '环境自检':
         final r = Api.envCheck();
@@ -4684,7 +4696,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
         icon: Icons.delete_forever_rounded,
         title: 'QW 安全电脑管家 · 文件粉碎机',
         body: '把要粉碎的文件或文件夹路径粘进来，一行一个。\n'
-            '会先尝试解除占用，再三遍覆写（0x00 / 0xFF / 伪随机），最后删除。',
+            '会先清只读属性并解除占用，再随机多遍覆写（随机 / 0xFF / 0x00），最后改名截断并删除。',
         okText: '下一步',
         cancelText: '取消',
         child: Padding(
@@ -4747,6 +4759,108 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       r['success'] == true
           ? '已粉碎 ${r['data']['files']} 个文件，释放 ${_size((r['data']['bytes'] as num?) ?? 0)}'
           : (r['message']?.toString() ?? '粉碎失败'),
+    );
+  }
+
+  void _toolsAlert(
+    BuildContext context,
+    IconData icon,
+    String title,
+    String body,
+  ) {
+    showDialog<void>(
+      context: context,
+      builder: (_) => QDialog(icon: icon, title: title, body: body, okText: '知道了'),
+    );
+  }
+
+  Future<void> _popupBlocker(BuildContext context) async {
+    final scan = Api.popupBlocker(false);
+    if (scan['success'] != true) {
+      _toast(context, scan['message']?.toString() ?? '扫描失败');
+      return;
+    }
+    final data = (scan['data'] as Map?)?.cast<String, dynamic>() ?? {};
+    final wins = ((data['windows'] as List?) ?? const [])
+        .map((e) => (e as Map).cast<String, dynamic>())
+        .toList();
+    if (wins.isEmpty) {
+      _toast(context, '未发现可疑广告弹窗');
+      return;
+    }
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => QDialog(
+        icon: Icons.block_rounded,
+        title: '发现 ${wins.length} 个可疑弹窗',
+        body: wins.map((w) => '· ${w['title']}').take(8).join('\n'),
+        okText: '全部关闭',
+        cancelText: '取消',
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    final r = Api.popupBlocker(true);
+    _toast(
+      context,
+      r['success'] == true
+          ? '已关闭 ${r['data']['closed']} 个弹窗'
+          : (r['message']?.toString() ?? '关闭失败'),
+    );
+  }
+
+  Future<void> _netRepair(BuildContext context) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => QDialog(
+        icon: Icons.wifi_off_rounded,
+        title: '断网修复',
+        body: '将刷新 DNS、清空 ARP、重置 WinHTTP 代理、Winsock 与 TCP/IP 栈，并重新获取 IP。'
+            '\n部分改动重启后完全生效。',
+        okText: '开始修复',
+        cancelText: '取消',
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    final r = await Api.netRepair();
+    if (!context.mounted) return;
+    final acts = ((r['data']?['actions'] as List?) ?? const [])
+        .map((e) => (e as Map).cast<String, dynamic>())
+        .toList();
+    _toolsAlert(
+      context,
+      Icons.wifi_off_rounded,
+      '断网修复结果',
+      r['success'] == true
+          ? acts
+              .map((a) => '${a['ok'] == true ? '✓' : '✗'} ${a['id']}${(a['note'] ?? '') == '' ? '' : '（${a['note']}）'}')
+              .join('\n')
+          : (r['message']?.toString() ?? '修复失败'),
+    );
+  }
+
+  Future<void> _vulnScan(BuildContext context) async {
+    final r = await Api.vulnScan();
+    if (!context.mounted) return;
+    if (r['success'] != true) {
+      _toast(context, r['message']?.toString() ?? '扫描失败');
+      return;
+    }
+    final d = (r['data'] as Map?)?.cast<String, dynamic>() ?? {};
+    final items = ((d['items'] as List?) ?? const [])
+        .map((e) => (e as Map).cast<String, dynamic>())
+        .toList();
+    final risky = items.where((e) => e['status'] != 'pass').toList();
+    final lines = risky.isEmpty
+        ? ['未发现明显漏洞或可加固项。']
+        : risky
+            .take(10)
+            .map((e) => '· [${e['severity']}] ${e['name']}：${e['detail']}')
+            .toList();
+    _toolsAlert(
+      context,
+      Icons.bug_report_rounded,
+      '漏洞扫描（${d['score'] ?? 0} 分）',
+      '通过 ${d['pass'] ?? 0} · 警告 ${d['warn'] ?? 0} · 高危 ${d['fail'] ?? 0}\n\n${lines.join('\n')}',
     );
   }
 

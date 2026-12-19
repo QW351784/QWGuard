@@ -27,6 +27,7 @@ mod cloud;
 mod defense;
 mod engines;
 mod persistence;
+mod popup;
 pub mod ext;
 mod gpu;
 mod installer;
@@ -704,6 +705,12 @@ pub(crate) fn rules() -> Vec<(&'static str, &'static str, &'static str, &'static
                 "系统预读缓存",
             ),
             (
+                "recent",
+                "%APPDATA%\\Microsoft\\Windows\\Recent",
+                "Windows",
+                "最近使用痕迹",
+            ),
+            (
                 "wer",
                 "C:\\ProgramData\\Microsoft\\Windows\\WER",
                 "Windows",
@@ -952,12 +959,13 @@ pub extern "C" fn cleanup_scan_mode(
                     }));
                 }
             }
+            let is_optional_trace = id.starts_with("recent:");
             items.push(CleanItem {
                 id,
                 category,
                 path,
                 size_bytes: b,
-                default_checked: true,
+                default_checked: !is_optional_trace,
                 source,
             });
         }
