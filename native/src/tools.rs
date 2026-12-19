@@ -161,7 +161,7 @@ fn try_unlock(path: &Path) -> bool {
     {
         let p = path.to_string_lossy().replace('\'', "''");
         let _ = crate::proc::cmd("attrib")
-            .args(["-R", "-S", "-H", &p])
+            .args(["-R", "-S", "-H", p.as_str()])
             .output();
     }
     let stem = path
