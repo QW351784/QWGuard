@@ -4155,12 +4155,14 @@ pub extern "C" fn gpu_scan_accel(path: *const c_char, buf: *mut u8, len: usize) 
         let gpu_list = gpu::init_all();
         let gpu_n = gpu_list.len();
         let cpu_threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
-        let workers = if gpu_n > 0 { gpu_n } else { cpu_threads.clamp(1, 8) };
+        let workers = if gpu_n > 0 { gpu_n } else { cpu_threads.max(1) };
 
         const MAX_PER_FILE: usize = 8 * 1024 * 1024;
         const MAX_TOTAL: usize = 256 * 1024 * 1024;
-        // 主线程先按元数据限量挑文件（总量 ≤ 256MB），并行 worker 只读选中的
+        // 主线程先按元数据限量挑文件（总量 ≤ 256MB），并预判文件名特征；
+        // 非可执行类且文件名未命中的文件直接跳过，不再读盘/跑 GPU 直方图。
         let mut picked: Vec<PathBuf> = Vec::new();
+        let mut prep: Vec<(String, bool, u64)> = Vec::new();
         let mut skipped_big = 0u64;
         let mut total_planned = 0u64;
         for f in files {
@@ -4174,22 +4176,36 @@ pub extern "C" fn gpu_scan_accel(path: *const c_char, buf: *mut u8, len: usize) 
             if total_planned >= MAX_TOTAL as u64 {
                 break;
             }
+            let upper = f.file_name().map(|n| n.to_string_lossy().to_uppercase()).unwrap_or_default();
+            let is_exe_like = upper.ends_with(".EXE") || upper.ends_with(".DLL") || upper.ends_with(".SYS")
+                || upper.ends_with(".SCR") || upper.ends_with(".COM") || upper.ends_with(".MSI")
+                || upper.ends_with(".ZIP") || upper.ends_with(".RAR") || upper.ends_with(".7Z")
+                || upper.ends_with(".PS1") || upper.ends_with(".JS") || upper.ends_with(".VBS") || upper.ends_with(".BAT");
             total_planned += size.min(MAX_PER_FILE as u64);
             picked.push(f);
+            prep.push((upper, is_exe_like, size));
         }
 
         // 每个 worker 负责 idx % workers 的文件：有 GPU 时每张卡一个设备，无 GPU 时每核一线程
-        type FileOut = (usize, usize, [u32; 256], u32); // (idx, slice_len, hist, fnv)
+        type FileOut = (usize, usize, [u32; 256], u32, bool); // (idx, slice_len, hist, fnv, analyzed)
         let (mut results, gpu_fail): (Vec<FileOut>, u64) = std::thread::scope(|sc| {
             let mut handles = Vec::new();
             for w in 0..workers {
                 let picked_ref = &picked;
+                let prep_ref = &prep;
                 let gpu_ref = gpu_list.get(w);
                 handles.push(sc.spawn(move || -> (Vec<FileOut>, u64) {
                     let mut local: Vec<FileOut> = Vec::new();
                     let mut fails = 0u64;
                     let mut idx = w;
                     while idx < picked_ref.len() {
+                        let (_, exe_like, size) = &prep_ref[idx];
+                        // 不足 4KB 或非可执行类：内容特征不可能命中，只剩文件名规则，交给主线程判定
+                        if !*exe_like || *size < 4096 {
+                            local.push((idx, 0usize, [0u32; 256], 0u32, false));
+                            idx += workers;
+                            continue;
+                        }
                         let f = &picked_ref[idx];
                         let data = match fs::read(f) {
                             Ok(d) => d,
@@ -4214,7 +4230,7 @@ pub extern "C" fn gpu_scan_accel(path: *const c_char, buf: *mut u8, len: usize) 
                                 (h, fp)
                             }
                         };
-                        local.push((idx, slen, hist, fnv));
+                        local.push((idx, slen, hist, fnv, true));
                         idx += workers;
                     }
                     (local, fails)
@@ -4235,22 +4251,23 @@ pub extern "C" fn gpu_scan_accel(path: *const c_char, buf: *mut u8, len: usize) 
 
         let mut total_bytes = 0u64;
         let mut scanned = 0u64;
+        let mut skipped_light = 0u64;
         let mut candidates: Vec<(PathBuf, f64, String)> = Vec::new();
-        for (idx, slen, hist, fnv) in &results {
+        for (idx, slen, hist, fnv, analyzed) in &results {
             let f = &picked[*idx];
-            scanned += 1;
-            total_bytes += *slen as u64;
-            let upper = f.file_name().map(|n| n.to_string_lossy().to_uppercase()).unwrap_or_default();
-            let is_exe_like = upper.ends_with(".EXE") || upper.ends_with(".DLL") || upper.ends_with(".SYS")
-                || upper.ends_with(".SCR") || upper.ends_with(".COM") || upper.ends_with(".MSI")
-                || upper.ends_with(".ZIP") || upper.ends_with(".RAR") || upper.ends_with(".7Z")
-                || upper.ends_with(".PS1") || upper.ends_with(".JS") || upper.ends_with(".VBS") || upper.ends_with(".BAT");
-            let ent = gpu::shannon(hist, *slen as u64);
-            let fp = format!("{:08x}", fnv);
+            let (upper, is_exe_like, _size) = &prep[*idx];
+            if *analyzed {
+                scanned += 1;
+                total_bytes += *slen as u64;
+            } else {
+                skipped_light += 1;
+            }
+            let ent = if *analyzed { gpu::shannon(hist, *slen as u64) } else { 0.0 };
+            let fp = if *analyzed { format!("{:08x}", fnv) } else { "name-only".to_string() };
             let mut reason = String::new();
-            if *slen >= 4096 && ent >= 7.2 && is_exe_like {
+            if *analyzed && *slen >= 4096 && ent >= 7.2 && *is_exe_like {
                 reason = format!("高熵 {:.2} / 疑似加壳或加密", ent);
-            } else if let Some(r) = engines::name_hit(&upper) {
+            } else if let Some(r) = engines::name_hit(upper) {
                 reason = format!("文件名命中：{r}");
             }
             if !reason.is_empty() {
@@ -4307,6 +4324,7 @@ pub extern "C" fn gpu_scan_accel(path: *const c_char, buf: *mut u8, len: usize) 
             "cpu_threads": cpu_threads,
             "gpu_fail_fallback": gpu_fail,
             "scanned_files": scanned,
+            "skipped_non_executable": skipped_light,
             "scanned_mb": (mb * 100.0).round() / 100.0,
             "elapsed_ms": (el * 1000.0).round() as u64,
             "throughput_mbs": (mb / el * 100.0).round() / 100.0,
@@ -4437,7 +4455,7 @@ fn gpu_cleanup_accel_roots(roots: &[PathBuf]) -> serde_json::Value {
     let gpu_list = gpu::init_all();
     let gpu_n = gpu_list.len();
     let cpu_threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
-    let workers = if gpu_n > 0 { gpu_n } else { cpu_threads.clamp(1, 8) };
+    let workers = if gpu_n > 0 { gpu_n } else { cpu_threads.max(1) };
 
     const MAX_FILES: usize = 2000;
     const MAX_PER_FILE: usize = 4 * 1024 * 1024;

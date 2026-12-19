@@ -316,9 +316,8 @@ fn hash_url(cfg: &CloudCfg, hash: &str) -> String {
     }
 }
 
-fn query_hash(cfg: &CloudCfg, hash: &str) -> Result<Verdict, String> {
-    let agent = agent(cfg.timeout_secs);
-    let (code, body) = http_get(&agent, cfg, &hash_url(cfg, hash))?;
+fn query_hash(agent: &ureq::Agent, cfg: &CloudCfg, hash: &str) -> Result<Verdict, String> {
+    let (code, body) = http_get(agent, cfg, &hash_url(cfg, hash))?;
 
     if code == 401 || code == 403 {
         return Err("云查杀认证失败：API Key 无效或没有权限".into());
@@ -330,10 +329,10 @@ fn query_hash(cfg: &CloudCfg, hash: &str) -> Result<Verdict, String> {
         if cfg.provider == "pyas" {
             // 没有报告就触发一次重扫，再轮询处理状态；最多 3 次、每次 1 秒。
             let base = cfg.endpoint.trim_end_matches('/');
-            let _ = http_post_empty(&agent, cfg, &format!("{base}/api/rescan/{hash}"));
+            let _ = http_post_empty(agent, cfg, &format!("{base}/api/rescan/{hash}"));
             for _ in 0..3 {
                 std::thread::sleep(Duration::from_secs(1));
-                let (c, b) = http_get(&agent, cfg, &format!("{base}/api/processing_status/{hash}"))?;
+                let (c, b) = http_get(agent, cfg, &format!("{base}/api/processing_status/{hash}"))?;
                 if c == 200 {
                     let v = parse_generic(&b);
                     if v.status != "unknown" && v.status != "processing" {
@@ -341,7 +340,7 @@ fn query_hash(cfg: &CloudCfg, hash: &str) -> Result<Verdict, String> {
                     }
                 }
             }
-            let (c, b) = http_get(&agent, cfg, &hash_url(cfg, hash))?;
+            let (c, b) = http_get(agent, cfg, &hash_url(cfg, hash))?;
             if c == 200 {
                 return Ok(parse_generic(&b));
             }
@@ -569,7 +568,7 @@ pub fn progress_json() -> Value {
     })
 }
 
-fn scan_one(cfg: &CloudCfg, path: &Path) -> Result<Option<CloudHit>, String> {
+fn scan_one(agent: &ureq::Agent, cfg: &CloudCfg, path: &Path) -> Result<Option<CloudHit>, String> {
     let file = path.to_string_lossy().to_string();
     let Some(hash) = engines::cached_sha256(path) else {
         return Err(format!("计算哈希失败: {file}"));
@@ -582,7 +581,7 @@ fn scan_one(cfg: &CloudCfg, path: &Path) -> Result<Option<CloudHit>, String> {
             None
         });
     }
-    let v = query_hash(cfg, &hash)?;
+    let v = query_hash(agent, cfg, &hash)?;
     cache_put(&hash, &v);
     Ok(if v.is_hit() {
         let threat = v.label();
@@ -638,13 +637,16 @@ pub fn scan_paths(paths: &[PathBuf]) -> CloudReport {
         return report;
     }
 
-    let threads = 4.min(files.len()).max(1);
+    // 全程复用同一个 ureq Agent（共享连接池与 TLS 配置），避免每个哈希重建 TLS 栈
+    let agent = agent(cfg.timeout_secs);
+    let threads = 8.min(files.len()).max(1);
     let pool = rayon::ThreadPoolBuilder::new()
         .num_threads(threads)
         .thread_name(|i| format!("qw-cloud-{i}"))
         .build();
 
     let results: Vec<Result<Option<CloudHit>, String>> = if let Ok(pool) = pool {
+        let agent_ref = &agent;
         pool.install(|| {
             use rayon::prelude::*;
             files
@@ -653,7 +655,7 @@ pub fn scan_paths(paths: &[PathBuf]) -> CloudReport {
                     if let Ok(mut g) = CLOUD_CUR.lock() {
                         *g = p.to_string_lossy().to_string();
                     }
-                    let r = scan_one(&cfg, p);
+                    let r = scan_one(agent_ref, &cfg, p);
                     CLOUD_DONE.fetch_add(1, Ordering::Relaxed);
                     if r.as_ref().map(|x| x.is_some()).unwrap_or(false) {
                         CLOUD_HITS.fetch_add(1, Ordering::Relaxed);
@@ -666,7 +668,7 @@ pub fn scan_paths(paths: &[PathBuf]) -> CloudReport {
         files
             .iter()
             .map(|p| {
-                let r = scan_one(&cfg, p);
+                let r = scan_one(&agent, &cfg, p);
                 CLOUD_DONE.fetch_add(1, Ordering::Relaxed);
                 r
             })
@@ -700,7 +702,8 @@ pub fn scan_single(path: &Path) -> Result<(bool, Vec<String>), String> {
     if !cfg.configured() {
         return Err("云查杀未配置接口地址或 API Key".into());
     }
-    let hit = scan_one(&cfg, path)?;
+    let agent = agent(cfg.timeout_secs);
+    let hit = scan_one(&agent, &cfg, path)?;
     save_cache();
     Ok(match hit {
         Some(h) => (true, vec![h.threat]),

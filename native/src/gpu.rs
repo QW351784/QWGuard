@@ -5,10 +5,87 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+/// 单次 GPU 扫描缓冲上限（与上层单文件读取上限 8MB 对齐）
+const MAX_SCAN_BYTES: usize = 8 * 1024 * 1024;
+const SEG_WORDS: u32 = 1024;
+const MAX_SCAN_SEGS: u32 = ((MAX_SCAN_BYTES / 4) as u32 + SEG_WORDS - 1) / SEG_WORDS;
+
+/// 每张显卡复用的扫描工作区：着色器管线、绑定组与缓冲只建一次，
+/// 之后每个文件只写参数/数据再派发，省掉每文件重编译与分配的大头开销。
+struct ScanWorkspace {
+    pipeline: wgpu::ComputePipeline,
+    bind_group: wgpu::BindGroup,
+    data_buf: wgpu::Buffer,
+    params_buf: wgpu::Buffer,
+    segs_buf: wgpu::Buffer,
+    hist_buf: wgpu::Buffer,
+}
+
 pub struct GpuCtx {
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
     pub name: String,
+    scan: std::sync::Mutex<ScanWorkspace>,
+}
+
+fn make_ctx(device: wgpu::Device, queue: wgpu::Queue, name: String) -> Result<GpuCtx, String> {
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("scan-shader"),
+        source: wgpu::ShaderSource::Wgsl(SCAN_WGSL.into()),
+    });
+    let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        label: Some("scan-pipeline"),
+        layout: None,
+        module: &module,
+        entry_point: "scan_kernel",
+    });
+    let data_buf = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("scan-data"),
+        size: MAX_SCAN_BYTES as u64,
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    let params_buf = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("scan-params"),
+        size: 16,
+        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    let segs_buf = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("scan-segs"),
+        size: (MAX_SCAN_SEGS as u64) * 4,
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+        mapped_at_creation: false,
+    });
+    let hist_buf = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("scan-hist"),
+        size: 256 * 4,
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+        mapped_at_creation: false,
+    });
+    let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("scan-bg"),
+        layout: &pipeline.get_bind_group_layout(0),
+        entries: &[
+            wgpu::BindGroupEntry { binding: 0, resource: params_buf.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 1, resource: data_buf.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 2, resource: segs_buf.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 3, resource: hist_buf.as_entire_binding() },
+        ],
+    });
+    Ok(GpuCtx {
+        device,
+        queue,
+        name,
+        scan: std::sync::Mutex::new(ScanWorkspace {
+            pipeline,
+            bind_group,
+            data_buf,
+            params_buf,
+            segs_buf,
+            hist_buf,
+        }),
+    })
 }
 
 /// 极简 block_on：wgpu 的原生 future 不依赖唤醒器，轮询即可完成。
@@ -130,7 +207,9 @@ pub fn init_all() -> Vec<GpuCtx> {
             },
             None,
         )) {
-            out.push(GpuCtx { device, queue, name });
+            if let Ok(ctx) = make_ctx(device, queue, name) {
+                out.push(ctx);
+            }
         }
     }
     if out.is_empty() {
@@ -158,11 +237,7 @@ pub fn init() -> Result<GpuCtx, String> {
         None,
     ))
     .map_err(|e| format!("GPU 设备初始化失败：{e}"))?;
-    Ok(GpuCtx {
-        device,
-        queue,
-        name: format!("{} [{:?}]", info.name, info.backend),
-    })
+    make_ctx(device, queue, format!("{} [{:?}]", info.name, info.backend))
 }
 
 const SCAN_WGSL: &str = r#"
@@ -230,68 +305,29 @@ pub struct ScanOut {
 }
 
 /// 在 GPU 上扫描一段字节：返回字节直方图与分段 FNV-1a 指纹。
+/// 复用每张卡预建好的管线与工作区缓冲，只做参数/数据写入与派发。
 pub fn gpu_scan_bytes(g: &GpuCtx, bytes: &[u8]) -> Result<ScanOut, String> {
-    use wgpu::util::DeviceExt;
+    if bytes.len() > MAX_SCAN_BYTES {
+        return Err(format!(
+            "文件超过 GPU 单次扫描上限 {} MB",
+            MAX_SCAN_BYTES / 1024 / 1024
+        ));
+    }
     let nwords = ((bytes.len() + 3) / 4).max(1) as u32;
     let mut padded = Vec::with_capacity(nwords as usize * 4);
     padded.extend_from_slice(bytes);
     padded.resize(nwords as usize * 4, 0);
-    let seg_words: u32 = 1024;
+    let seg_words = SEG_WORDS;
     let nsegs = (nwords + seg_words - 1) / seg_words;
-
-    let data_buf = g
-        .device
-        .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("scan-data"),
-            contents: &padded,
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-        });
     let params: [u32; 4] = [nwords, seg_words, nsegs, 0];
-    let params_buf = g
-        .device
-        .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("scan-params"),
-            contents: bytemuck_bytes(&params),
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-        });
-    let segs_buf = g.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("scan-segs"),
-        size: (nsegs as u64) * 4,
-        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
-        mapped_at_creation: false,
-    });
-    let hist_buf = g.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("scan-hist"),
-        size: 256 * 4,
-        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
-        mapped_at_creation: false,
-    });
-    g.queue.write_buffer(&hist_buf, 0, &[0u8; 256 * 4]);
 
-    let module = g
-        .device
-        .create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("scan-shader"),
-            source: wgpu::ShaderSource::Wgsl(SCAN_WGSL.into()),
-        });
-    let pipeline = g
-        .device
-        .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-            label: Some("scan-pipeline"),
-            layout: None,
-            module: &module,
-            entry_point: "scan_kernel",
-        });
-    let bind_group = g.device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("scan-bg"),
-        layout: &pipeline.get_bind_group_layout(0),
-        entries: &[
-            wgpu::BindGroupEntry { binding: 0, resource: params_buf.as_entire_binding() },
-            wgpu::BindGroupEntry { binding: 1, resource: data_buf.as_entire_binding() },
-            wgpu::BindGroupEntry { binding: 2, resource: segs_buf.as_entire_binding() },
-            wgpu::BindGroupEntry { binding: 3, resource: hist_buf.as_entire_binding() },
-        ],
-    });
+    let ws = g
+        .scan
+        .lock()
+        .map_err(|_| "GPU 扫描工作区锁失效".to_string())?;
+    g.queue.write_buffer(&ws.params_buf, 0, bytemuck_bytes(&params));
+    g.queue.write_buffer(&ws.data_buf, 0, &padded);
+    g.queue.write_buffer(&ws.hist_buf, 0, &[0u8; 256 * 4]);
     let mut enc = g
         .device
         .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("scan-enc") });
@@ -300,15 +336,16 @@ pub fn gpu_scan_bytes(g: &GpuCtx, bytes: &[u8]) -> Result<ScanOut, String> {
             label: Some("scan-pass"),
             timestamp_writes: None,
         });
-        pass.set_pipeline(&pipeline);
-        pass.set_bind_group(0, &bind_group, &[]);
+        pass.set_pipeline(&ws.pipeline);
+        pass.set_bind_group(0, &ws.bind_group, &[]);
         let wg = (nwords + 255) / 256;
         pass.dispatch_workgroups(wg, 1, 1);
     }
     g.queue.submit(Some(enc.finish()));
 
-    let segs = read_back_u32(g, &segs_buf, nsegs)?;
-    let hist = read_back_u32(g, &hist_buf, 256)?;
+    let segs = read_back_u32(g, &ws.segs_buf, nsegs)?;
+    let hist = read_back_u32(g, &ws.hist_buf, 256)?;
+    drop(ws);
     let mut hist_arr = [0u32; 256];
     hist_arr.copy_from_slice(&hist[..256]);
     // 主机端把分段指纹按顺序混入整文件 FNV-1a 风格 32 位指纹
