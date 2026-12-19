@@ -266,6 +266,12 @@ class Native {
   static Map<String, dynamic> cloudCacheClear() =>
       _callBuf('cloud_cache_clear', cap: 4096) ?? <String, dynamic>{};
 
+  /// 防御模型只读体检（Defender/防火墙/UAC/Secure Boot/VBS/HVCI 等）
+  static Map<String, dynamic> defenseAudit() =>
+      _callBuf('defense_audit', cap: 65536) ?? <String, dynamic>{};
+  static Future<Map<String, dynamic>> defenseAuditAsync() =>
+      Isolate.run(() => defenseAudit());
+
   static Map<String, dynamic> _callBufInt1(String fn, int arg) {
     final l = lib;
     if (l == null) {

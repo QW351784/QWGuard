@@ -380,6 +380,11 @@ pub extern "C" fn security_settings(buf: *mut u8, len: usize) -> i32 {
                 "cloud_provider": g("cloud_provider", json!("pyas")),
                 "cloud_endpoint": g("cloud_endpoint", json!("")),
                 "cloud_api_key_set": !cfg.get("cloud_api_key").and_then(|v| v.as_str()).unwrap_or("").is_empty(),
+                "cloud_multi_enabled": g("cloud_multi_enabled", json!(false)),
+                "cloud_vt_key_set": !cfg.get("cloud_vt_key").and_then(|v| v.as_str()).unwrap_or("").is_empty(),
+                "cloud_pyas_key_set": !cfg.get("cloud_pyas_key").and_then(|v| v.as_str()).unwrap_or("").is_empty(),
+                "cloud_generic_endpoint": g("cloud_generic_endpoint", json!("")),
+                "cloud_generic_key_set": !cfg.get("cloud_generic_key").and_then(|v| v.as_str()).unwrap_or("").is_empty(),
                 "cloud_scope": g("cloud_scope", json!("executables")),
                 "cloud_max_files": g("cloud_max_files", json!(40)),
                 "cloud_timeout_secs": g("cloud_timeout_secs", json!(8)),
@@ -416,10 +421,13 @@ pub extern "C" fn security_set(
                 .map(|m| m == 0 || (5..=10_080).contains(&m))
                 .unwrap_or(false),
             "idle_only" | "silent_update" | "autostart_enabled" | "scan_full_speed"
-            | "scan_network_drives" | "cloud_enabled" | "strict_mode" => parsed.is_boolean(),
+            | "scan_network_drives" | "cloud_enabled" | "cloud_multi_enabled" | "strict_mode" => parsed.is_boolean(),
             "cloud_provider" => matches!(parsed.as_str(), Some("virustotal" | "pyas" | "generic")),
             "cloud_scope" => matches!(parsed.as_str(), Some("executables" | "suspicious" | "all" | "off")),
-            "cloud_endpoint" | "cloud_api_key" => parsed.as_str().map(|x| x.len() <= 512).unwrap_or(false),
+            "cloud_endpoint" | "cloud_api_key" | "cloud_vt_key" | "cloud_pyas_key"
+            | "cloud_generic_endpoint" | "cloud_generic_key" => {
+                parsed.as_str().map(|x| x.len() <= 512).unwrap_or(false)
+            }
             "cloud_max_files" => parsed.as_u64().map(|v| (1..=200).contains(&v)).unwrap_or(false),
             "cloud_timeout_secs" => parsed.as_u64().map(|v| (3..=30).contains(&v)).unwrap_or(false),
             "virus_action" => matches!(parsed.as_str(), Some("auto" | "ask" | "record")),

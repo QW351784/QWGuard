@@ -1119,9 +1119,17 @@ class _ScanPageState extends State<ScanPage> {
     var provider = d['cloud_provider']?.toString() ?? 'pyas';
     var scope = d['cloud_scope']?.toString() ?? 'executables';
     var keySet = d['cloud_api_key_set'] == true;
-    var msg = '只发送 SHA-256 哈希，不发文件名、路径和文件内容；结果缓存 24 小时。';
+    var multi = d['cloud_multi_enabled'] == true;
+    var vtSet = d['cloud_vt_key_set'] == true;
+    var pyasSet = d['cloud_pyas_key_set'] == true;
+    var genericSet = d['cloud_generic_key_set'] == true;
+    var msg = '只发送 SHA-256 哈希，不发文件名、路径和文件内容；多源模式会分别发往已配置的服务商，结果缓存 24 小时。';
     final epCtrl = TextEditingController(text: d['cloud_endpoint']?.toString() ?? '');
     final keyCtrl = TextEditingController();
+    final vtCtrl = TextEditingController();
+    final pyasCtrl = TextEditingController();
+    final gEpCtrl = TextEditingController(text: d['cloud_generic_endpoint']?.toString() ?? '');
+    final gKeyCtrl = TextEditingController();
     final maxCtrl = TextEditingController(text: '${d['cloud_max_files'] ?? 40}');
     final toCtrl = TextEditingController(text: '${d['cloud_timeout_secs'] ?? 8}');
     if (!mounted) return;
@@ -1156,6 +1164,46 @@ class _ScanPageState extends State<ScanPage> {
                     await save('cloud_provider', v);
                   },
                 ),
+                SwitchListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('统一云查杀（多源聚合）', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                  subtitle: const Text('合并 PYAS + VirusTotal + 通用接口；多源一致才直接判毒，分歧降为可疑。360/火绒/腾讯的私有云协议不直接接入。', style: TextStyle(fontSize: 10.5, height: 1.25)),
+                  value: multi,
+                  onChanged: (v) async {
+                    setS(() => multi = v);
+                    await save('cloud_multi_enabled', v);
+                  },
+                ),
+                if (multi) ...[
+                  TextField(
+                    controller: vtCtrl,
+                    obscureText: true,
+                    decoration: InputDecoration(labelText: vtSet ? 'VirusTotal Key（已设置，留空不变）' : 'VirusTotal API Key', isDense: true),
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  const SizedBox(height: 6),
+                  TextField(
+                    controller: pyasCtrl,
+                    obscureText: true,
+                    decoration: InputDecoration(labelText: pyasSet ? 'PYAS Key（已设置，留空不变）' : 'PYAS API Key', isDense: true),
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  const SizedBox(height: 6),
+                  TextField(
+                    controller: gEpCtrl,
+                    decoration: const InputDecoration(labelText: '通用接口地址（可选，{hash} 模板）', isDense: true),
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  const SizedBox(height: 6),
+                  TextField(
+                    controller: gKeyCtrl,
+                    obscureText: true,
+                    decoration: InputDecoration(labelText: genericSet ? '通用接口 Key（已设置，留空不变）' : '通用接口 Key（可选）', isDense: true),
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  const SizedBox(height: 6),
+                ],
                 const SizedBox(height: 6),
                 TextField(
                   controller: epCtrl,
@@ -1238,6 +1286,20 @@ class _ScanPageState extends State<ScanPage> {
                 if (keyCtrl.text.trim().isNotEmpty) {
                   await save('cloud_api_key', keyCtrl.text.trim());
                   keySet = true;
+                }
+                await save('cloud_multi_enabled', multi);
+                if (vtCtrl.text.trim().isNotEmpty) {
+                  await save('cloud_vt_key', vtCtrl.text.trim());
+                  vtSet = true;
+                }
+                if (pyasCtrl.text.trim().isNotEmpty) {
+                  await save('cloud_pyas_key', pyasCtrl.text.trim());
+                  pyasSet = true;
+                }
+                await save('cloud_generic_endpoint', gEpCtrl.text.trim());
+                if (gKeyCtrl.text.trim().isNotEmpty) {
+                  await save('cloud_generic_key', gKeyCtrl.text.trim());
+                  genericSet = true;
                 }
                 await save('cloud_max_files', int.tryParse(maxCtrl.text.trim()) ?? 40);
                 await save('cloud_timeout_secs', int.tryParse(toCtrl.text.trim()) ?? 8);
@@ -1402,6 +1464,78 @@ class _ScanPageState extends State<ScanPage> {
 
   Future<void> _scanStartup() =>
       _runScan(() => Isolate.run(() => Api.scanByMode('startup', '')), '启动项查杀');
+
+  Future<void> _defenseAudit() async {
+    _toastScan('正在做防御体检…');
+    final r = await Api.defenseAudit();
+    if (!mounted) return;
+    final d = (r['success'] == true && r['data'] is Map)
+        ? (r['data'] as Map).cast<String, dynamic>()
+        : <String, dynamic>{};
+    if (d.isEmpty) {
+      _toastScan(r['message']?.toString() ?? '防御体检失败');
+      return;
+    }
+    final checks = ((d['checks'] as List?) ?? const []).cast<dynamic>();
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('防御体检 · ${d['score'] ?? 0} 分', style: const TextStyle(fontSize: 16)),
+        content: SizedBox(
+          width: 520,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('${d['summary'] ?? ''}（通过 ${d['pass'] ?? 0} · 注意 ${d['warn'] ?? 0} · 风险 ${d['fail'] ?? 0} · 未知 ${d['unknown'] ?? 0}）',
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                const SizedBox(height: 4),
+                Text('${d['note'] ?? ''}', style: TextStyle(fontSize: 11, color: Colors.grey.shade600)),
+                const SizedBox(height: 10),
+                for (final c in checks.cast<Map>()) ...[
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(
+                        c['status'] == 'pass'
+                            ? Icons.check_circle_rounded
+                            : c['status'] == 'fail'
+                                ? Icons.error_rounded
+                                : c['status'] == 'warn'
+                                    ? Icons.warning_amber_rounded
+                                    : Icons.help_outline_rounded,
+                        size: 16,
+                        color: c['status'] == 'pass'
+                            ? const Color(0xFF34C759)
+                            : c['status'] == 'fail'
+                                ? const Color(0xFFFF3B30)
+                                : const Color(0xFFFF9500),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('${c['name'] ?? c['id']}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                            Text('${c['detail'] ?? ''}', style: const TextStyle(fontSize: 11)),
+                            if ((c['recommendation'] ?? '').toString().isNotEmpty)
+                              Text('建议：${c['recommendation']}', style: TextStyle(fontSize: 10.5, color: Colors.grey.shade600)),
+                            const SizedBox(height: 6),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+        actions: [TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('关闭'))],
+      ),
+    );
+  }
 
   Future<void> _scanFull() =>
       _runScan(() => Isolate.run(() => Api.scanByMode('full', '')), '全盘扫描');
@@ -1967,6 +2101,12 @@ class _ScanPageState extends State<ScanPage> {
                       icon: Icons.power_settings_new_rounded,
                       primary: false,
                       onTap: _busy ? null : _scanStartup,
+                    ),
+                    LiquidButton(
+                      text: '防御体检',
+                      icon: Icons.health_and_safety_rounded,
+                      primary: false,
+                      onTap: _busy ? null : _defenseAudit,
                     ),
                     LiquidButton(
                       text: 'U 盘扫描',

@@ -43,6 +43,9 @@ execute_cleanup   -> 0             dry-run 模式正常，只统计不删除
 - YARA：内置规则扩到 26 条；支持 `rules/yara_custom/` 自定义规则与 `yara_import`，查杀页「导入 YARA 规则」
 - 清理：winapp2.ini 兼容规则导入与匹配（`winapp2_import` / `winapp2_status`）、内置 Windows 清理类目扩到 24 类、着色器/浏览器多用户缓存、占用进程提示；修复 Firefox Profiles 误删风险
 - 云查杀：`cloud_cache_clear` 清缓存；多命中逐条隔离/信任处理；只发 SHA-256
+- 防御体检：`defense_audit` / 查杀页「防御体检」（Defender/防火墙/UAC/Secure Boot/VBS/HVCI、Linux ASLR/AppArmor、macOS Gatekeeper/SIP/FileVault）
+- 统一云查杀：`cloud_multi_enabled` 合并 PYAS + VirusTotal + 通用接口，多源一致才直接判毒；VT 1~2 家报毒降为可疑，降低误杀
+- 信任区加固：禁止把整盘或系统关键目录加入白名单
 - 详细说明：`docs/av-scan-cleanup-integration.md`
 
 ### Flutter 界面（已在 CI 六平台编译）

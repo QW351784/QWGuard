@@ -34,3 +34,21 @@
 - 新增 FFI `cloud_cache_clear`，云查杀设置内提供「清除缓存」
 - 修复多命中只处理第一条：自动隔离、手动立即处理、加信任区均按命中去重后逐条处理（最多 32 条）
 - 仍只发送 SHA-256，不上传文件；PYAS / VirusTotal / 通用接口协议不变
+## 5. 统一云查杀（多源聚合）
+- 新增配置：`cloud_multi_enabled`（默认关）、`cloud_vt_key`、`cloud_pyas_key`、`cloud_generic_endpoint`、`cloud_generic_key`
+- 开启后同时查询已配置的 PYAS、VirusTotal、通用接口（以及原单源主配置），按 SHA-256 聚合；结果缓存 24 小时
+- 误杀抑制：多源中 ≥2 家判 malicious 才直接 malicious；1 家 malicious + 1 家 clean 降为 suspicious；VirusTotal 1~2 家报毒降为 suspicious，≥3 家才直接 malicious
+- 结果保留 `providers: ["pyas:malicious","virustotal:clean"]` 明细；查杀页云设置新增「统一云查杀（多源聚合）」与各服务商 Key 输入
+- 说明：360 的 `qup.f.360.cn/cloudquery.php`、`vd.f.360.cn/VirusDetection.php`，火绒的 `www.huorong.cn/svc` 与腾讯的云接口属于各厂商私有协议/鉴权，不直接接入，只作为模型参考；当前可落地接口为 PYAS + VirusTotal + 通用 HTTP 接口
+
+## 6. 防御模型体检
+- 新模块 `native/src/defense.rs`，FFI `defense_audit`，查杀页「防御体检」
+- Windows 只读检查：Defender 实时保护/行为监控/篡改保护/特征库年龄、防火墙、UAC、Secure Boot、VBS/HVCI、测试签名、SmartScreen、安全中心注册的杀软
+- Linux：ASLR、ptrace_scope、AppArmor/SELinux、CPU 虚拟化
+- macOS：Gatekeeper、SIP、FileVault、应用防火墙、Hypervisor 支持
+- 参考 360 核晶防护（Intel VT/AMD-V）、主动防御、自我保护、驱动/注册表/进程/文件防护、入口防护；火绒 HIPS/自保护/ELAM/WFP/NDIS/设备监控；PYAS minifilter + 驱动规则 + 实时进程监控。QWGuard 坚持只读体检、不装内核驱动、不冒充内核级主动防御
+
+## 7. 误杀模型加固
+- 360 信任区规则：禁止信任整盘与系统关键目录；白名单仍走路径前缀匹配，后端新增系统目录拒绝
+- 云判定保守化：VT 单引擎/双引擎报毒先可疑；多源分歧降级可疑，交给用户确认后再隔离
+- 保留恢复区/隔离备份与白名单移除入口；多命中逐条隔离/信任

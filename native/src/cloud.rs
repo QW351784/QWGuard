@@ -34,6 +34,12 @@ pub struct CloudCfg {
     pub scope: String,
     pub max_files: usize,
     pub timeout_secs: u64,
+    /// 多源聚合：把 PYAS / VirusTotal / 通用接口合并成一套云查杀判定。
+    pub multi_enabled: bool,
+    pub vt_key: String,
+    pub pyas_key: String,
+    pub generic_endpoint: String,
+    pub generic_key: String,
 }
 
 impl CloudCfg {
@@ -80,15 +86,92 @@ impl CloudCfg {
                 .and_then(|x| x.as_u64())
                 .unwrap_or(8)
                 .clamp(3, 30),
+            multi_enabled: v
+                .get("cloud_multi_enabled")
+                .and_then(|x| x.as_bool())
+                .unwrap_or(false),
+            vt_key: s("cloud_vt_key", ""),
+            pyas_key: s("cloud_pyas_key", ""),
+            generic_endpoint: s("cloud_generic_endpoint", "")
+                .trim_end_matches('/')
+                .to_string(),
+            generic_key: s("cloud_generic_key", ""),
         }
     }
 
     pub fn configured(&self) -> bool {
-        if self.endpoint.is_empty() {
-            return false;
+        if self.multi_enabled {
+            return !self.backends().is_empty();
         }
         // VT/PYAS 必须有 Key；generic 允许内网无认证服务。
-        self.provider == "generic" || !self.api_key.is_empty()
+        !self.endpoint.is_empty() && (self.provider == "generic" || !self.api_key.is_empty())
+    }
+
+    fn backend(&self, provider: &str, endpoint: String, key: String) -> Self {
+        let ep = if endpoint.is_empty() {
+            match provider {
+                "virustotal" => "https://www.virustotal.com/api/v3".to_string(),
+                "pyas" => "https://pyas-security.com".to_string(),
+                _ => String::new(),
+            }
+        } else {
+            endpoint.trim_end_matches('/').to_string()
+        };
+        Self {
+            enabled: self.enabled,
+            provider: provider.to_string(),
+            endpoint: ep,
+            api_key: key,
+            scope: self.scope.clone(),
+            max_files: self.max_files,
+            timeout_secs: self.timeout_secs,
+            multi_enabled: false,
+            vt_key: String::new(),
+            pyas_key: String::new(),
+            generic_endpoint: String::new(),
+            generic_key: String::new(),
+        }
+    }
+
+    /// 返回本次要查询的云查杀后端列表；多源模式做去重。
+    fn backends(&self) -> Vec<Self> {
+        let mut out: Vec<Self> = Vec::new();
+        let mut seen: Vec<String> = Vec::new();
+        let mut push = |b: Self| {
+            if b.endpoint.is_empty() || (b.provider != "generic" && b.api_key.is_empty()) {
+                return;
+            }
+            let sig = format!("{}|{}|{}", b.provider, b.endpoint, b.api_key);
+            if seen.iter().any(|x| x == &sig) {
+                return;
+            }
+            seen.push(sig);
+            out.push(b);
+        };
+        if self.multi_enabled {
+            if !self.vt_key.is_empty() {
+                push(self.backend("virustotal", String::new(), self.vt_key.clone()));
+            }
+            if !self.pyas_key.is_empty() {
+                push(self.backend("pyas", String::new(), self.pyas_key.clone()));
+            }
+            if !self.generic_endpoint.is_empty() {
+                push(self.backend(
+                    "generic",
+                    self.generic_endpoint.clone(),
+                    self.generic_key.clone(),
+                ));
+            }
+            // 主服务商也参与（用户原来的单源配置不丢）
+            push(self.backend(&self.provider, self.endpoint.clone(), self.api_key.clone()));
+        } else {
+            push(self.backend(&self.provider, self.endpoint.clone(), self.api_key.clone()));
+        }
+        out
+    }
+
+    fn configured_backends(&self) -> Vec<Self> {
+        self.backends()
     }
 
     fn ready(&self) -> bool {
@@ -107,6 +190,8 @@ pub struct CloudHit {
     pub verdict: String,
     pub threat: String,
     pub score: i32,
+    /// 多源明细：`provider:verdict`，例如 `pyas:malicious`、`virustotal:clean`。
+    pub providers: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -119,6 +204,7 @@ pub struct CloudReport {
     pub errors: usize,
     pub skipped: String,
     pub message: String,
+    pub multi: bool,
 }
 
 impl CloudReport {
@@ -132,6 +218,7 @@ impl CloudReport {
             "errors": self.errors,
             "skipped": self.skipped,
             "message": self.message,
+            "multi": self.multi,
         })
     }
 }
@@ -143,14 +230,15 @@ struct Verdict {
     score: i32,
     threat: String,
     status: String,
+    providers: Vec<String>,
 }
 
 impl Verdict {
     fn clean() -> Self {
-        Self { malicious: false, suspicious: false, score: 0, threat: String::new(), status: "clean".into() }
+        Self { malicious: false, suspicious: false, score: 0, threat: String::new(), status: "clean".into(), providers: Vec::new() }
     }
     fn unknown() -> Self {
-        Self { malicious: false, suspicious: false, score: 0, threat: String::new(), status: "unknown".into() }
+        Self { malicious: false, suspicious: false, score: 0, threat: String::new(), status: "unknown".into(), providers: Vec::new() }
     }
     fn is_hit(&self) -> bool {
         self.malicious || self.suspicious
@@ -176,6 +264,8 @@ struct CacheEntry {
     score: i32,
     threat: String,
     status: String,
+    #[serde(default)]
+    providers: Vec<String>,
     ts: u64,
 }
 
@@ -223,6 +313,7 @@ fn cache_get(hash: &str) -> Option<Verdict> {
         score: e.score,
         threat: e.threat.clone(),
         status: e.status.clone(),
+        providers: e.providers.clone(),
     })
 }
 
@@ -237,6 +328,7 @@ fn cache_put(hash: &str, v: &Verdict) {
             score: v.score,
             threat: v.threat.clone(),
             status: v.status.clone(),
+            providers: v.providers.clone(),
             ts: now_secs(),
         });
     }
@@ -357,6 +449,93 @@ fn query_hash(agent: &ureq::Agent, cfg: &CloudCfg, hash: &str) -> Result<Verdict
     })
 }
 
+/// 多源云查杀聚合：把各服务商的独立判定合并成一个最终结论。
+/// 规则偏保守，宁可疑不可误杀：两家以上 malicious 才直接 malicious；
+/// 仅一家恶意而另一家 clean 时降为 suspicious，提示用户确认。
+fn aggregate_verdicts(mut verdicts: Vec<(String, Verdict)>) -> Verdict {
+    verdicts.retain(|(_, v)| v.status != "unknown");
+    if verdicts.is_empty() {
+        return Verdict::unknown();
+    }
+    let mut providers = Vec::new();
+    let mut mal = 0usize;
+    let mut sus = 0usize;
+    let mut clean = 0usize;
+    let mut best_score = 0i32;
+    let mut threat = String::new();
+    for (provider, v) in &verdicts {
+        providers.push(format!("{provider}:{}", v.status));
+        if v.malicious {
+            mal += 1;
+        } else if v.suspicious {
+            sus += 1;
+        } else if v.status == "clean" {
+            clean += 1;
+        }
+        best_score = best_score.max(v.score);
+        if threat.is_empty() && !v.threat.is_empty() {
+            threat = v.threat.clone();
+        }
+    }
+    let (malicious, suspicious, status, score) = if mal >= 2 {
+        (true, sus > 0, "malicious", best_score.max(70))
+    } else if mal == 1 {
+        if clean >= 1 {
+            // 多源分歧：不直接判毒，交给查杀页让用户确认
+            (false, true, "suspicious", best_score.min(60).max(40))
+        } else {
+            (true, sus > 0, "malicious", best_score.max(70))
+        }
+    } else if sus >= 1 {
+        (false, true, "suspicious", best_score.max(40))
+    } else {
+        (false, false, "clean", 0)
+    };
+    if suspicious && threat.is_empty() {
+        threat = "Cloud.Disagreement".into();
+    }
+    Verdict {
+        malicious,
+        suspicious,
+        score,
+        threat,
+        status: status.into(),
+        providers,
+    }
+}
+
+fn query_hash_multi(
+    agent: &ureq::Agent,
+    cfg: &CloudCfg,
+    hash: &str,
+) -> Result<Verdict, String> {
+    let backends = cfg.configured_backends();
+    if backends.is_empty() {
+        return Err("多源云查杀没有可用的服务商配置".into());
+    }
+    let mut verdicts: Vec<(String, Verdict)> = Vec::new();
+    let mut last_err = String::new();
+    for b in &backends {
+        match query_hash(agent, b, hash) {
+            Ok(mut v) => {
+                if v.providers.is_empty() {
+                    v.providers = vec![format!("{}:{}", b.provider, v.status)];
+                }
+                verdicts.push((b.provider.clone(), v));
+            }
+            Err(e) => last_err = e,
+        }
+    }
+    if verdicts.is_empty() {
+        return Err(if last_err.is_empty() {
+            "多源云查杀查询失败".into()
+        } else {
+            last_err
+        });
+    }
+    Ok(aggregate_verdicts(verdicts))
+}
+
 fn parse_virustotal(v: &Value) -> Verdict {
     let a = &v["data"]["attributes"];
     let stats = &a["last_analysis_stats"];
@@ -367,24 +546,39 @@ fn parse_virustotal(v: &Value) -> Verdict {
         .unwrap_or("")
         .trim()
         .to_string();
+    // 误杀抑制：VT 聚合几十家引擎，1~2 家报毒常是单引擎误报，先标「可疑」人工确认；
+    // 3 家及以上报毒才直接判 malicious（可由用户确认后隔离）。
+    let strong = malicious >= 3;
+    let weak = malicious > 0 || suspicious > 0;
     let score = (malicious * 12 + suspicious * 6).clamp(0, 100);
-    Verdict {
-        malicious: malicious > 0,
-        suspicious: suspicious > 0,
+    let mut out = Verdict {
+        malicious: strong,
+        suspicious: !strong && weak,
         score,
         threat: if label.is_empty() {
-            if malicious > 0 { format!("VirusTotal.{malicious} engines") } else { String::new() }
+            if malicious > 0 {
+                format!("VirusTotal.{malicious} engines")
+            } else if suspicious > 0 {
+                format!("VirusTotal.{suspicious} suspicious engines")
+            } else {
+                String::new()
+            }
         } else {
             format!("VirusTotal.{label}")
         },
-        status: if malicious > 0 {
+        status: if strong {
             "malicious".into()
-        } else if suspicious > 0 {
+        } else if weak {
             "suspicious".into()
         } else {
             "clean".into()
         },
+        providers: Vec::new(),
+    };
+    if !strong && weak && out.score >= 40 {
+        out.score = out.score.min(39);
     }
+    out
 }
 
 fn num_at(v: &Value, keys: &[&str]) -> Option<i64> {
@@ -493,9 +687,9 @@ fn parse_generic(v: &Value) -> Verdict {
         .unwrap_or_default();
 
     if malicious {
-        Verdict { malicious: true, suspicious, score: score.max(70), threat, status: "malicious".into() }
+        Verdict { malicious: true, suspicious, score: score.max(70), threat, status: "malicious".into(), providers: Vec::new() }
     } else if suspicious {
-        Verdict { malicious: false, suspicious: true, score: score.max(40), threat, status: "suspicious".into() }
+        Verdict { malicious: false, suspicious: true, score: score.max(40), threat, status: "suspicious".into(), providers: Vec::new() }
     } else if status == "clean" || status == "benign" || status == "safe" || status == "undetected" {
         Verdict::clean()
     } else {
@@ -576,16 +770,41 @@ fn scan_one(agent: &ureq::Agent, cfg: &CloudCfg, path: &Path) -> Result<Option<C
     if let Some(v) = cache_get(&hash) {
         return Ok(if v.is_hit() {
             let threat = v.label();
-            Some(CloudHit { file, hash, verdict: v.status, threat, score: v.score })
+            Some(CloudHit {
+                file,
+                hash,
+                verdict: v.status,
+                threat,
+                score: v.score,
+                providers: v.providers,
+            })
         } else {
             None
         });
     }
-    let v = query_hash(agent, cfg, &hash)?;
+    let mut v = if cfg.multi_enabled {
+        query_hash_multi(agent, cfg, &hash)?
+    } else {
+        let mut one = query_hash(agent, cfg, &hash)?;
+        if one.providers.is_empty() {
+            one.providers = vec![format!("{}:{}", cfg.provider, one.status)];
+        }
+        one
+    };
+    if v.providers.is_empty() {
+        v.providers = vec![format!("{}:{}", cfg.provider, v.status)];
+    }
     cache_put(&hash, &v);
     Ok(if v.is_hit() {
         let threat = v.label();
-        Some(CloudHit { file, hash, verdict: v.status, threat, score: v.score })
+        Some(CloudHit {
+            file,
+            hash,
+            verdict: v.status,
+            threat,
+            score: v.score,
+            providers: v.providers,
+        })
     } else {
         None
     })
@@ -596,6 +815,7 @@ pub fn scan_paths(paths: &[PathBuf]) -> CloudReport {
     let mut report = CloudReport {
         enabled: cfg.enabled,
         configured: cfg.configured(),
+        multi: cfg.multi_enabled,
         ..Default::default()
     };
     if !cfg.enabled {
@@ -728,23 +948,54 @@ pub fn clear_cache() -> Result<usize, String> {
     Ok(n)
 }
 
+fn probe_backend(agent: &ureq::Agent, cfg: &CloudCfg) -> Result<String, String> {
+    if cfg.endpoint.is_empty() {
+        return Err("接口地址为空".into());
+    }
+    if cfg.provider != "generic" && cfg.api_key.is_empty() {
+        return Err("API Key 未配置".into());
+    }
+    let fake = "0".repeat(64);
+    let (code, _) = http_get(agent, cfg, &hash_url(cfg, &fake))?;
+    match code {
+        200 | 404 => Ok(format!("HTTP {code} 通过")),
+        401 | 403 => Err("认证失败：API Key 无效或没有权限".into()),
+        429 => Err("连接正常但被限流（HTTP 429）".into()),
+        _ => Err(format!("服务返回 HTTP {code}")),
+    }
+}
+
 pub fn test() -> Result<String, String> {
     let cfg = config();
+    let agent = agent(cfg.timeout_secs.min(10));
+    if cfg.multi_enabled {
+        let backends = cfg.configured_backends();
+        if backends.is_empty() {
+            return Err("多源云查杀没有配置任何服务商".into());
+        }
+        let mut ok = Vec::new();
+        let mut bad = Vec::new();
+        for b in &backends {
+            match probe_backend(&agent, b) {
+                Ok(_) => ok.push(b.provider.clone()),
+                Err(e) => bad.push(format!("{}: {e}", b.provider)),
+            }
+        }
+        if bad.is_empty() {
+            return Ok(format!("统一云查杀连接正常：{}", ok.join(" / ")));
+        }
+        if ok.is_empty() {
+            return Err(format!("全部失败：{}", bad.join("；")));
+        }
+        return Ok(format!("部分可用：{}；失败：{}", ok.join(" / "), bad.join("；")));
+    }
     if cfg.endpoint.is_empty() {
         return Err("接口地址为空".into());
     }
     if !cfg.configured() {
         return Err("API Key 未配置".into());
     }
-    let agent = agent(cfg.timeout_secs.min(10));
-    let fake = "0".repeat(64);
-    let (code, _) = http_get(&agent, &cfg, &hash_url(&cfg, &fake))?;
-    match code {
-        200 | 404 => Ok(format!("连接正常（HTTP {code}，认证通过）")),
-        401 | 403 => Err("认证失败：API Key 无效或没有权限".into()),
-        429 => Err("连接正常，但已被限流（HTTP 429）".into()),
-        _ => Err(format!("服务返回 HTTP {code}")),
-    }
+    probe_backend(&agent, &cfg)
 }
 
 #[cfg(test)]
@@ -763,6 +1014,15 @@ mod tests {
         assert!(r.malicious);
         assert_eq!(r.score, 100);
         assert!(r.threat.contains("emotet"));
+    }
+
+    #[test]
+    fn vt_single_engine_is_suspicious_not_malicious() {
+        let v = json!({"data": {"attributes": {"last_analysis_stats": {"malicious": 1, "suspicious": 0}}}});
+        let r = parse_virustotal(&v);
+        assert!(!r.malicious);
+        assert!(r.suspicious);
+        assert_eq!(r.status, "suspicious");
     }
 
     #[test]
@@ -786,6 +1046,38 @@ mod tests {
         let r = parse_generic(&json!({"data": {"status": "processing"}}));
         assert_eq!(r.status, "unknown");
         assert!(!r.is_hit());
+    }
+
+    #[test]
+    fn multi_aggregate_requires_consensus() {
+        let mal = Verdict { malicious: true, suspicious: false, score: 80, threat: "Trojan.Test".into(), status: "malicious".into(), providers: Vec::new() };
+        let clean = Verdict::clean();
+        let one = aggregate_verdicts(vec![("pyas".into(), mal.clone()), ("virustotal".into(), clean.clone())]);
+        assert!(!one.malicious);
+        assert!(one.suspicious);
+        assert_eq!(one.status, "suspicious");
+        let two = aggregate_verdicts(vec![("pyas".into(), mal.clone()), ("vt".into(), mal)]);
+        assert!(two.malicious);
+        assert_eq!(two.providers.len(), 2);
+        let all_clean = aggregate_verdicts(vec![("pyas".into(), clean.clone()), ("vt".into(), clean)]);
+        assert_eq!(all_clean.status, "clean");
+    }
+
+    #[test]
+    fn multi_cfg_backends_dedup() {
+        let c = CloudCfg::from_value(&json!({
+            "cloud_enabled": true,
+            "cloud_multi_enabled": true,
+            "cloud_provider": "pyas",
+            "cloud_api_key": "same",
+            "cloud_pyas_key": "same",
+            "cloud_vt_key": "vtkey",
+            "cloud_generic_endpoint": "http://127.0.0.1:9999/query",
+        }));
+        assert!(c.configured());
+        let bs = c.backends();
+        assert!(bs.len() >= 3);
+        assert_eq!(bs.iter().filter(|b| b.provider == "pyas").count(), 1);
     }
 
     #[test]

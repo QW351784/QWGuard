@@ -24,6 +24,7 @@ static CLEAN_CUR: Mutex<String> = Mutex::new(String::new());
 mod adv;
 mod cleanup_ext;
 mod cloud;
+mod defense;
 mod engines;
 mod persistence;
 pub mod ext;

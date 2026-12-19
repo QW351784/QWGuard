@@ -1321,6 +1321,37 @@ pub fn is_whitelisted(path: &str) -> bool {
     })
 }
 
+/// 360 的信任区规则：不允许把整个磁盘或系统关键目录加入白名单，
+/// 防止木马把自身放进白名单目录后绕过扫描。
+fn trust_path_forbidden(path: &str) -> bool {
+    let norm = path
+        .replace('\\', "/")
+        .trim_end_matches('/')
+        .to_ascii_lowercase();
+    let blocked = [
+        "c:/windows",
+        "c:/windows/system32",
+        "c:/windows/syswow64",
+        "c:/program files",
+        "c:/program files (x86)",
+        "c:/programdata",
+        "c:/users",
+        "/etc",
+        "/bin",
+        "/sbin",
+        "/usr/bin",
+        "/usr/sbin",
+        "/usr/lib",
+        "/lib",
+        "/lib64",
+        "/boot",
+        "/system",
+        "/system/library",
+        "/library",
+    ];
+    blocked.iter().any(|b| norm == *b || norm.starts_with(&format!("{b}/")))
+}
+
 #[no_mangle]
 pub extern "C" fn whitelist_add(path: *const c_char, buf: *mut u8, len: usize) -> i32 {
     crate::ffi_guard!(buf, len, {
@@ -1335,6 +1366,9 @@ pub extern "C" fn whitelist_add(path: *const c_char, buf: *mut u8, len: usize) -
             .all(|c| !matches!(c, std::path::Component::Normal(_)));
         if root_only {
             return fail(buf, len, -1, "不能把盘符根目录加入白名单");
+        }
+        if trust_path_forbidden(&p) {
+            return fail(buf, len, -1, "出于系统安全考虑，不能信任整个系统目录；请只信任具体程序或用户目录");
         }
         let mut list = load_wl();
         if !list.iter().any(|x| x.eq_ignore_ascii_case(&p)) {
@@ -2289,6 +2323,15 @@ pub(crate) fn virt_info() -> Value {
             "note": "当前架构不支持探测硬件虚拟化"
         })
     }
+}
+
+/// 防御模型只读体检：Defender/防火墙/UAC/Secure Boot/VBS/HVCI 等
+#[no_mangle]
+pub extern "C" fn defense_audit(buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        let v = crate::defense::audit();
+        ok(buf, len, "防御体检完成", v)
+    })
 }
 
 #[no_mangle]

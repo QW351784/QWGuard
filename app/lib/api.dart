@@ -145,6 +145,8 @@ class Api {
       Native.winapp2Import(path);
   static Map<String, dynamic> winapp2Status() => Native.winapp2Status();
   static Map<String, dynamic> cloudCacheClear() => Native.cloudCacheClear();
+  static Future<Map<String, dynamic>> defenseAudit() =>
+      Native.defenseAuditAsync();
 
   static Map<String, dynamic> gpu() => _buf('detect_gpu');
   static Map<String, dynamic> gpuPreference() => _buf('get_gpu_preference');
