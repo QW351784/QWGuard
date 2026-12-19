@@ -52,3 +52,15 @@
 - 360 信任区规则：禁止信任整盘与系统关键目录；白名单仍走路径前缀匹配，后端新增系统目录拒绝
 - 云判定保守化：VT 单引擎/双引擎报毒先可疑；多源分歧降级可疑，交给用户确认后再隔离
 - 保留恢复区/隔离备份与白名单移除入口；多命中逐条隔离/信任
+
+## 8. 系统加固体检（腾讯 / 360 / PYAS 体检表）
+- 模块 `native/src/system_check.rs`，FFI `system_check`，查杀页「系统体检」按钮
+- 参考腾讯 `SafeScanPluginConf.xml`、360 `ExaminCloudScan_KeyPos.ini`、PYAS `scan_system_repair`
+- Windows 只读检查：hosts 敏感域名映射、系统代理/PAC、Winlogon Notify、AppInit_DLLs、IFEO Debugger 映像劫持、WMI 事件订阅持久化、`.exe` 文件关联、DNS 配置、BootExecute 异常项
+- 输出 `score/pass/warn/fail/unknown` 与逐项修复建议；不自动改注册表或删文件
+- Linux/macOS 检查 hosts、代理环境变量、LD_PRELOAD、DNS 配置
+
+## 9. 信任区感染型复核（腾讯电脑管家思路）
+- FFI `trust_recheck`，查杀页「信任区复核」按钮；`bridge.dart` / `api.dart` 走后台 isolate
+- 白名单条目不再永久跳过：手动复核时把白名单文件或目录送 SHA-256 特征、启发式、YARA 再检查
+- 单目录最多 200 个文件、单次总计最多 400 个文件，避免拖慢；命中仍走用户确认/隔离流程

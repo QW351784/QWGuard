@@ -147,6 +147,10 @@ class Api {
   static Map<String, dynamic> cloudCacheClear() => Native.cloudCacheClear();
   static Future<Map<String, dynamic>> defenseAudit() =>
       Native.defenseAuditAsync();
+  static Future<Map<String, dynamic>> systemCheck() =>
+      Native.systemCheckAsync();
+  static Future<Map<String, dynamic>> trustRecheck() =>
+      Native.trustRecheckAsync();
 
   static Map<String, dynamic> gpu() => _buf('detect_gpu');
   static Map<String, dynamic> gpuPreference() => _buf('get_gpu_preference');

@@ -1413,6 +1413,96 @@ pub extern "C" fn whitelist_list(buf: *mut u8, len: usize) -> i32 {
     })
 }
 
+/// 腾讯电脑管家的「信任区感染型复核」思路：白名单不再永久跳过，
+/// 手动复核时把白名单里的文件/目录再送本地引擎（哈希/启发式/YARA）检查一遍。
+/// 目录最多查 200 个文件、每次复核总计最多 400 个，避免把整盘拖慢。
+#[no_mangle]
+pub extern "C" fn trust_recheck(buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        const MAX_TOTAL: usize = 400;
+        const MAX_PER_DIR: usize = 200;
+        fn walk(dir: &Path, out: &mut Vec<String>, limit: usize, depth: usize) {
+            if out.len() >= limit || depth > 10 {
+                return;
+            }
+            let Ok(rd) = fs::read_dir(dir) else { return };
+            for e in rd.flatten() {
+                if out.len() >= limit {
+                    break;
+                }
+                let p = e.path();
+                let Ok(md) = fs::symlink_metadata(&p) else { continue };
+                if md.file_type().is_symlink() {
+                    continue;
+                }
+                if md.is_dir() {
+                    walk(&p, out, limit, depth + 1);
+                } else if md.is_file() {
+                    out.push(p.to_string_lossy().to_string());
+                }
+            }
+        }
+
+        let list = load_wl();
+        let mut scanned = 0usize;
+        let mut files: Vec<String> = Vec::new();
+        for entry in &list {
+            if files.len() >= MAX_TOTAL {
+                break;
+            }
+            let p = Path::new(entry);
+            if p.is_file() {
+                files.push(entry.clone());
+            } else if p.is_dir() {
+                let mut got = Vec::new();
+                walk(p, &mut got, MAX_PER_DIR, 0);
+                let remain = MAX_TOTAL.saturating_sub(files.len());
+                got.truncate(remain);
+                files.extend(got);
+            }
+        }
+        files.sort();
+        files.dedup();
+        let mut threats: Vec<Value> = Vec::new();
+        for f in &files {
+            scanned += 1;
+            let mut hits: Vec<String> = Vec::new();
+            let (sig, sig_th) = crate::engines::signature_scan(f);
+            if sig {
+                hits.extend(sig_th);
+            }
+            let (heu, heu_th, _) = crate::engines::heuristic_scan_scored(f);
+            if heu {
+                hits.extend(heu_th);
+            }
+            let (yar, yar_th) = crate::engines::yara_scan(f);
+            if yar {
+                hits.extend(yar_th);
+            }
+            if !hits.is_empty() {
+                threats.push(json!({
+                    "file": f,
+                    "engine": "trust_recheck",
+                    "entry": Path::new(f).file_name().and_then(|x| x.to_str()).unwrap_or(f),
+                    "source": "信任区复核",
+                    "threats": hits,
+                }));
+            }
+        }
+        let msg = if threats.is_empty() {
+            format!("信任区复核完成：检查 {} 个文件，未发现威胁", scanned)
+        } else {
+            format!("信任区复核发现 {} 个可疑文件（已检查 {} 个）", threats.len(), scanned)
+        };
+        ok(buf, len, &msg, json!({
+            "entries": list.len(),
+            "scanned": scanned,
+            "threats": threats,
+            "truncated": scanned >= MAX_TOTAL,
+        }))
+    })
+}
+
 // ================= 多线程扫描 =================
 
 /// 目标路径所在盘是不是机械盘（决定遍历要不要并行）

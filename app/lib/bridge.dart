@@ -261,6 +261,17 @@ class Native {
   /// 启动项 / 持久化点只读查杀
   static Map<String, dynamic> persistenceScan() =>
       _callBuf('persistence_scan', cap: 262144) ?? <String, dynamic>{};
+  /// 系统加固体检（hosts/代理/Winlogon Notify/AppInit/IFEO/WMI/.exe 关联）
+  static Map<String, dynamic> systemCheck() =>
+      _callBuf('system_check', cap: 65536) ?? <String, dynamic>{};
+  static Future<Map<String, dynamic>> systemCheckAsync() =>
+      Isolate.run(() => systemCheck());
+
+  /// 信任区感染型复核（腾讯电脑管家思路）
+  static Map<String, dynamic> trustRecheck() =>
+      _callBuf('trust_recheck', cap: 131072) ?? <String, dynamic>{};
+  static Future<Map<String, dynamic>> trustRecheckAsync() =>
+      Isolate.run(() => trustRecheck());
 
   /// 清除云查杀缓存
   static Map<String, dynamic> cloudCacheClear() =>

@@ -1537,6 +1537,112 @@ class _ScanPageState extends State<ScanPage> {
     );
   }
 
+  Future<void> _systemCheck() async {
+    _toastScan('正在做系统加固体检…');
+    final r = await Api.systemCheck();
+    if (!mounted) return;
+    final d = (r['success'] == true && r['data'] is Map)
+        ? (r['data'] as Map).cast<String, dynamic>()
+        : <String, dynamic>{};
+    if (d.isEmpty) {
+      _toastScan(r['message']?.toString() ?? '系统体检失败');
+      return;
+    }
+    final checks = ((d['checks'] as List?) ?? const []).cast<dynamic>();
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('系统加固体检 · ${d['score'] ?? 0} 分', style: const TextStyle(fontSize: 16)),
+        content: SizedBox(
+          width: 540,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('${d['summary'] ?? ''}（正常 ${d['pass'] ?? 0} · 注意 ${d['warn'] ?? 0} · 风险 ${d['fail'] ?? 0} · 未知 ${d['unknown'] ?? 0}）',
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                const SizedBox(height: 4),
+                Text('${d['note'] ?? ''}', style: TextStyle(fontSize: 11, color: Colors.grey.shade600)),
+                const SizedBox(height: 10),
+                for (final c in checks.cast<Map>()) ...[
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(
+                        c['status'] == 'pass'
+                            ? Icons.check_circle_rounded
+                            : c['status'] == 'fail'
+                                ? Icons.error_rounded
+                                : c['status'] == 'warn'
+                                    ? Icons.warning_amber_rounded
+                                    : Icons.help_outline_rounded,
+                        size: 16,
+                        color: c['status'] == 'pass'
+                            ? const Color(0xFF34C759)
+                            : c['status'] == 'fail'
+                                ? const Color(0xFFFF3B30)
+                                : const Color(0xFFFF9500),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('${c['name'] ?? c['id']}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                            Text('${c['detail'] ?? ''}', style: const TextStyle(fontSize: 11)),
+                            if ((c['recommendation'] ?? '').toString().isNotEmpty && c['status'] != 'pass')
+                              Text('建议：${c['recommendation']}', style: TextStyle(fontSize: 10.5, color: Colors.grey.shade600)),
+                            const SizedBox(height: 6),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+        actions: [TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('关闭'))],
+      ),
+    );
+  }
+
+  Future<void> _trustRecheck() async {
+    _toastScan('正在复核信任区…');
+    final r = await Api.trustRecheck();
+    if (!mounted) return;
+    final d = (r['success'] == true && r['data'] is Map)
+        ? (r['data'] as Map).cast<String, dynamic>()
+        : <String, dynamic>{};
+    final threats = ((d['threats'] as List?) ?? const []).cast<dynamic>();
+    if (threats.isNotEmpty) {
+      final targets = <String>[];
+      for (final t in threats) {
+        if (t is! Map) continue;
+        final f = t['file']?.toString() ?? '';
+        if (f.isEmpty) continue;
+        final hits = ((t['threats'] as List?) ?? const []).map((e) => e.toString()).join('、');
+        targets.add('$f · $hits');
+      }
+      if (targets.isNotEmpty) {
+        setState(() {
+          _results.add({
+            'engine': '信任区复核',
+            'ok': true,
+            'message': '信任区复核发现 ${targets.length} 个可疑文件',
+            'infected': true,
+            'threats': targets,
+          });
+        });
+        await _handleThreats('信任区复核', targets);
+        return;
+      }
+    }
+    _toastScan(r['message']?.toString() ?? '信任区未发现威胁');
+  }
+
   Future<void> _scanFull() =>
       _runScan(() => Isolate.run(() => Api.scanByMode('full', '')), '全盘扫描');
 
@@ -2107,6 +2213,18 @@ class _ScanPageState extends State<ScanPage> {
                       icon: Icons.health_and_safety_rounded,
                       primary: false,
                       onTap: _busy ? null : _defenseAudit,
+                    ),
+                    LiquidButton(
+                      text: '系统体检',
+                      icon: Icons.fact_check_rounded,
+                      primary: false,
+                      onTap: _busy ? null : _systemCheck,
+                    ),
+                    LiquidButton(
+                      text: '信任区复核',
+                      icon: Icons.verified_user_rounded,
+                      primary: false,
+                      onTap: _busy ? null : _trustRecheck,
                     ),
                     LiquidButton(
                       text: 'U 盘扫描',

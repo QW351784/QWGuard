@@ -57,6 +57,7 @@ mod proc;
 pub mod quarantine;
 mod runtime;
 pub mod security;
+mod system_check;
 mod tools;
 #[cfg(windows)]
 mod topmost;
@@ -3321,6 +3322,19 @@ pub extern "C" fn persistence_scan(buf: *mut u8, len: usize) -> i32 {
         let msg = format!(
             "启动项检查完成：共 {} 项，高风险 {}，中风险 {}",
             v["total"], v["high"], v["medium"]
+        );
+        ok(buf, len, &msg, v)
+    })
+}
+
+/// 系统加固体检：hosts/代理/Winlogon Notify/AppInit/IFEO/WMI/.exe 关联/BootExecute（只读）。
+#[no_mangle]
+pub extern "C" fn system_check(buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        let v = crate::system_check::scan();
+        let msg = format!(
+            "系统体检完成：风险 {} 项，注意 {} 项，正常 {} 项",
+            v["fail"], v["warn"], v["pass"]
         );
         ok(buf, len, &msg, v)
     })
