@@ -1,4 +1,15 @@
-# QWGuard 1.2.0 多平台构建矩阵
+# QWGuard 多平台构建矩阵
+
+更新时间：2026-12-19（版本 1.3.0）
+
+## 1.3.0 状态（commit 4d0abbd）
+
+- 六平台矩阵（Windows x64/ARM64、Linux x64/ARM64、macOS x64/ARM64）四路构建全部成功；XP x64 纯 Rust 核心构建成功。
+- 源码备份：标签 `backup/1.3.0-src-20261219`、分支 `backup/1.3.0-src` 均指向 `4d0abbd`。
+- Rust std 双路径补丁只接入 Windows x64 的 `build-windows.yml` / `build-windows-task4.yml` / `build-windows-runtime.yml`；Windows ARM64、Linux、macOS 工作流不应用补丁，保留无补丁版标准库。
+- 交付：3 个直出 exe + 5 个 7z（`-mx=9` 固实压缩），已取消 zip 交付。
+
+## 1.2.0 构建记录
 
 更新时间：2026-12-12
 

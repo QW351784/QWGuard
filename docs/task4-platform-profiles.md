@@ -1,5 +1,11 @@
 # 第 4 项：多语言、多平台、多 UI 框架选型
 
+更新时间：2026-12-19（版本 1.3.0）
+
+1.3.0 核对：`platform/profiles.toml` 全部档位 ready，含 Windows 安装器 `default_renderer = d3d12`、`fallback_renderer = d3d11`；Flutter 档为 Impeller 单渲染（D3D12，不设兜底），WinUI3/GTK4/SwiftUI 档与五语言字典均已就绪。剩余仅真机验收与发布签名。
+
+## 1.2.0 记录
+
 更新时间：2026-12-12
 状态：主体完成。第 3 项已产出 Windows x64/ARM64、Linux x64/ARM64、macOS x64/ARM64 六个平台产物；第 4 项三套原生壳与五语言已完成，并通过 WinUI3 #5、GTK4 #9、macOS #6 构建；剩 D3D12 真机验收、Win7/8.1 真机记录与发布签名。
 
