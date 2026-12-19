@@ -733,17 +733,6 @@ pub extern "C" fn install_run(
             return fail(buf, len, -3, &e);
         }
 
-        // 把 qw_setup 探测的渲染后端落盘到安装目录：
-        // 主程序重启后没有 QWGUARD_RENDER 环境变量，只能靠 render-backend.txt 判断。
-        // 标准安装包没有探测脚本时保持默认 D3D12（不设兜底，只有探测明确给出 d3d11 才写）。
-        let render_backend = match std::env::var("QWGUARD_RENDER") {
-            Ok(v) if v.trim() == "d3d11" => "d3d11",
-            _ => "d3d12",
-        };
-        if let Err(e) = fs::write(to.join("render-backend.txt"), format!("{render_backend}\n")) {
-            warnings.push(format!("渲染后端配置写入失败：{e}"));
-        }
-
         set_progress(0.95, "正在创建快捷方式", "", total_files, total_files);
         let exe = to.join(EXE_NAME);
         if let Some(l) = legacy {
@@ -874,6 +863,15 @@ pub extern "C" fn install_run(
                 )
             }
         };
+        // 渲染后端配置最后落盘：它是安装完成的「信号文件」，写入时卸载注册项、
+        // 快捷方式和安装后校验都必须已经完成，避免烟雾测试或自动更新提前抢跑。
+        let render_backend = match std::env::var("QWGUARD_RENDER") {
+            Ok(v) if v.trim() == "d3d11" => "d3d11",
+            _ => "d3d12",
+        };
+        if let Err(e) = fs::write(to.join("render-backend.txt"), format!("{render_backend}\n")) {
+            return fail(buf, len, -3, &format!("渲染后端配置写入失败：{e}"));
+        }
         ok(
             buf,
             len,
