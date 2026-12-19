@@ -33,6 +33,114 @@ fn block_on<F: std::future::Future>(fut: F) -> F::Output {
     }
 }
 
+/// 单张 GPU 适配器的能力（后端 / 类型 / 计算特性 / 工作组上限）。
+pub struct GpuCap {
+    pub name: String,
+    pub backend: String,
+    pub device_type: String,
+    pub driver: String,
+    pub driver_info: String,
+    pub vendor: u32,
+    pub device: u32,
+    pub features: Vec<String>,
+    pub max_invocations: u32,
+    pub max_wg_x: u32,
+    pub max_storage_buffers: u32,
+    pub max_workgroups: u32,
+}
+
+fn caps_of(a: &wgpu::Adapter) -> GpuCap {
+    let i = a.get_info();
+    let f = format!("{:?}", a.features());
+    let features: Vec<String> = f
+        .split(" | ")
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty() && s != "empty")
+        .collect();
+    let l = a.limits();
+    GpuCap {
+        name: i.name,
+        backend: format!("{:?}", i.backend),
+        device_type: format!("{:?}", i.device_type),
+        driver: i.driver,
+        driver_info: i.driver_info,
+        vendor: i.vendor,
+        device: i.device,
+        features,
+        max_invocations: l.max_compute_invocations_per_workgroup,
+        max_wg_x: l.max_compute_workgroup_size_x,
+        max_storage_buffers: l.max_storage_buffers_per_shader_stage,
+        max_workgroups: l.max_compute_workgroups_per_dimension,
+    }
+}
+
+fn type_rank(t: &str) -> u8 {
+    match t {
+        "DiscreteGpu" => 0,
+        "VirtualGpu" => 1,
+        "IntegratedGpu" => 2,
+        _ => 3,
+    }
+}
+
+/// 枚举全部图形后端（DX12 / Vulkan / Metal / GLES）上的全部硬件适配器（独显 + 核显 + 双显卡），
+/// 同一物理卡的不同后端只保留一张，独显排最前。
+pub fn enumerate_caps() -> Vec<GpuCap> {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::default());
+    let mut seen = std::collections::HashSet::new();
+    let mut out: Vec<GpuCap> = Vec::new();
+    for a in instance.enumerate_adapters(wgpu::Backends::all()) {
+        let c = caps_of(&a);
+        if c.device_type == "Cpu" {
+            continue;
+        }
+        if !seen.insert(c.name.to_lowercase()) {
+            continue;
+        }
+        out.push(c);
+    }
+    out.sort_by_key(|c| type_rank(&c.device_type));
+    out
+}
+
+/// 初始化全部可用硬件 GPU（最多 max 张卡），双显卡/多显卡时各卡各建一个设备并行计算。
+pub fn init_all(max: usize) -> Vec<GpuCtx> {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::default());
+    let mut seen = std::collections::HashSet::new();
+    let mut adapters: Vec<wgpu::Adapter> = Vec::new();
+    for a in instance.enumerate_adapters(wgpu::Backends::all()) {
+        let info = a.get_info();
+        if format!("{:?}", info.device_type) == "Cpu" {
+            continue;
+        }
+        if !seen.insert(info.name.to_lowercase()) {
+            continue;
+        }
+        adapters.push(a);
+    }
+    adapters.sort_by_key(|a| type_rank(&format!("{:?}", a.get_info().device_type)));
+    let mut out = Vec::new();
+    for a in adapters.into_iter().take(max.max(1)) {
+        let info = a.get_info();
+        let name = format!("{} [{:?}]", info.name, info.backend);
+        if let Ok((device, queue)) = block_on(a.request_device(
+            &wgpu::DeviceDescriptor {
+                label: Some("qwguard-gpu"),
+                ..Default::default()
+            },
+            None,
+        )) {
+            out.push(GpuCtx { device, queue, name });
+        }
+    }
+    if out.is_empty() {
+        if let Ok(g) = init() {
+            out.push(g);
+        }
+    }
+    out
+}
+
 pub fn init() -> Result<GpuCtx, String> {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::default());
     let adapter = block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {

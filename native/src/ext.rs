@@ -1614,10 +1614,10 @@ pub(crate) fn drives(kind: &str) -> Vec<PathBuf> {
             for it in list {
                 let id = it.get("DeviceID").and_then(|x| x.as_str()).unwrap_or("");
                 let dt = it.get("DriveType").and_then(|x| x.as_u64()).unwrap_or(0);
-                let want = if kind == "removable" {
-                    dt == 2
-                } else {
-                    dt == 3
+                let want = match kind {
+                    "removable" => dt == 2,
+                    "network" => dt == 4,
+                    _ => dt == 3,
                 };
                 if want && !id.is_empty() {
                     let root = format!("{}\\", id);
@@ -1734,6 +1734,31 @@ fn scan_one_file(
 /// （360 / 火绒也是这么走的，文件来了就扫，扫完就丢）
 fn scan_roots(roots: Vec<PathBuf>, scope: String, buf: *mut u8, len: usize) -> i32 {
     crate::engines::ensure_default_rules();
+
+    // 云查杀开关：开启后扫描前检查云端特征库，超过 24 小时或未拉过则刷新；
+    // 云端不可达时如实标注并回退本地库，不阻塞扫描。
+    let cfg_cloud = load_config();
+    let cloud_on = cfg_cloud
+        .get("scan_cloud")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(true);
+    let mut cloud_status = "关闭".to_string();
+    if cloud_on {
+        if let Ok(mut g) = SCAN_CUR.lock() {
+            *g = "云查杀 · 检查云端特征库".to_string();
+        }
+        match crate::engines::cloud_rules_age_secs() {
+            Some(age) if age < 24 * 3600 => {
+                cloud_status = format!("云端库有效（{} 分钟前更新）", (age / 60).max(1));
+            }
+            _ => match crate::engines::fetch_online_hashes("") {
+                Ok((p, a, t)) => {
+                    cloud_status = format!("云端哈希库已刷新（解析 {p}，新增 {a}，库内 {t}）")
+                }
+                Err(e) => cloud_status = format!("云端不可达，已回退本地库：{e}"),
+            },
+        }
+    }
 
     SCAN_CANCEL.store(false, Ordering::Relaxed);
     SCAN_TOTAL.store(0, Ordering::Relaxed); // 0 表示总数未知，进度按已扫数递增
@@ -1979,6 +2004,9 @@ fn scan_roots(roots: Vec<PathBuf>, scope: String, buf: *mut u8, len: usize) -> i
             "infected": infected,
             "hits": SCAN_HITS.load(Ordering::Relaxed),
             "canceled": canceled,
+            "cloud_scan": cloud_on,
+            "cloud_status": cloud_status,
+            "virtualization": virt_info(),
             "threats": threats.clone(),
             "engines": [
                 {"engine": "signature", "ok": true, "infected": sig_hits_c > 0,
@@ -2037,7 +2065,40 @@ pub extern "C" fn scan_by_mode(
 
         let (roots, label): (Vec<PathBuf>, String) = match mode.as_str() {
             "quick" => (quick_dirs(), "快速扫描".to_string()),
-            "full" => (drives("fixed"), "全盘扫描".to_string()),
+            "full" => {
+                let mut r = drives("fixed");
+                let net_on = load_config()
+                    .get("scan_network_drives")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                let mut lbl = "全盘扫描".to_string();
+                if net_on {
+                    let nets = drives("network");
+                    if !nets.is_empty() {
+                        r.extend(nets);
+                        lbl = "全盘扫描（含网络驱动器）".to_string();
+                    }
+                }
+                (r, lbl)
+            }
+            "network" => {
+                // 网络驱动器扫描：可传 UNC/映射盘路径，留空则枚举全部已映射网络盘
+                let p = PathBuf::from(&path);
+                if !path.is_empty() && p.exists() {
+                    (vec![p], "网络驱动器扫描".to_string())
+                } else {
+                    let nets = drives("network");
+                    if nets.is_empty() {
+                        return fail(
+                            buf,
+                            len,
+                            -3,
+                            "没有检测到已映射的网络驱动器（可在指定位置输入 \\\\服务器\\共享 再扫描）",
+                        );
+                    }
+                    (nets, "网络驱动器扫描".to_string())
+                }
+            }
             "usb" => {
                 // 用户在 U 盘选择窗里指定了盘符就直接用它；没指定才枚举可移动盘。
                 let p = PathBuf::from(&path);
@@ -2063,6 +2124,86 @@ pub extern "C" fn scan_by_mode(
             *g = "正在枚举文件".to_string();
         }
         scan_roots(roots, label, buf, len)
+    })
+}
+
+/// 硬件虚拟化探测：x86 读 CPUID（VMX/SVM + hypervisor 位），ARM64 标记系统固件管理。
+/// 用于查杀页决定是否解锁「查杀网络驱动器」「云查杀」两个开关。
+pub(crate) fn virt_info() -> Value {
+    #[cfg(any(target_arch = "x86_64", target_arch = "x86"))]
+    {
+        #[cfg(target_arch = "x86")]
+        use core::arch::x86::__cpuid;
+        #[cfg(target_arch = "x86_64")]
+        use core::arch::x86_64::__cpuid;
+        let l1 = unsafe { __cpuid(1) };
+        let ext_max = unsafe { __cpuid(0x8000_0000) }.eax;
+        let (svm, npt) = if ext_max >= 0x8000_0001 {
+            let e = unsafe { __cpuid(0x8000_0001) };
+            ((e.ecx & (1 << 2)) != 0, (e.edx & 1) != 0)
+        } else {
+            (false, false)
+        };
+        let vmx = (l1.ecx & (1 << 5)) != 0;
+        let hypervisor = (l1.ecx & (1 << 31)) != 0;
+        let supported = vmx || svm;
+        json!({
+            "supported": supported,
+            "vmx": vmx,
+            "svm": svm,
+            "npt": npt,
+            "hypervisor_present": hypervisor,
+            "virt": if vmx { "Intel VT-x" } else if svm { "AMD-V" } else { "无" },
+            "arch": std::env::consts::ARCH,
+            "note": if supported {
+                "CPU 支持硬件虚拟化（需在 BIOS/UEFI 开启 VT-x/AMD-V 才可供虚拟机使用）；已解锁网络驱动器查杀与云查杀开关"
+            } else {
+                "CPU 未报告 VMX/SVM 硬件虚拟化"
+            }
+        })
+    }
+    #[cfg(target_arch = "aarch64")]
+    {
+        json!({
+            "supported": true,
+            "vmx": false,
+            "svm": false,
+            "npt": true,
+            "hypervisor_present": false,
+            "virt": "ARM64 虚拟化扩展",
+            "arch": std::env::consts::ARCH,
+            "note": "ARM64 虚拟化由系统固件管理；允许网络驱动器与云查杀开关"
+        })
+    }
+    #[cfg(not(any(target_arch = "x86_64", target_arch = "x86", target_arch = "aarch64")))]
+    {
+        json!({
+            "supported": false, "vmx": false, "svm": false, "npt": false,
+            "hypervisor_present": false, "virt": "未知", "arch": std::env::consts::ARCH,
+            "note": "当前架构不支持探测硬件虚拟化"
+        })
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn virtualization_probe(buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        let mut v = virt_info();
+        let sup = v.get("supported").and_then(|x| x.as_bool()).unwrap_or(false);
+        if let Some(o) = v.as_object_mut() {
+            o.insert("network_drive_scan_available".into(), json!(sup));
+            o.insert("cloud_scan_available".into(), json!(sup));
+        }
+        ok(
+            buf,
+            len,
+            if sup {
+                "支持硬件虚拟化：已解锁网络驱动器查杀与云查杀开关"
+            } else {
+                "未检测到硬件虚拟化"
+            },
+            v,
+        )
     })
 }
 

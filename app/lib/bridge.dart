@@ -164,6 +164,15 @@ class Native {
   static Future<Map<String, dynamic>> multiGpuAsync() =>
       Isolate.run(() => _callBuf('multi_gpu_schedule', cap: 65536) ?? <String, dynamic>{});
 
+  /// 主程序系统优先级（Windows 原生 6 档，默认 high）+ GPU 能力探测（全部后端/双显卡/计算特性）
+  static Future<Map<String, dynamic>> processPrioritySetAsync(String level) =>
+      Isolate.run(() => _str1('process_priority_set', level, cap: 16384));
+  static Future<Map<String, dynamic>> gpuCapabilitiesAsync() =>
+      Isolate.run(() => _callBuf('gpu_capabilities', cap: 131072) ?? <String, dynamic>{});
+  /// 硬件虚拟化探测（决定是否解锁查杀网络驱动器 / 云查杀开关）
+  static Future<Map<String, dynamic>> virtualizationProbeAsync() =>
+      Isolate.run(() => _callBuf('virtualization_probe', cap: 8192) ?? <String, dynamic>{});
+
   /// 显存位宽 / 带宽（NVML）
   static Future<Map<String, dynamic>> gpuMemAsync() =>
       Isolate.run(() => _callBuf('gpu_mem_detail', cap: 8192) ?? <String, dynamic>{});

@@ -966,12 +966,18 @@ class _ScanPageState extends State<ScanPage> {
   final ValueNotifier<ScanFxData> _fx = ValueNotifier(
     const ScanFxData(stage: '正在启动查杀引擎'),
   );
+  // 硬件虚拟化探测 + 查杀网络驱动器 / 云查杀开关
+  bool _virtSupported = false;
+  String _virtText = '检测中…';
+  bool _scanNetDrives = false;
+  bool _cloudScan = true;
 
   @override
   void initState() {
     super.initState();
     _loadWl();
     _loadRules();
+    _loadScanOpts();
     // U 盘事件由 Shell 全局检测；这里只负责接住事件并弹选择窗。
     Ui.usbRequest.addListener(_onUsbRequest);
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1004,6 +1010,39 @@ class _ScanPageState extends State<ScanPage> {
     final d = r['data'];
     if (d is Map && mounted) {
       setState(() => _rules = Map<String, dynamic>.from(d));
+    }
+  }
+
+  /// 探测硬件虚拟化并读取「查杀网络驱动器」「云查杀」两个开关
+  Future<void> _loadScanOpts() async {
+    try {
+      final v = await Native.virtualizationProbeAsync();
+      final d = (v['data'] as Map?)?.cast<String, dynamic>() ?? <String, dynamic>{};
+      if (mounted) {
+        setState(() {
+          _virtSupported = d['supported'] == true;
+          _virtText = _virtSupported
+              ? '支持（${d['virt'] ?? '硬件虚拟化'}）'
+              : '不支持 / 未检测到';
+        });
+      }
+    } catch (_) {}
+    try {
+      final sec = Api.securitySettings();
+      if (sec['success'] == true && sec['data'] is Map && mounted) {
+        final d = sec['data'] as Map;
+        setState(() {
+          _scanNetDrives = d['scan_network_drives'] == true;
+          _cloudScan = d['scan_cloud'] != false;
+        });
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _setScanOpt(String key, bool v) async {
+    final r = Api.securitySet(key, v);
+    if (r['success'] != true && mounted) {
+      _toastScan('保存失败：${r['message'] ?? '-'}');
     }
   }
 
@@ -1118,7 +1157,8 @@ class _ScanPageState extends State<ScanPage> {
             'ok': true,
             'message': '$scope · $scanFilesLabel $files $itemsLabel'
                 '${canceled ? " · $abortedLabel" : ""}'
-                '${infected ? " · $threatLabel ${threats.length} $itemsLabel" : " · $noThreatLabel"}',
+                '${infected ? " · $threatLabel ${threats.length} $itemsLabel" : " · $noThreatLabel"}'
+                '${d['cloud_scan'] == true && (d['cloud_status']?.toString() ?? '').isNotEmpty ? " · 云查杀：${d['cloud_status']}" : ""}',
             'infected': infected,
             'threats': threats,
           });
@@ -1651,6 +1691,53 @@ class _ScanPageState extends State<ScanPage> {
                           _cancelScan();
                         },
                       ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                // 硬件虚拟化探测结果；支持时解锁「查杀网络驱动器」与「云查杀」开关
+                Row(
+                  children: [
+                    Icon(
+                      Icons.memory_rounded,
+                      size: 16,
+                      color: _virtSupported
+                          ? const Color(0xFF34C759)
+                          : Colors.grey,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        '硬件虚拟化：$_virtText'
+                        '${_virtSupported ? ' · 已解锁网络驱动器查杀与云查杀' : ''}',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: isDark ? Colors.white60 : Colors.black54,
+                        ),
+                      ),
+                    ),
+                    if (_virtSupported) ...[
+                      const Text('查杀网络驱动器', style: TextStyle(fontSize: 12)),
+                      Switch.adaptive(
+                        value: _scanNetDrives,
+                        onChanged: _busy
+                            ? null
+                            : (v) {
+                                setState(() => _scanNetDrives = v);
+                                _setScanOpt('scan_network_drives', v);
+                              },
+                      ),
+                      const SizedBox(width: 6),
+                      const Text('云查杀', style: TextStyle(fontSize: 12)),
+                      Switch.adaptive(
+                        value: _cloudScan,
+                        onChanged: _busy
+                            ? null
+                            : (v) {
+                                setState(() => _cloudScan = v);
+                                _setScanOpt('scan_cloud', v);
+                              },
+                      ),
+                    ],
                   ],
                 ),
                 const SizedBox(height: 10),
@@ -2563,11 +2650,13 @@ class _ToolsPageState extends State<ToolsPage> {
     ('内存安全', Icons.developer_board_rounded, '内存条信息、HVCI、双通道与频率一致性', '硬件检测'),
     ('AI 搜索', Icons.travel_explore_rounded, '输入文件路径，查哈希/规则/启发式证据', '系统优化'),
     ('实时防护', Icons.radar_rounded, '新进程起来就按规则打分，默认开启', '系统优化'),
-    ('资源压缩', Icons.compress_rounded, '动态压内存/清临时/降优先级/绑全核', '系统优化'),
+    ('资源压缩', Icons.compress_rounded, '动态压内存/清临时/绑全核（主程序保持高优先级）', '系统优化'),
     ('多核调度', Icons.hub_rounded, '把调度绑到全部逻辑处理器', '系统优化'),
+    ('进程优先级', Icons.low_priority_rounded, 'Windows 6 档优先级，主程序默认高（第 2 档）', '系统优化'),
     ('内核防护', Icons.security_rounded, '内核态进程回调、拦截名单与安装进度', '系统优化'),
     ('GPU 降耗', Icons.battery_saver_rounded, '按程序设省电显卡偏好并测 GPU 占用', '系统优化'),
     ('多 GPU 调度', Icons.memory_rounded, '多显卡枚举、逐卡监控与并行分工方案', '系统优化'),
+    ('GPU 能力探测', Icons.grain_rounded, '全部后端、独显+核显双显卡、计算特性与上限', '硬件检测'),
     ('音量/亮度条', Icons.tune_rounded, '鸿蒙式光粒跟随音量条与亮度条', '系统优化'),
     ('GPU 加速查杀', Icons.bolt_rounded, '计算着色器预筛高熵/加壳文件，再深度复核', '系统优化'),
     ('烤机压力测试', Icons.local_fire_department_rounded, 'CPU+内存+GPU 满载压测，看算力与温度', '硬件检测'),
@@ -2783,6 +2872,12 @@ Get-CimInstance Win32_VideoController | Select-Object Name,CurrentHorizontalReso
         break;
       case '多核调度':
         await _multiCpu(context);
+        break;
+      case '进程优先级':
+        await _priorityPanel(context);
+        break;
+      case 'GPU 能力探测':
+        await _gpuCapsPanel(context);
         break;
       case '内核防护':
         await _kernelPanel(context);
@@ -3581,6 +3676,119 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
         icon: Icons.memory_rounded,
         title: 'QW 安全电脑管家 · 多 GPU 调度',
         body: '枚举全部显卡与逐卡负载，生成主渲染 + 副卡并行计算/查杀的分工方案。',
+        okText: '知道了',
+        child: SelectableText(b.toString(), style: const TextStyle(fontSize: 12, height: 1.6)),
+      ),
+    );
+  }
+
+  /// 进程优先级：Windows 原生 6 档，主程序默认「高」（第 2 档），选完立即生效并保存
+  Future<void> _priorityPanel(BuildContext context) async {
+    final r = await Native.processPrioritySetAsync('');
+    if (!context.mounted) return;
+    var d = (r['data'] as Map?)?.cast<String, dynamic>() ?? <String, dynamic>{};
+    final sp = await SharedPreferences.getInstance();
+    var cur = (d['priority'] ?? 'high').toString();
+    var msg = '当前：${d['priority_cn'] ?? cur}（${d['class_hex'] ?? '-'}） · 主程序默认：高（第 2 档）';
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setS) {
+        final levels = ((d['levels'] as List?) ?? const []).cast<dynamic>();
+        return QDialog(
+          icon: Icons.low_priority_rounded,
+          title: 'QW 安全电脑管家 · 进程优先级',
+          body: 'Windows 原生 6 档进程优先级，主程序默认「高」（第 2 档）；改动会保存并立即生效。',
+          okText: '关闭',
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(msg, style: const TextStyle(fontSize: 12.5)),
+              const SizedBox(height: 8),
+              if (levels.isEmpty)
+                SelectableText('${d['note'] ?? '当前平台不支持进程优先级设置'}',
+                    style: const TextStyle(fontSize: 12)),
+              for (final e in levels)
+                Builder(builder: (_) {
+                  final m = (e as Map).cast<String, dynamic>();
+                  final id = m['id'].toString();
+                  return InkWell(
+                    onTap: () async {
+                      final res = await Native.processPrioritySetAsync(id);
+                      final rd = (res['data'] as Map?)?.cast<String, dynamic>() ?? <String, dynamic>{};
+                      if (rd['applied'] == true) {
+                        await sp.setString('proc_priority', id);
+                        if (!ctx.mounted) return;
+                        setS(() {
+                          cur = (rd['priority'] ?? id).toString();
+                          d = rd;
+                          msg = '当前：${rd['priority_cn'] ?? cur}（${rd['class_hex'] ?? '-'}） · 已保存为默认';
+                        });
+                      } else {
+                        if (!ctx.mounted) return;
+                        setS(() => msg = '设置失败：${res['message'] ?? rd['note'] ?? '-'}');
+                      }
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 2),
+                      child: Row(
+                        children: [
+                          Icon(
+                            cur == id
+                                ? Icons.radio_button_checked_rounded
+                                : Icons.radio_button_off_rounded,
+                            size: 18,
+                            color: const Color(0xFF2F7BFF),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              '${m['index']}. ${m['name']}（$id）',
+                              style: const TextStyle(fontSize: 13),
+                            ),
+                          ),
+                          Text('${m['value']}',
+                              style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                        ],
+                      ),
+                    ),
+                  );
+                }),
+            ],
+          ),
+        );
+      }),
+    );
+  }
+
+  /// GPU 能力探测：全部图形后端、独显+核显/双显卡、计算特性（指令集能力）与上限
+  Future<void> _gpuCapsPanel(BuildContext context) async {
+    final r = await Native.gpuCapabilitiesAsync();
+    if (!context.mounted) return;
+    final d = (r['data'] as Map?)?.cast<String, dynamic>() ?? <String, dynamic>{};
+    final adapters = ((d['adapters'] as List?) ?? const []).cast<dynamic>();
+    final backends = ((d['backends'] as List?) ?? const []).map((e) => e.toString()).join(' / ');
+    final b = StringBuffer()
+      ..writeln('适配器：${d['adapter_count'] ?? 0} 张（独显 ${d['discrete_count'] ?? 0} / 核显 ${d['integrated_count'] ?? 0}）')
+      ..writeln('双显卡就绪：${d['dual_graphics'] == true ? '是' : '否'} · 多卡并行：${d['multi_gpu'] == true ? '是' : '否'}')
+      ..writeln('图形后端：${backends.isEmpty ? '-' : backends}')
+      ..writeln('GPU 加速：${d['compute_shader'] == true ? '可用（${d['shader_lang'] ?? 'WGSL'} 计算着色器）' : '不可用（回退 CPU 并行）'}');
+    for (var i = 0; i < adapters.length; i++) {
+      final m = (adapters[i] as Map).cast<String, dynamic>();
+      final feats = ((m['features'] as List?) ?? const []).map((e) => e.toString()).toList();
+      b
+        ..writeln()
+        ..writeln('#${i + 1} ${m['name'] ?? '-'} · ${m['device_type'] ?? '-'} · ${m['backend'] ?? '-'}')
+        ..writeln('   驱动：${m['driver'] ?? '-'} ${m['driver_info'] ?? ''} · 厂商 ${m['vendor_id'] ?? '-'} / 设备 ${m['device_id'] ?? '-'}')
+        ..writeln('   计算上限：每工作组 ${m['max_invocations_per_workgroup'] ?? '-'} 线程 · X 维 ${m['max_workgroup_size_x'] ?? '-'} · 存储缓冲 ${m['max_storage_buffers_per_shader_stage'] ?? '-'} · 维度 ${m['max_compute_workgroups_per_dimension'] ?? '-'}')
+        ..writeln('   计算特性（${feats.length} 项）：${feats.isEmpty ? '基础 WGSL' : feats.join(' · ')}');
+    }
+    await showDialog<void>(
+      context: context,
+      builder: (_) => QDialog(
+        icon: Icons.grain_rounded,
+        title: 'QW 安全电脑管家 · GPU 能力与指令集',
+        body: '跨 DX12 / Vulkan / Metal / GLES 枚举全部显卡，列出计算特性与上限；双显卡时 GPU 加速查杀会双卡并行。',
         okText: '知道了',
         child: SelectableText(b.toString(), style: const TextStyle(fontSize: 12, height: 1.6)),
       ),

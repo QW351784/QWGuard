@@ -23,6 +23,7 @@ import 'oobe.dart';
 import 'pages.dart';
 import 'state.dart';
 import 'theme.dart';
+import 'theme_transition.dart';
 import 'update_util.dart';
 import 'desktop_monitor.dart';
 import 'floating_monitor.dart';
@@ -202,6 +203,12 @@ Future<void> main(List<String> args) async {
   I18n.lang = await AppSettings.lang();
 
   final sp = await SharedPreferences.getInstance();
+  // 主程序默认系统优先级为「高」（Windows 6 档里的第 2 档），用户可在工具页改成其它档
+  if (Platform.isWindows) {
+    try {
+      await Native.processPrioritySetAsync(sp.getString('proc_priority') ?? 'high');
+    } catch (_) {}
+  }
   // 1.2.0 的性能版把默认值统一成「全开」：
   // 老版本可能把 blur/粒子等写成 false 存在本地，直接读会看起来像“动画没全启”。
   // 这里只做一次迁移，之后用户在设置里关掉什么就尊重什么。
@@ -460,13 +467,18 @@ class _ToolboxAppState extends State<ToolboxApp> with WidgetsBindingObserver {
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(),
       themeMode: _mode,
+      // 明暗主题切换：柔和缓动过渡 + 圆形光波与主题文案动画
+      themeAnimationDuration: const Duration(milliseconds: 520),
+      themeAnimationCurve: Curves.easeInOutCubic,
       // 再兜一层：任何没有 Material 祖先的文本也不会继承到装饰线。
       builder: (context, child) => DefaultTextStyle.merge(
         style: const TextStyle(
           decoration: TextDecoration.none,
           decorationColor: Colors.transparent,
         ),
-        child: child ?? const SizedBox.shrink(),
+        child: ThemeTransitionVeil(
+          child: child ?? const SizedBox.shrink(),
+        ),
       ),
       home: const Shell(),
     );

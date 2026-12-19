@@ -373,6 +373,8 @@ pub extern "C" fn security_settings(buf: *mut u8, len: usize) -> i32 {
                 "virus_action": g("virus_action", json!("ask")),      // auto / ask / record
                 "silent_update": g("silent_update", json!(true)),
                 "scan_full_speed": g("scan_full_speed", json!(true)),
+                "scan_network_drives": g("scan_network_drives", json!(false)),
+                "scan_cloud": g("scan_cloud", json!(true)),
                 "strict_mode": g("strict_mode", json!(true)),
                 "trust_dir": g("trust_dir", json!([])),
                 "autostart_enabled": g("autostart_enabled", json!(false)),
@@ -406,7 +408,7 @@ pub extern "C" fn security_set(
                 .map(|m| m == 0 || (5..=10_080).contains(&m))
                 .unwrap_or(false),
             "idle_only" | "silent_update" | "autostart_enabled" | "scan_full_speed"
-            | "strict_mode" => parsed.is_boolean(),
+            | "scan_network_drives" | "scan_cloud" | "strict_mode" => parsed.is_boolean(),
             "virus_action" => matches!(parsed.as_str(), Some("auto" | "ask" | "record")),
             "trust_dir" => parsed.is_array(),
             _ => false,

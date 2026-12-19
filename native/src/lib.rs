@@ -3098,17 +3098,23 @@ try { Clear-RecycleBin -Force -ErrorAction SilentlyContinue } catch {}
 $cores = [Environment]::ProcessorCount
 $aff = 'failed'
 try { $p=[System.Diagnostics.Process]::GetCurrentProcess(); $mask=(1L -shl $cores) - 1; $p.ProcessorAffinity = [IntPtr]$mask; $aff = 'all' } catch {}
-try { [System.Diagnostics.Process]::GetCurrentProcess().PriorityClass = 'BelowNormal' } catch {}
 $after = [math]::Round((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory/1024,1)
 [pscustomobject]@{
   free_mb_before=$before; free_mb_after=$after;
   mem_freed_mb=[math]::Round($after-$before,1);
   trimmed_processes=$trimmed; temp_freed_bytes=$freed;
-  logical_cpus=$cores; affinity=$aff; priority='BelowNormal'
+  logical_cpus=$cores; affinity=$aff; priority='high'
 } | ConvertTo-Json -Compress
 "#;
             match crate::proc::ps_json(script) {
-                Ok(v) => ok(buf, len, "资源压缩完成", v),
+                Ok(mut v) => {
+                    // 主程序优先级保持默认高（第 2 档），不因资源压缩被降级
+                    let _ = unsafe { SetPriorityClass(GetCurrentProcess(), 0x80) };
+                    if let Some(o) = v.as_object_mut() {
+                        o.insert("priority".into(), serde_json::json!("high"));
+                    }
+                    ok(buf, len, "资源压缩完成", v)
+                }
                 Err(e) => fail(buf, len, -3, &format!("资源压缩失败: {e}")),
             }
         }
@@ -3156,23 +3162,31 @@ $after = [math]::Round((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemor
     })
 }
 
-/// 多 CPU 调度：把当前进程绑到全部逻辑处理器并返回核数（Windows 用 API，其他平台返回核数）
+#[cfg(windows)]
+unsafe extern "system" {
+    fn GetCurrentProcess() -> *mut core::ffi::c_void;
+    fn GetPriorityClass(hProcess: *mut core::ffi::c_void) -> u32;
+    fn SetPriorityClass(hProcess: *mut core::ffi::c_void, dwPriorityClass: u32) -> i32;
+    fn SetProcessAffinityMask(hProcess: *mut core::ffi::c_void, dwProcessAffinityMask: usize) -> i32;
+}
+
+/// 多 CPU 调度：把当前进程（不是 PowerShell 子进程）绑到全部逻辑处理器并返回核数
 #[no_mangle]
 pub extern "C" fn multi_cpu_apply(buf: *mut u8, len: usize) -> i32 {
     crate::ffi_guard!(buf, len, {
         #[cfg(windows)]
         {
-            let script = r#"
-$ErrorActionPreference='SilentlyContinue'
-$cores=[Environment]::ProcessorCount
-$ok=$false
-try { $p=[System.Diagnostics.Process]::GetCurrentProcess(); $p.ProcessorAffinity=[IntPtr]((1L -shl $cores)-1); $ok=$true } catch {}
-[pscustomobject]@{ logical_cpus=$cores; affinity_set=$ok; mode='all-cores' } | ConvertTo-Json -Compress
-"#;
-            match crate::proc::ps_json(script) {
-                Ok(v) => ok(buf, len, "多核调度已应用", v),
-                Err(e) => fail(buf, len, -3, &format!("多核调度失败: {e}")),
-            }
+            let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
+            let bits = usize::BITS as usize;
+            let mask = if cores >= bits { usize::MAX } else { (1usize << cores) - 1 };
+            let ok_set = unsafe { SetProcessAffinityMask(GetCurrentProcess(), mask) != 0 };
+            ok(buf, len, "多核调度已应用", serde_json::json!({
+                "logical_cpus": cores,
+                "affinity_set": ok_set,
+                "affinity_mask": format!("0x{:x}", mask),
+                "mode": if cores >= bits { "all-cores (64+ 处理器组取满 64 位掩码)" } else { "all-cores" },
+                "api": "SetProcessAffinityMask"
+            }))
         }
         #[cfg(not(windows))]
         {
@@ -3184,6 +3198,98 @@ try { $p=[System.Diagnostics.Process]::GetCurrentProcess(); $p.ProcessorAffinity
     })
 }
 
+/// 主程序系统优先级：Windows 原生 6 档（实时/高/高于正常/正常/低于正常/低），默认高（第 2 项）。
+/// 参数留空 = 查询当前；传 "high"/"高"/"2" 等 = 切换。
+#[no_mangle]
+pub extern "C" fn process_priority_set(arg: *const c_char, buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        let raw = cstr(arg).unwrap_or_default();
+        let key = raw.trim().to_lowercase();
+        #[cfg(windows)]
+        {
+            let levels: [(&str, &str, u32); 6] = [
+                ("realtime", "实时", 0x100),
+                ("high", "高", 0x80),
+                ("abovenormal", "高于正常", 0x8000),
+                ("normal", "正常", 0x20),
+                ("belownormal", "低于正常", 0x4000),
+                ("idle", "低", 0x40),
+            ];
+            let mut pick: Option<u32> = None;
+            if !key.is_empty() {
+                for (i, (en, zh, v)) in levels.iter().enumerate() {
+                    let num = (i + 1).to_string();
+                    if key == *en || key == *zh || key == num {
+                        pick = Some(*v);
+                        break;
+                    }
+                }
+                if pick.is_none() {
+                    return fail(
+                        buf,
+                        len,
+                        -1,
+                        &format!("未知优先级：{raw}（可选 realtime/high/abovenormal/normal/belownormal/idle 或 1-6）"),
+                    );
+                }
+            }
+            let before = unsafe { GetPriorityClass(GetCurrentProcess()) };
+            let mut applied = false;
+            if let Some(class) = pick {
+                applied = unsafe { SetPriorityClass(GetCurrentProcess(), class) != 0 };
+            }
+            let cur = unsafe { GetPriorityClass(GetCurrentProcess()) };
+            let name_of = |c: u32| {
+                levels
+                    .iter()
+                    .find(|(_, _, v)| *v == c)
+                    .map(|(en, zh, _)| (*en, *zh))
+                    .unwrap_or(("unknown", "未知"))
+            };
+            let (before_en, _) = name_of(before);
+            let (cur_en, cur_zh) = name_of(cur);
+            let list: Vec<serde_json::Value> = levels
+                .iter()
+                .enumerate()
+                .map(|(i, (en, zh, v))| {
+                    serde_json::json!({
+                        "index": i + 1, "id": en, "name": zh, "value": format!("0x{:x}", v)
+                    })
+                })
+                .collect();
+            ok(
+                buf,
+                len,
+                if pick.is_some() { "进程优先级已设置" } else { "进程优先级查询" },
+                serde_json::json!({
+                    "requested": if key.is_empty() { serde_json::Value::Null } else { serde_json::Value::String(key) },
+                    "applied": applied,
+                    "before": before_en,
+                    "priority": cur_en,
+                    "priority_cn": cur_zh,
+                    "class_hex": format!("0x{:x}", cur),
+                    "levels": list,
+                    "default": "high",
+                    "api": "SetPriorityClass/GetPriorityClass",
+                    "note": "Windows 原生 6 档进程优先级；主程序默认 High（第 2 档）"
+                }),
+            )
+        }
+        #[cfg(not(windows))]
+        {
+            ok(
+                buf,
+                len,
+                "进程优先级仅 Windows 支持",
+                serde_json::json!({
+                    "applied": false, "priority": "normal", "priority_cn": "正常",
+                    "default": "high", "api": "none",
+                    "note": "非 Windows 平台不提供 6 档进程优先级"
+                }),
+            )
+        }
+    })
+}
 
 // ================= GPU 降低占用 / 多 GPU 同时调度 =================
 /// GPU 降耗：枚举全部显卡并读取 GPU Engine 利用率；把指定 exe（默认 QWGuard）写入 Windows 显卡偏好
@@ -3948,7 +4054,8 @@ fn collect_scan_files(root: &Path, out: &mut Vec<PathBuf>, depth: usize) {
     }
 }
 
-/// GPU 加速查杀：计算着色器算字节直方图+指纹并预筛高熵/加壳文件，命中候选再交 CPU 深度复核（SHA-256 哈希库 / 特征码 / YARA）
+/// GPU 加速查杀：计算着色器算字节直方图+指纹并预筛高熵/加壳文件，命中候选再交 CPU 深度复核。
+/// 双显卡/多显卡时每张卡各建一个设备并行分担文件；无 GPU 时用全部逻辑核 CPU 并行回退。
 #[no_mangle]
 pub extern "C" fn gpu_scan_accel(path: *const c_char, buf: *mut u8, len: usize) -> i32 {
     crate::ffi_guard!(buf, len, {
@@ -3971,55 +4078,104 @@ pub extern "C" fn gpu_scan_accel(path: *const c_char, buf: *mut u8, len: usize) 
         } else {
             collect_scan_files(&root, &mut files, 0);
         }
-        let gpu_ctx = gpu::init();
-        let backend = match &gpu_ctx {
-            Ok(g) => format!("GPU: {}", g.name),
-            Err(e) => format!("CPU 回退（{}）", e),
-        };
+
+        let gpu_list = gpu::init_all(4);
+        let gpu_n = gpu_list.len();
+        let cpu_threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
+        let workers = if gpu_n > 0 { gpu_n } else { cpu_threads.clamp(1, 8) };
+
         const MAX_PER_FILE: usize = 8 * 1024 * 1024;
         const MAX_TOTAL: usize = 256 * 1024 * 1024;
-        let mut total_bytes: u64 = 0;
-        let mut scanned = 0u64;
+        // 主线程先按元数据限量挑文件（总量 ≤ 256MB），并行 worker 只读选中的
+        let mut picked: Vec<PathBuf> = Vec::new();
         let mut skipped_big = 0u64;
-        let mut candidates: Vec<(PathBuf, f64, String)> = Vec::new();
-        let mut gpu_fail = 0u64;
-        for f in &files {
-            if total_bytes as usize >= MAX_TOTAL {
-                break;
+        let mut total_planned = 0u64;
+        for f in files {
+            let size = fs::metadata(&f).map(|m| m.len()).unwrap_or(0);
+            if size == 0 {
+                continue;
             }
-            let data = match fs::read(f) {
-                Ok(d) => d,
-                Err(_) => continue,
-            };
-            let orig_len = data.len();
-            if orig_len > MAX_PER_FILE {
+            if size > MAX_PER_FILE as u64 {
                 skipped_big += 1;
             }
-            let slice = &data[..orig_len.min(MAX_PER_FILE)];
+            if total_planned >= MAX_TOTAL as u64 {
+                break;
+            }
+            total_planned += size.min(MAX_PER_FILE as u64);
+            picked.push(f);
+        }
+
+        // 每个 worker 负责 idx % workers 的文件：有 GPU 时每张卡一个设备，无 GPU 时每核一线程
+        type FileOut = (usize, usize, [u32; 256], u32); // (idx, slice_len, hist, fnv)
+        let (mut results, gpu_fail): (Vec<FileOut>, u64) = std::thread::scope(|sc| {
+            let mut handles = Vec::new();
+            for w in 0..workers {
+                let picked_ref = &picked;
+                let gpu_ref = gpu_list.get(w);
+                handles.push(sc.spawn(move || -> (Vec<FileOut>, u64) {
+                    let mut local: Vec<FileOut> = Vec::new();
+                    let mut fails = 0u64;
+                    let mut idx = w;
+                    while idx < picked_ref.len() {
+                        let f = &picked_ref[idx];
+                        let data = match fs::read(f) {
+                            Ok(d) => d,
+                            Err(_) => {
+                                idx += workers;
+                                continue;
+                            }
+                        };
+                        let slen = data.len().min(MAX_PER_FILE);
+                        let slice = &data[..slen];
+                        let (hist, fnv) = match gpu_ref {
+                            Some(g) => match gpu::gpu_scan_bytes(g, slice) {
+                                Ok(o) => (o.hist, o.fnv),
+                                Err(_) => {
+                                    fails += 1;
+                                    let (h, fp) = cpu_scan_bytes(slice);
+                                    (h, fp)
+                                }
+                            },
+                            None => {
+                                let (h, fp) = cpu_scan_bytes(slice);
+                                (h, fp)
+                            }
+                        };
+                        local.push((idx, slen, hist, fnv));
+                        idx += workers;
+                    }
+                    (local, fails)
+                }));
+            }
+            let mut all: Vec<FileOut> = Vec::new();
+            let mut fails_total = 0u64;
+            for h in handles {
+                if let Ok((local, fl)) = h.join() {
+                    all.extend(local);
+                    fails_total += fl;
+                }
+            }
+            all.sort_by_key(|x| x.0);
+            (all, fails_total)
+        });
+        results.sort_by_key(|x| x.0);
+
+        let mut total_bytes = 0u64;
+        let mut scanned = 0u64;
+        let mut candidates: Vec<(PathBuf, f64, String)> = Vec::new();
+        for (idx, slen, hist, fnv) in &results {
+            let f = &picked[*idx];
             scanned += 1;
-            total_bytes += slice.len() as u64;
+            total_bytes += *slen as u64;
             let upper = f.file_name().map(|n| n.to_string_lossy().to_uppercase()).unwrap_or_default();
             let is_exe_like = upper.ends_with(".EXE") || upper.ends_with(".DLL") || upper.ends_with(".SYS")
                 || upper.ends_with(".SCR") || upper.ends_with(".COM") || upper.ends_with(".MSI")
                 || upper.ends_with(".ZIP") || upper.ends_with(".RAR") || upper.ends_with(".7Z")
                 || upper.ends_with(".PS1") || upper.ends_with(".JS") || upper.ends_with(".VBS") || upper.ends_with(".BAT");
-            let (hist, fp) = match &gpu_ctx {
-                Ok(g) => match gpu::gpu_scan_bytes(g, slice) {
-                    Ok(o) => (o.hist, format!("{:08x}", o.fnv)),
-                    Err(_) => {
-                        gpu_fail += 1;
-                        let (h, fp) = cpu_scan_bytes(slice);
-                        (h, format!("{:08x}", fp))
-                    }
-                },
-                Err(_) => {
-                    let (h, fp) = cpu_scan_bytes(slice);
-                    (h, format!("{:08x}", fp))
-                }
-            };
-            let ent = gpu::shannon(&hist, slice.len() as u64);
+            let ent = gpu::shannon(hist, *slen as u64);
+            let fp = format!("{:08x}", fnv);
             let mut reason = String::new();
-            if slice.len() >= 4096 && ent >= 7.2 && is_exe_like {
+            if *slen >= 4096 && ent >= 7.2 && is_exe_like {
                 reason = format!("高熵 {:.2} / 疑似加壳或加密", ent);
             } else if let Some(r) = engines::name_hit(&upper) {
                 reason = format!("文件名命中：{r}");
@@ -4028,6 +4184,7 @@ pub extern "C" fn gpu_scan_accel(path: *const c_char, buf: *mut u8, len: usize) 
                 candidates.push((f.clone(), ent, format!("{reason} · fp={fp}")));
             }
         }
+
         // 候选深度复核（CPU：哈希库 + 特征码 + YARA）
         let mut deep_verified = 0u64;
         let mut threats: Vec<serde_json::Value> = Vec::new();
@@ -4057,13 +4214,24 @@ pub extern "C" fn gpu_scan_accel(path: *const c_char, buf: *mut u8, len: usize) 
                 }));
             }
         }
+        let gpu_names: Vec<String> = gpu_list.iter().map(|g| g.name.clone()).collect();
+        let backend = if gpu_n > 0 {
+            format!("GPU×{}: {}", gpu_n, gpu_names.join(" + "))
+        } else {
+            "CPU 回退（未找到可用 GPU，按逻辑核并行）".to_string()
+        };
         let el = t0.elapsed().as_secs_f64().max(0.001);
         let mb = total_bytes as f64 / 1024.0 / 1024.0;
         let confirmed = threats.iter().filter(|t| t.get("confirmed").and_then(|c| c.as_bool()).unwrap_or(false)).count();
         ok(buf, len, &format!("GPU 加速查杀完成：扫描 {scanned} 个文件，候选 {} 个，确认威胁 {} 个", candidates.len(), confirmed), serde_json::json!({
             "root": root.to_string_lossy(),
             "backend": backend,
-            "gpu_prefilter": gpu_ctx.is_ok(),
+            "gpu_prefilter": gpu_n > 0,
+            "gpu_count": gpu_n,
+            "multi_gpu": gpu_n >= 2,
+            "gpu_names": gpu_names,
+            "workers": workers,
+            "cpu_threads": cpu_threads,
             "gpu_fail_fallback": gpu_fail,
             "scanned_files": scanned,
             "scanned_mb": (mb * 100.0).round() / 100.0,
@@ -4074,6 +4242,57 @@ pub extern "C" fn gpu_scan_accel(path: *const c_char, buf: *mut u8, len: usize) 
             "confirmed_threats": confirmed,
             "threats": threats,
             "skipped_large_files": skipped_big,
+        }))
+    })
+}
+
+/// GPU 能力探测：枚举全部图形后端（DX12/Vulkan/Metal/GLES）上的全部适配器（含核显+独显/双显卡），
+/// 返回每张卡支持的计算特性（指令/扩展能力）与工作组上限。
+#[no_mangle]
+pub extern "C" fn gpu_capabilities(buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        let caps = gpu::enumerate_caps();
+        let adapters: Vec<serde_json::Value> = caps
+            .iter()
+            .map(|c| {
+                serde_json::json!({
+                    "name": c.name,
+                    "backend": c.backend,
+                    "device_type": c.device_type,
+                    "driver": c.driver,
+                    "driver_info": c.driver_info,
+                    "vendor_id": format!("0x{:04x}", c.vendor),
+                    "device_id": format!("0x{:04x}", c.device),
+                    "features_count": c.features.len(),
+                    "features": c.features,
+                    "max_invocations_per_workgroup": c.max_invocations,
+                    "max_workgroup_size_x": c.max_wg_x,
+                    "max_storage_buffers_per_shader_stage": c.max_storage_buffers,
+                    "max_compute_workgroups_per_dimension": c.max_workgroups,
+                })
+            })
+            .collect();
+        let mut backends: Vec<String> = caps.iter().map(|c| c.backend.clone()).collect();
+        backends.sort();
+        backends.dedup();
+        let discrete = caps.iter().filter(|c| c.device_type == "DiscreteGpu").count();
+        let integrated = caps.iter().filter(|c| c.device_type == "IntegratedGpu").count();
+        let n = caps.len();
+        let msg = if n == 0 {
+            "未找到可用 GPU 适配器（将回退 CPU 并行）".to_string()
+        } else {
+            format!("发现 {n} 张 GPU（独显 {discrete} / 核显 {integrated}），支持后端：{}", backends.join("、"))
+        };
+        ok(buf, len, &msg, serde_json::json!({
+            "adapter_count": n,
+            "discrete_count": discrete,
+            "integrated_count": integrated,
+            "multi_gpu": n >= 2,
+            "dual_graphics": discrete >= 1 && integrated >= 1,
+            "backends": backends,
+            "compute_shader": n > 0,
+            "shader_lang": "WGSL",
+            "adapters": adapters,
         }))
     })
 }

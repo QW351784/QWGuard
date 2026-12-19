@@ -1621,6 +1621,18 @@ pub(crate) fn fetch_online_all(hash_url: &str) -> Result<serde_json::Value, Stri
     }))
 }
 
+/// 云端特征库距上次更新的秒数（无记录返回 None）
+pub(crate) fn cloud_rules_age_secs() -> Option<u64> {
+    let ms: u64 = fs::read_to_string(rules_dir().join("last_update.txt"))
+        .ok()?
+        .lines()
+        .next()?
+        .trim()
+        .parse()
+        .ok()?;
+    Some(crate::util::now_millis().saturating_sub(ms) / 1000)
+}
+
 /// 规则库状态：各文件有效行数
 pub(crate) fn rules_status() -> serde_json::Value {
     ensure_default_rules_inner();
