@@ -1001,7 +1001,10 @@ fn spawn_self_cleanup(self_exe: &Path, app: &Path) {
            if (-not (Test-Path -LiteralPath {app_p})) {{ break }}; \
            Start-Sleep -Milliseconds 500 \
          }}; \
-         \"exists=$(Test-Path -LiteralPath {app_p})\" | Out-File -LiteralPath $log -Append -Encoding utf8")
+         \"exists=$(Test-Path -LiteralPath {app_p})\" | Out-File -LiteralPath $log -Append -Encoding utf8"),
+        log_p = log_p,
+        self_p = self_p,
+        app_p = app_p
     );
     let _ = fs::write(&script_path, script);
     let _ = fs::write(
