@@ -3479,6 +3479,7 @@ class _ToolsPageState extends State<ToolsPage> {
     ('文档防勒索备份', Icons.backup_rounded, '一键备份桌面/文档/图片中的办公文档，防勒索加密', '磁盘与文件'),
     ('文档快照恢复', Icons.restore_rounded, '从最新一次文档防勒索备份还原到原路径', '磁盘与文件'),
     ('U 盘 autorun 清理', Icons.usb_rounded, '扫描/清理可移动盘 autorun.inf，清理前备份内容', '网络与安全'),
+    ('网络访问拦截（WFP）', Icons.security_rounded, '用 Windows 防火墙/WFP 拦截指定程序或 IP 的出站访问', '网络与安全'),
     ('注册表清理', Icons.settings_rounded, '清无效项，动手前先备份', '磁盘与文件'),
     ('网络诊断', Icons.wifi_rounded, '测连通性、看端口占用', '网络与安全'),
     ('去除快捷方式小箭头', Icons.shortcut_rounded, '可逆，再点一次恢复', '外观与维护'),
@@ -3605,6 +3606,9 @@ class _ToolsPageState extends State<ToolsPage> {
         break;
       case 'U 盘 autorun 清理':
         await _usbGuard(context);
+        break;
+      case '网络访问拦截（WFP）':
+        await _netBlock(context);
         break;
       case '环境自检':
         final r = Api.envCheck();
@@ -5102,6 +5106,38 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     }
     b.writeln(d['note'] ?? '');
     _toolsAlert(context, Icons.usb_rounded, 'U 盘 autorun 防护', b.toString());
+  }
+
+  Future<void> _netBlock(BuildContext context) async {
+    final ctrl = TextEditingController();
+    final act = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('网络访问拦截（WFP / Windows 防火墙）', style: TextStyle(fontSize: 16)),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('输入要拦截的 exe 完整路径或远程 IP 地址；规则为出站阻止、全部网络配置文件生效。', style: TextStyle(fontSize: 12)),
+            const SizedBox(height: 8),
+            TextField(controller: ctrl, decoration: const InputDecoration(hintText: r'C:\Program Files\App\app.exe 或 1.2.3.4', isDense: true)),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, 'cancel'), child: const Text('取消')),
+          TextButton(onPressed: () => Navigator.pop(ctx, 'unblock'), child: const Text('解除拦截')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, 'block'), child: const Text('添加拦截')),
+        ],
+      ),
+    );
+    final target = ctrl.text.trim();
+    ctrl.dispose();
+    if (act == null || act == 'cancel' || target.isEmpty || !context.mounted) return;
+    final r = await Native.netBlockAsync(jsonEncode({'action': act, 'target': target}));
+    if (!context.mounted) return;
+    final d = (r['data'] as Map?)?.cast<String, dynamic>() ?? {};
+    _toolsAlert(context, Icons.security_rounded, '网络访问拦截',
+        r['success'] == true ? '${r['message'] ?? ''}\n规则名：${d['name'] ?? '-'}\n类型：${d['kind'] == 'ip' ? 'IP 地址' : '程序路径'}' : (r['message']?.toString() ?? '操作失败'));
   }
 
   /// 动态资源最大级压缩

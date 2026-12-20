@@ -1420,6 +1420,88 @@ pub extern "C" fn usb_guard(mode: *const c_char, buf: *mut u8, len: usize) -> i3
     })
 }
 
+// ================= 网络访问拦截（Windows 防火墙 / WFP 规则） =================
+
+fn fnv64(s: &str) -> u64 {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in s.as_bytes() {
+        h ^= *b as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    h
+}
+
+/// 用 Windows 防火墙（基于 WFP）为指定程序路径或 IP 添加/解除出站拦截规则。
+/// req JSON: {"action":"block|unblock|list","target":"C:\\x.exe 或 1.2.3.4"}
+#[no_mangle]
+pub extern "C" fn net_block(req: *const c_char, buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        if !cfg!(windows) {
+            return fail(buf, len, -3, "仅支持 Windows");
+        }
+        let raw = crate::cstr(req).unwrap_or_default();
+        let v: serde_json::Value = serde_json::from_str(&raw).unwrap_or(json!({}));
+        let action = v.get("action").and_then(|x| x.as_str()).unwrap_or("block").trim().to_ascii_lowercase();
+        let target = v.get("target").and_then(|x| x.as_str()).unwrap_or("").trim().to_string();
+        if action != "list" && target.is_empty() {
+            return fail(buf, len, -1, "请输入程序路径或 IP 地址");
+        }
+        let kind = if target.parse::<std::net::IpAddr>().is_ok() && !target.contains('\\') && !target.contains('/') {
+            "ip"
+        } else {
+            "program"
+        };
+        let name = format!("QWGuard-Block-{:016x}", fnv64(&target.to_ascii_lowercase()));
+        let script = r#"
+$ErrorActionPreference='Stop'
+$act=$env:QW_NB_ACTION; $target=$env:QW_NB_TARGET; $name=$env:QW_NB_NAME; $kind=$env:QW_NB_KIND
+$res=@{ ok=$true; action=$act; name=$name; target=$target; kind=$kind }
+try {
+  if($act -eq 'list'){
+    $rules=@(Get-NetFirewallRule -DisplayName 'QWGuard-Block-*' -ErrorAction SilentlyContinue | ForEach-Object { [pscustomobject]@{ name=[string]$_.DisplayName; enabled=[string]$_.Enabled; direction=[string]$_.Direction; action=[string]$_.Action } })
+    $res.rules=$rules
+  } elseif($act -eq 'unblock'){
+    $fs=@(Get-NetFirewallRule -DisplayName $name -ErrorAction SilentlyContinue)
+    if($fs.Count -gt 0){ $fs | Remove-NetFirewallRule -ErrorAction Stop }
+    $res.removed=$fs.Count
+  } else {
+    $old=@(Get-NetFirewallRule -DisplayName $name -ErrorAction SilentlyContinue)
+    if($old.Count -gt 0){ $old | Remove-NetFirewallRule -ErrorAction SilentlyContinue }
+    if($kind -eq 'ip'){
+      New-NetFirewallRule -DisplayName $name -Direction Outbound -RemoteAddress $target -Action Block -Profile Any -Enabled True | Out-Null
+    } else {
+      New-NetFirewallRule -DisplayName $name -Direction Outbound -Program $target -Action Block -Profile Any -Enabled True | Out-Null
+    }
+    $res.blocked=$true
+  }
+} catch { $res.ok=$false; $res.error=$_.Exception.Message }
+$res | ConvertTo-Json -Compress -Depth 4
+"#;
+        let out = crate::proc::ps(script)
+            .env("QW_NB_ACTION", &action)
+            .env("QW_NB_TARGET", &target)
+            .env("QW_NB_NAME", &name)
+            .env("QW_NB_KIND", kind)
+            .output();
+        match out {
+            Ok(o) => {
+                let stdout = String::from_utf8_lossy(&o.stdout).trim().to_string();
+                match serde_json::from_str::<serde_json::Value>(&stdout) {
+                    Ok(j) if j.get("ok").and_then(|x| x.as_bool()).unwrap_or(false) => {
+                        let msg = if action == "block" { format!("已添加出站拦截规则：{target}") }
+                            else if action == "unblock" { format!("已解除拦截规则：{target}（移除 {} 条）", j.get("removed").and_then(|x| x.as_u64()).unwrap_or(0)) }
+                            else { "已读取 QWGuard 拦截规则".into() };
+                        ok(buf, len, &msg, j)
+                    }
+                    Ok(j) => fail(buf, len, -3, &format!("防火墙规则操作失败：{}", j.get("error").and_then(|x| x.as_str()).unwrap_or("未知错误（需要管理员权限）"))),
+                    Err(_) => fail(buf, len, -3, &format!("解析结果失败：{}", stdout.chars().take(200).collect::<String>())),
+                }
+            }
+            Err(e) => fail(buf, len, -3, &format!("调用 PowerShell 失败：{e}")),
+        }
+    })
+}
+
 // ================= 环境自检 =================
 
 /// 启动时调用：确认自己在安装目录里、依赖齐全

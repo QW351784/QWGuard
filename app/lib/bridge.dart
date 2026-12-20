@@ -169,6 +169,8 @@ class Native {
       Isolate.run(() => _str1('doc_restore', '', cap: 131072));
   static Future<Map<String, dynamic>> usbGuardAsync(String mode) =>
       Isolate.run(() => _str1('usb_guard', mode, cap: 65536));
+  static Future<Map<String, dynamic>> netBlockAsync(String req) =>
+      Isolate.run(() => _str1('net_block', req, cap: 65536));
 
   /// 第 4 项：GPU 加速查杀 / 烤机压力测试 / 内存 SPD / 硬件报告导出
   static Future<Map<String, dynamic>> gpuScanAccelAsync(String path) =>
