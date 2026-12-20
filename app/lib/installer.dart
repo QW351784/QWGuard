@@ -133,10 +133,10 @@ class _SetupAppState extends State<SetupApp> {
         await fx.Window.setEffect(effect: fx.WindowEffect.acrylic, dark: dark);
       } catch (_) {}
     }
-    // 同主窗口：材质切换会重设窗口样式，圆角区域必须再补一次。
+    // 同主窗口：材质切换会重设窗口样式，圆角必须再补一次。
     try {
       await windowManager.setAsFrameless();
-      Api.setWindowCorners('QW 安全电脑管家 · 安装程序');
+      Api.setWindowCorners('QW 安全电脑管家');
     } catch (_) {}
   }
 
@@ -184,18 +184,18 @@ class _SetupAppState extends State<SetupApp> {
       }
     }
     if (!mounted) return;
-    // 安装窗口先上云母，再画玻璃；Mica 是 DWM 合成，不额外吃 Flutter 的全屏模糊。
-    // 静默升级窗口全程隐藏，跳过材质调用，避免隐藏窗口等待 DWM/插件回调卡住安装。
-    if (!widget.silent) {
-      await _applyWindowMaterial(dark);
-    }
-    if (!mounted) return;
+    // 先把界面放出来，再异步套材质：绝不能在首屏前 await DWM/插件回调，
+    // 否则真机上会一直停在加载圈。
     setState(() {
       _dark = dark;
       _dir = dir;
       _recDir = dir;
       _ready = true;
     });
+    // 静默升级窗口全程隐藏，跳过材质调用，避免隐藏窗口等待 DWM/插件回调卡住安装。
+    if (!widget.silent) {
+      unawaited(_applyWindowMaterial(dark).timeout(const Duration(seconds: 3), onTimeout: () {}));
+    }
 
     // 安装器自己启动时检查最新 Release；静默升级和卸载不查，
     // 否则会被主程序的自动更新再套一层。
@@ -601,10 +601,34 @@ class _SetupAppState extends State<SetupApp> {
                 clipper: const SquircleClipper(34),
                 child: _body(),
               )
-            : ColoredBox(
-                color:
-                    _dark ? const Color(0xE614171D) : const Color(0xE6F4F7FB),
-                child: const Center(child: CircularProgressIndicator()),
+            : ClipPath(
+                clipper: const SquircleClipper(34),
+                child: ColoredBox(
+                  color:
+                      _dark ? const Color(0xFF14171D) : const Color(0xFFF4F7FB),
+                  child: Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        CircularProgressIndicator(
+                          strokeWidth: 2.4,
+                          color: const Color(0xFF2F7BFF),
+                        ),
+                        const SizedBox(height: 18),
+                        Text(
+                          '正在准备安装向导…',
+                          style: TextStyle(
+                            fontSize: 13,
+                            letterSpacing: 1.2,
+                            color: _dark
+                                ? Colors.white54
+                                : const Color(0xFF65708A),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ),
       ),
     );

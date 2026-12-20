@@ -121,6 +121,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut render_backend = String::from("d3d12");
     if render_script.exists() {
         let probe = Command::new("powershell.exe")
+            .creation_flags(0x08000000) // CREATE_NO_WINDOW：探测脚本禁止弹 PowerShell 控制台
             .args([
                 "-NoLogo",
                 "-NoProfile",

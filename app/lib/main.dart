@@ -61,6 +61,15 @@ Future<void> _setupWindow({bool silent = false}) async {
   if (!Platform.isWindows) return;
   try {
     await windowManager.ensureInitialized();
+    // 必须先初始化 flutter_acrylic，否则它的 setEffect 会一直等 Completer，
+    // 安装器界面就永远停在加载圈（真机验收已复现）。
+    try {
+      await Window.initialize();
+    } catch (_) {}
+    // 自绘圆角无边框窗口：原生标题栏又方又旧，且会和 SquircleClipper 打架。
+    try {
+      await windowManager.setAsFrameless();
+    } catch (_) {}
     // 尺寸必须显式给：以前只设了标题，用的是 flutter create 脚手架的默认
     // 1280x720，在 1080p 屏上被系统缩放后几乎铺满整块屏幕 ——
     // 一个安装向导占满全屏，看起来就像软件本体，而不是「安装器」。
@@ -69,6 +78,8 @@ Future<void> _setupWindow({bool silent = false}) async {
       size: Size(900, 620),
       minimumSize: Size(880, 600),
       center: true,
+      backgroundColor: Color(0xFF14171D),
+      titleBarStyle: TitleBarStyle.hidden,
       title: 'QW 安全电脑管家',
     );
     await windowManager.waitUntilReadyToShow(opts, () async {
@@ -183,6 +194,7 @@ Future<void> main(List<String> args) async {
       return;
     }
     if (exeName.contains('uninstall')) {
+      await _setupWindow();
       runApp(const SetupApp(uninstall: true));
       return;
     }
