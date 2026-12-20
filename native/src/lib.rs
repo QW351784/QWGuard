@@ -4377,7 +4377,7 @@ pub extern "C" fn fs_hips_driver(req: *const c_char, buf: *mut u8, len: usize) -
                 if rules.is_empty() { rules = fs_hips_default_rules(); }
                 let enabled = v.get("enabled").and_then(|x| x.as_bool()).unwrap_or(true);
                 let applied = fs_hips_apply(&rules, enabled);
-                steps.push(serde_json::json!({"name":"应用文件保护规则","ok":applied.is_ok(),"detail":applied.as_ref().err().cloned().unwrap_or_else(|_| format!("{} 个受保护目录", rules.len()))}));
+                steps.push(serde_json::json!({"name":"应用文件保护规则","ok":applied.is_ok(),"detail":applied.as_ref().err().cloned().unwrap_or_else(|| format!("{} 个受保护目录", rules.len()))}));
                 return ok(buf, len, "文件级 HIPS 驱动已安装并加载", serde_json::json!({"installed": true, "online": true, "rules": rules, "steps": steps}));
             } else if action == "uninstall" {
                 let _ = crate::proc::cmd("fltmc").args(["unload", "QWGuardFs"]).output();
