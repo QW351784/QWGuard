@@ -1642,7 +1642,7 @@ class _ScanPageState extends State<ScanPage> {
       builder: (ctx) => AlertDialog(
         title: const Text('修复系统体检项', style: TextStyle(fontSize: 16)),
         content: const Text(
-          '将先备份 hosts 与相关注册表项到配置目录，再修复：hosts 敏感域名映射、系统代理/PAC、AppInit_DLLs、.exe 文件关联，并刷新 DNS。\n\n不会修改 IFEO、WMI、Winlogon Notify、BootExecute 等高风险项。继续吗？',
+          '将先备份 hosts 与相关注册表项到配置目录，再修复：hosts 敏感域名映射、系统代理/PAC、AppInit_DLLs、.exe 文件关联、LSP 重置（需重启）、IE 扩展与工具栏、浏览器主页/启动页策略、异常打印机映射、用户级右键菜单扩展、U 盘自动运行策略、摄像头/麦克风隐私授权，并刷新 DNS。\n\n不会修改 IFEO、WMI、Winlogon Notify、BootExecute 等高风险项。继续吗？',
           style: TextStyle(fontSize: 12),
         ),
         actions: [

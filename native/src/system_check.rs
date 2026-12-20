@@ -61,7 +61,13 @@ fn finish(checks: Vec<Value>, note: &str) -> Value {
         .filter(|c| {
             let st = c.get("status").and_then(|x| x.as_str()).unwrap_or("pass");
             let id = c.get("id").and_then(|x| x.as_str()).unwrap_or("");
-            st != "pass" && matches!(id, "hosts" | "proxy" | "appinit" | "exe_assoc" | "restrict")
+            st != "pass"
+                && matches!(
+                    id,
+                    "hosts" | "proxy" | "appinit" | "exe_assoc" | "restrict"
+                        | "lsp" | "ie_ext" | "browser_home" | "printer" | "ctx_menu"
+                        | "usb_autorun" | "privacy"
+                )
         })
         .filter_map(|c| c.get("id").and_then(|x| x.as_str()).map(|x| x.to_string()))
         .collect();
@@ -320,6 +326,15 @@ foreach($root in @('Registry::HKEY_CLASSES_ROOT\*\shellex\ContextMenuHandlers','
   try { foreach($k in Get-ChildItem $root -ErrorAction Stop){ $v=(Get-ItemProperty $k.PSPath -ErrorAction SilentlyContinue).'(default)'; $cm += ([string]$k.PSChildName + '=' + [string]$v) } } catch {}
 }
 $o.ctx_menu=@($cm | Select-Object -Unique -First 30)
+$cu=@()
+foreach($root in @('HKCU:\Software\Classes\*\shellex\ContextMenuHandlers','HKCU:\Software\Classes\Directory\shellex\ContextMenuHandlers','HKCU:\Software\Classes\Folder\shellex\ContextMenuHandlers','HKCU:\Software\Classes\Directory\Background\shellex\ContextMenuHandlers')){
+  try { foreach($k in Get-ChildItem $root -ErrorAction Stop){ $v=(Get-ItemProperty $k.PSPath -ErrorAction SilentlyContinue).'(default)'; $cu += ([string]$k.PSChildName + '=' + [string]$v) } } catch {}
+}
+$o.ctx_user=@($cu | Select-Object -Unique -First 30)
+try { $o.autorun = [int](Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer' -Name NoDriveTypeAutoRun -ErrorAction Stop).NoDriveTypeAutoRun } catch { $o.autorun=$null }
+$o.webcam=''; $o.mic=''
+try { $o.webcam = [string](Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\webcam' -Name Value -ErrorAction Stop).Value } catch {}
+try { $o.mic = [string](Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone' -Name Value -ErrorAction Stop).Value } catch {}
 $o | ConvertTo-Json -Depth 6 -Compress
 "#;
 
@@ -706,12 +721,35 @@ $o | ConvertTo-Json -Depth 6 -Compress
     } else {
         push_check(&mut checks, "printer", "打印机端口关联检查", "pass", "low", 10, if printers.is_empty() { "未发现打印机设备映射".into() } else { format!("已登记 {} 个打印机/端口映射，未见临时目录路径", printers.len()) }, "保持默认");
     }
-    // 右键菜单扩展（ContextMenuHandlers）
+    // 右键菜单扩展（ContextMenuHandlers）：用户级 HKCU 注入优先告警，可备份后一键移除
     let ctx_menu: Vec<String> = v.get("ctx_menu").and_then(|x| x.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect()).unwrap_or_default();
-    if ctx_menu.is_empty() {
-        push_check(&mut checks, "ctx_menu", "右键菜单扩展检查", "pass", "low", 5, "未发现右键菜单 Shell 扩展".into(), "保持默认");
+    let ctx_user: Vec<String> = v.get("ctx_user").and_then(|x| x.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect()).unwrap_or_default();
+    if !ctx_user.is_empty() {
+        push_check(&mut checks, "ctx_menu", "右键菜单扩展检查", "warn", "medium", 5, format!("发现 {} 个用户级右键菜单扩展：{}", ctx_user.len(), ctx_user.iter().take(4).cloned().collect::<Vec<_>>().join("；")), "用户级右键扩展是劫持高发位置；可一键修复：先备份再移除 HKCU 下的 ContextMenuHandlers");
     } else {
-        push_check(&mut checks, "ctx_menu", "右键菜单扩展检查", "warn", "low", 5, format!("发现 {} 个右键菜单扩展：{}", ctx_menu.len(), ctx_menu.iter().take(4).cloned().collect::<Vec<_>>().join("；")), "确认扩展来源；可疑项可用 ShellExView 或删除对应 CLSID 注册后复核");
+        push_check(&mut checks, "ctx_menu", "右键菜单扩展检查", "pass", "low", 5, if ctx_menu.is_empty() { "未发现右键菜单 Shell 扩展".into() } else { format!("仅发现 {} 个系统/软件安装的右键扩展，未发现用户级注入", ctx_menu.len()) }, "保持默认");
+    }
+
+    // U 盘自动运行策略（NoDriveTypeAutoRun 的 0x10 位必须启用）
+    match v.get("autorun").and_then(|x| x.as_i64()) {
+        Some(n) if n > 0 && (n & 0x10) != 0 => {
+            push_check(&mut checks, "usb_autorun", "U 盘自动运行防护", "pass", "low", 5, format!("NoDriveTypeAutoRun=0x{n:X}，已禁用可移动盘自动运行"), "保持默认");
+        }
+        Some(n) => {
+            push_check(&mut checks, "usb_autorun", "U 盘自动运行防护", "warn", "medium", 5, format!("NoDriveTypeAutoRun=0x{n:X}，可移动盘自动运行未禁用"), "可一键修复：写入 NoDriveTypeAutoRun=0xFF，阻止 U 盘 autorun.inf 自动执行");
+        }
+        None => {
+            push_check(&mut checks, "usb_autorun", "U 盘自动运行防护", "pass", "low", 5, "未配置策略，Windows 默认已禁用可移动盘自动运行".into(), "保持默认");
+        }
+    }
+    // 摄像头 / 麦克风隐私授权（用户级 ConsentStore）
+    let cam = v.get("webcam").and_then(|x| x.as_str()).unwrap_or("");
+    let mic = v.get("mic").and_then(|x| x.as_str()).unwrap_or("");
+    let denied = |s: &str| s.is_empty() || s.eq_ignore_ascii_case("Deny");
+    if denied(cam) && denied(mic) {
+        push_check(&mut checks, "privacy", "摄像头/麦克风隐私授权", "pass", "low", 5, "摄像头与麦克风均未对桌面应用放行（或未配置）".into(), "保持默认");
+    } else {
+        push_check(&mut checks, "privacy", "摄像头/麦克风隐私授权", "warn", "low", 5, format!("摄像头={}，麦克风={}", if cam.is_empty() { "未配置" } else { cam }, if mic.is_empty() { "未配置" } else { mic }), "若不是本人授予，可一键修复：在隐私设置中将桌面应用摄像头/麦克风访问改为拒绝");
     }
 
     finish(checks, "只读体检，不会修改 hosts/注册表；修复建议需用户手动确认或使用系统工具")
@@ -789,7 +827,19 @@ $regs = [ordered]@{
   'exefile_cmd.reg'='HKCR\exefile\shell\open\command';
   'policy_system.reg'='HKCU\Software\Microsoft\Windows\CurrentVersion\Policies\System';
   'policy_explorer.reg'='HKCU\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer';
-  'policy_system_hklm.reg'='HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
+  'policy_system_hklm.reg'='HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System';
+  'winsock2.reg'='HKLM\SYSTEM\CurrentControlSet\Services\WinSock2\Parameters';
+  'ie_extensions.reg'='HKLM\SOFTWARE\Microsoft\Internet Explorer\Extensions';
+  'chrome_policy.reg'='HKLM\SOFTWARE\Policies\Google\Chrome';
+  'edge_policy.reg'='HKLM\SOFTWARE\Policies\Microsoft\Edge';
+  'printer_devices.reg'='HKCU\Software\Microsoft\Windows NT\CurrentVersion\Devices';
+  'printer_ports.reg'='HKCU\Software\Microsoft\Windows NT\CurrentVersion\PrinterPorts';
+  'ctx_star.reg'='HKCU\Software\Classes\*\shellex\ContextMenuHandlers';
+  'ctx_dir.reg'='HKCU\Software\Classes\Directory\shellex\ContextMenuHandlers';
+  'ctx_folder.reg'='HKCU\Software\Classes\Folder\shellex\ContextMenuHandlers';
+  'ctx_bg.reg'='HKCU\Software\Classes\Directory\Background\shellex\ContextMenuHandlers';
+  'explorer_policy_hklm.reg'='HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer';
+  'privacy_consent.reg'='HKCU\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore'
 }
 foreach($k in $regs.Keys){
   try { & reg.exe export $regs[$k] (Join-Path $b $k) /y *> $null } catch {}
@@ -853,6 +903,83 @@ if($env:QW_FIX_RESTRICT -eq '1'){
   }
   $res += [pscustomobject]@{id='restrict'; ok=$okr; error=$er}
 }
+if($env:QW_FIX_LSP -eq '1'){
+  try {
+    $o = & netsh.exe winsock reset catalog 2>&1 | Out-String
+    if($LASTEXITCODE -eq 0){ $res += [pscustomobject]@{id='lsp'; ok=$true; note='已重置 Winsock 目录，重启后生效'} }
+    else { $res += [pscustomobject]@{id='lsp'; ok=$false; error=("netsh exit $LASTEXITCODE: " + $o.Trim())} }
+  } catch { $res += [pscustomobject]@{id='lsp'; ok=$false; error=$_.Exception.Message} }
+}
+if($env:QW_FIX_IE -eq '1'){
+  $ok=$true; $er=@()
+  foreach($root in @('HKLM:\SOFTWARE\Microsoft\Internet Explorer\Extensions','HKLM:\SOFTWARE\WOW6432Node\Microsoft\Internet Explorer\Extensions','HKCU:\Software\Microsoft\Internet Explorer\Extensions')){
+    try { if(Test-Path -LiteralPath $root){ foreach($k in @(Get-ChildItem -LiteralPath $root -ErrorAction Stop)){ Remove-Item -LiteralPath $k.PSPath -Recurse -Force -ErrorAction Stop } } } catch { $ok=$false; $er += $_.Exception.Message }
+  }
+  foreach($root in @('HKLM:\SOFTWARE\Microsoft\Internet Explorer\Toolbar','HKLM:\SOFTWARE\WOW6432Node\Microsoft\Internet Explorer\Toolbar')){
+    try { if(Test-Path -LiteralPath $root){ $pp=Get-ItemProperty -LiteralPath $root; foreach($n in @($pp.PSObject.Properties.Name)){ if($n -notlike 'PS*'){ Remove-ItemProperty -LiteralPath $root -Name $n -ErrorAction SilentlyContinue } } } } catch { $ok=$false; $er += $_.Exception.Message }
+  }
+  $res += [pscustomobject]@{id='ie_ext'; ok=$ok; error=($er -join '; ')}
+}
+if($env:QW_FIX_BROWSER -eq '1'){
+  $ok=$true; $er=@()
+  foreach($p in @('HKLM:\SOFTWARE\Policies\Google\Chrome','HKCU:\SOFTWARE\Policies\Google\Chrome','HKLM:\SOFTWARE\Policies\Microsoft\Edge','HKCU:\SOFTWARE\Policies\Microsoft\Edge')){
+    try {
+      if(Test-Path -LiteralPath $p){
+        foreach($n in @('HomepageLocation','NewTabPageLocation','RestoreOnStartupURLs')){
+          try { Remove-ItemProperty -LiteralPath $p -Name $n -ErrorAction SilentlyContinue } catch { $ok=$false; $er += $_.Exception.Message }
+        }
+      }
+    } catch { $ok=$false; $er += $_.Exception.Message }
+  }
+  $res += [pscustomobject]@{id='browser_home'; ok=$ok; error=($er -join '; ')}
+}
+if($env:QW_FIX_PRINTER -eq '1'){
+  $ok=$true; $er=@(); $removed=0
+  foreach($rk in @('HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Devices','HKCU:\Software\Microsoft\Windows NT\CurrentVersion\PrinterPorts')){
+    try {
+      if(Test-Path -LiteralPath $rk){
+        $pp=Get-ItemProperty -LiteralPath $rk
+        foreach($n in @($pp.PSObject.Properties.Name)){
+          if($n -like 'PS*'){ continue }
+          $low=([string]$pp.$n).ToLowerInvariant()
+          if($low -match '\\temp\\' -or $low -match '\\downloads\\' -or $low -match '\\appdata\\' -or $low -match '\\users\\public\\' -or $low -match '\.exe' -or $low -match '\.dll'){
+            Remove-ItemProperty -LiteralPath $rk -Name $n -ErrorAction Stop
+            $removed += 1
+          }
+        }
+      }
+    } catch { $ok=$false; $er += $_.Exception.Message }
+  }
+  $res += [pscustomobject]@{id='printer'; ok=$ok; removed=$removed; error=($er -join '; ')}
+}
+if($env:QW_FIX_CTX -eq '1'){
+  $ok=$true; $er=@(); $removed=0
+  foreach($root in @('HKCU:\Software\Classes\*\shellex\ContextMenuHandlers','HKCU:\Software\Classes\Directory\shellex\ContextMenuHandlers','HKCU:\Software\Classes\Folder\shellex\ContextMenuHandlers','HKCU:\Software\Classes\Directory\Background\shellex\ContextMenuHandlers')){
+    try { if(Test-Path -LiteralPath $root){ foreach($k in @(Get-ChildItem -LiteralPath $root -ErrorAction Stop)){ Remove-Item -LiteralPath $k.PSPath -Recurse -Force -ErrorAction Stop; $removed += 1 } } } catch { $ok=$false; $er += $_.Exception.Message }
+  }
+  $res += [pscustomobject]@{id='ctx_menu'; ok=$ok; removed=$removed; error=($er -join '; ')}
+}
+if($env:QW_FIX_USB -eq '1'){
+  try {
+    $p='HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer'
+    if(-not (Test-Path -LiteralPath $p)){ New-Item -Path $p -Force | Out-Null }
+    Set-ItemProperty -Path $p -Name NoDriveTypeAutoRun -Value 255 -Type DWord -ErrorAction Stop
+    $res += [pscustomobject]@{id='usb_autorun'; ok=$true; note='已写入 NoDriveTypeAutoRun=0xFF'}
+  } catch { $res += [pscustomobject]@{id='usb_autorun'; ok=$false; error=$_.Exception.Message} }
+}
+if($env:QW_FIX_PRIVACY -eq '1'){
+  $okp=$true; $erp=@()
+  foreach($p in @('HKCU:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\webcam','HKCU:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone')){
+    try {
+      if(Test-Path -LiteralPath $p){
+        Set-ItemProperty -LiteralPath $p -Name Value -Value 'Deny' -ErrorAction Stop
+        Remove-ItemProperty -LiteralPath $p -Name LastUsedTimeStart -ErrorAction SilentlyContinue
+        Remove-ItemProperty -LiteralPath $p -Name LastUsedTimeStop -ErrorAction SilentlyContinue
+      } else { $okp=$false; $erp += ('缺少 ' + $p) }
+    } catch { $okp=$false; $erp += $_.Exception.Message }
+  }
+  $res += [pscustomobject]@{id='privacy'; ok=$okp; error=($erp -join '; ')}
+}
 try { & ipconfig.exe /flushdns *> $null; $res += [pscustomobject]@{id='flush_dns'; ok=$true} } catch { $res += [pscustomobject]@{id='flush_dns'; ok=$false; error=$_.Exception.Message} }
 $res | ConvertTo-Json -Compress -Depth 4
 "#;
@@ -861,6 +988,13 @@ $res | ConvertTo-Json -Compress -Depth 4
     let fix_appinit = repairable.iter().any(|x| x == "appinit");
     let fix_exe = repairable.iter().any(|x| x == "exe_assoc");
     let fix_restrict = repairable.iter().any(|x| x == "restrict");
+    let fix_lsp = repairable.iter().any(|x| x == "lsp");
+    let fix_ie = repairable.iter().any(|x| x == "ie_ext");
+    let fix_browser = repairable.iter().any(|x| x == "browser_home");
+    let fix_printer = repairable.iter().any(|x| x == "printer");
+    let fix_ctx = repairable.iter().any(|x| x == "ctx_menu");
+    let fix_usb = repairable.iter().any(|x| x == "usb_autorun");
+    let fix_privacy = repairable.iter().any(|x| x == "privacy");
     let out = crate::proc::ps(script)
         .env("QW_BACKUP_DIR", &backup)
         .env("QW_FIX_HOSTS", if fix_hosts { "1" } else { "0" })
@@ -868,6 +1002,13 @@ $res | ConvertTo-Json -Compress -Depth 4
         .env("QW_FIX_APPINIT", if fix_appinit { "1" } else { "0" })
         .env("QW_FIX_EXE", if fix_exe { "1" } else { "0" })
         .env("QW_FIX_RESTRICT", if fix_restrict { "1" } else { "0" })
+        .env("QW_FIX_LSP", if fix_lsp { "1" } else { "0" })
+        .env("QW_FIX_IE", if fix_ie { "1" } else { "0" })
+        .env("QW_FIX_BROWSER", if fix_browser { "1" } else { "0" })
+        .env("QW_FIX_PRINTER", if fix_printer { "1" } else { "0" })
+        .env("QW_FIX_CTX", if fix_ctx { "1" } else { "0" })
+        .env("QW_FIX_USB", if fix_usb { "1" } else { "0" })
+        .env("QW_FIX_PRIVACY", if fix_privacy { "1" } else { "0" })
         .output();
     let stdout = out.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
     let parsed: Value = serde_json::from_str(&stdout).unwrap_or_else(|_| json!([]));
