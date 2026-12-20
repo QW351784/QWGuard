@@ -26,7 +26,7 @@ VOID ObUnRegisterCallbacks(_In_ PVOID RegistrationHandle);
 #define QW_MAX_EVENTS 256
 #define QW_MAX_BLOCK 32
 #define QW_MAX_NAME 64
-#define QW_DRIVER_VERSION 0x00010100UL
+#define QW_DRIVER_VERSION 0x00010200UL
 
 typedef struct _QW_EVENT {
     LONGLONG Time;
@@ -58,7 +58,11 @@ typedef struct _QW_BLOCK_RULES {
 #define QW_IOCTL_GET_STATS  CTL_CODE(FILE_DEVICE_UNKNOWN, 0x812, METHOD_BUFFERED, FILE_READ_DATA)
 #define QW_IOCTL_CLEAR      CTL_CODE(FILE_DEVICE_UNKNOWN, 0x813, METHOD_BUFFERED, FILE_WRITE_DATA)
 #define QW_IOCTL_SET_PROTECT_PID CTL_CODE(FILE_DEVICE_UNKNOWN, 0x814, METHOD_BUFFERED, FILE_WRITE_DATA)
+#define QW_IOCTL_SET_HIPS  CTL_CODE(FILE_DEVICE_UNKNOWN, 0x815, METHOD_BUFFERED, FILE_WRITE_DATA)
 #define QW_STATS_FLAG_SELF_PROTECT 0x00000001UL
+#define QW_STATS_FLAG_REG_READY 0x00000002UL
+#define QW_STATS_FLAG_HIPS_ON 0x00000004UL
+#define QW_WLEN(s) ((sizeof(s) / sizeof(WCHAR)) - 1)
 
 static QW_EVENT g_events[QW_MAX_EVENTS];
 static ULONG g_head;
@@ -74,6 +78,11 @@ static PVOID g_ob_handle;
 static UNICODE_STRING g_ob_altitude;
 static OB_OPERATION_REGISTRATION g_ob_ops[1];
 static OB_CALLBACK_REGISTRATION g_ob_reg;
+static volatile LONG g_hips_enabled;
+static volatile LONG64 g_reg_blocked;
+static LARGE_INTEGER g_reg_cookie;
+static BOOLEAN g_reg_registered;
+static UNICODE_STRING g_reg_altitude = RTL_CONSTANT_STRING(L"321001");
 
 // 自我保护：阻止其它进程通过 OpenProcess 获取 ProtectedPid 的 PROCESS_TERMINATE / VM_WRITE 权限。
 // 对内核/同驱动发起的句柄复制同样生效，但不会阻止进程自身退出。
@@ -120,6 +129,69 @@ static BOOLEAN QwNameHit(
         if (j == patLen) return TRUE;
     }
     return FALSE;
+}
+
+// 注册表防护（用户态切换 HIPS）：拦截对 Run/RunOnce/Winlogon/IFEO/BHO 等
+// 持久化键的写入、删值与删键；开关默认关闭，通过 IOCTL 0x815 下发。
+static BOOLEAN QwRegKeyProtected(_In_opt_ PVOID KeyObject)
+{
+    UCHAR buf[sizeof(OBJECT_NAME_INFORMATION) + 512];
+    OBJECT_NAME_INFORMATION *ni = (OBJECT_NAME_INFORMATION *)buf;
+    ULONG need = 0;
+    ULONG len;
+
+    if (KeyObject == NULL) {
+        return FALSE;
+    }
+    RtlZeroMemory(buf, sizeof(buf));
+    if (!NT_SUCCESS(ObQueryNameString(KeyObject, (POBJECT_NAME_INFORMATION)buf, sizeof(buf), &need))) {
+        return FALSE;
+    }
+    if (ni->Name.Buffer == NULL || ni->Name.Length == 0) {
+        return FALSE;
+    }
+    len = ni->Name.Length / sizeof(WCHAR);
+    if (QwNameHit(ni->Name.Buffer, len, L"\\CurrentVersion\\Run", QW_WLEN(L"\\CurrentVersion\\Run")) ||
+        QwNameHit(ni->Name.Buffer, len, L"\\CurrentVersion\\RunOnce", QW_WLEN(L"\\CurrentVersion\\RunOnce")) ||
+        QwNameHit(ni->Name.Buffer, len, L"\\CurrentVersion\\Policies\\Explorer\\Run", QW_WLEN(L"\\CurrentVersion\\Policies\\Explorer\\Run")) ||
+        QwNameHit(ni->Name.Buffer, len, L"\\Windows NT\\CurrentVersion\\Winlogon", QW_WLEN(L"\\Windows NT\\CurrentVersion\\Winlogon")) ||
+        QwNameHit(ni->Name.Buffer, len, L"\\Image File Execution Options", QW_WLEN(L"\\Image File Execution Options")) ||
+        QwNameHit(ni->Name.Buffer, len, L"\\Explorer\\Browser Helper Objects", QW_WLEN(L"\\Explorer\\Browser Helper Objects"))) {
+        return TRUE;
+    }
+    return FALSE;
+}
+
+static NTSTATUS QwRegCallback(
+    _In_ PVOID CallbackContext,
+    _In_opt_ PVOID Argument1,
+    _In_opt_ PVOID Argument2)
+{
+    ULONG cls;
+    PVOID keyObj = NULL;
+
+    UNREFERENCED_PARAMETER(CallbackContext);
+    if (Argument1 == NULL || Argument2 == NULL) {
+        return STATUS_SUCCESS;
+    }
+    if (InterlockedCompareExchange(&g_hips_enabled, 0, 0) == 0) {
+        return STATUS_SUCCESS;
+    }
+    cls = (ULONG)(ULONG_PTR)Argument1;
+    if (cls == (ULONG)RegNtPreSetValueKey) {
+        keyObj = ((PREG_SET_VALUE_KEY_INFORMATION)Argument2)->Object;
+    } else if (cls == (ULONG)RegNtPreDeleteValueKey) {
+        keyObj = ((PREG_DELETE_VALUE_KEY_INFORMATION)Argument2)->Object;
+    } else if (cls == (ULONG)RegNtPreDeleteKey) {
+        keyObj = ((PREG_DELETE_KEY_INFORMATION)Argument2)->Object;
+    } else {
+        return STATUS_SUCCESS;
+    }
+    if (QwRegKeyProtected(keyObj)) {
+        InterlockedIncrement64(&g_reg_blocked);
+        return STATUS_ACCESS_DENIED;
+    }
+    return STATUS_SUCCESS;
 }
 
 static VOID QwProcessNotify(
@@ -298,9 +370,11 @@ static NTSTATUS QwIoControl(PDEVICE_OBJECT DeviceObject, PIRP Irp)
         s->QueueCount = qc;
         s->BlockRuleCount = rc;
         s->DriverVersion = QW_DRIVER_VERSION;
-        s->Flags = g_ob_registered ? QW_STATS_FLAG_SELF_PROTECT : 0UL;
+        s->Flags = (g_ob_registered ? QW_STATS_FLAG_SELF_PROTECT : 0UL) |
+                   (g_reg_registered ? QW_STATS_FLAG_REG_READY : 0UL) |
+                   (InterlockedCompareExchange(&g_hips_enabled, 0, 0) ? QW_STATS_FLAG_HIPS_ON : 0UL);
         s->ProtectedPid = (ULONG)InterlockedCompareExchange((volatile LONG *)&g_protect_pid, 0, 0);
-        s->Reserved = 0;
+        s->Reserved = (ULONG)InterlockedCompareExchange64(&g_reg_blocked, 0, 0);
         info = sizeof(QW_STATS);
         status = STATUS_SUCCESS;
         break;
@@ -317,6 +391,22 @@ static NTSTATUS QwIoControl(PDEVICE_OBJECT DeviceObject, PIRP Irp)
         }
         pid = *(PULONG)buf;
         InterlockedExchange((volatile LONG *)&g_protect_pid, (LONG)pid);
+        status = STATUS_SUCCESS;
+        info = sizeof(ULONG);
+        break;
+    }
+    case QW_IOCTL_SET_HIPS: {
+        ULONG on;
+        if (inLen < sizeof(ULONG) || buf == NULL) {
+            status = STATUS_BUFFER_TOO_SMALL;
+            break;
+        }
+        if (!g_reg_registered) {
+            status = STATUS_NOT_SUPPORTED;
+            break;
+        }
+        on = *(PULONG)buf;
+        InterlockedExchange(&g_hips_enabled, on ? 1 : 0);
         status = STATUS_SUCCESS;
         info = sizeof(ULONG);
         break;
@@ -346,6 +436,10 @@ static VOID QwUnload(PDRIVER_OBJECT DriverObject)
 
     PsSetCreateProcessNotifyRoutineEx2(PsCreateProcessNotifySubsystems, QwProcessNotify, TRUE);
     InterlockedExchange((volatile LONG *)&g_protect_pid, 0);
+    if (g_reg_registered) {
+        CmUnRegisterCallback(g_reg_cookie);
+        g_reg_registered = FALSE;
+    }
     if (g_ob_registered) {
         ObUnRegisterCallbacks(g_ob_handle);
         g_ob_registered = FALSE;
@@ -392,6 +486,14 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT DriverObject, PUNICODE_STRING RegistryPath)
     } else {
         g_ob_registered = FALSE;
         g_ob_handle = NULL;
+    }
+
+    // 注册表防护回调（CmRegisterCallbackEx 不要求 altitude 唯一，但提供合法 altitude）
+    status = CmRegisterCallbackEx(QwRegCallback, &g_reg_altitude, DriverObject, NULL, &g_reg_cookie, NULL);
+    if (NT_SUCCESS(status)) {
+        g_reg_registered = TRUE;
+    } else {
+        g_reg_registered = FALSE;
     }
 
     RtlInitUnicodeString(&devName, QW_DEVICE_NAME);
