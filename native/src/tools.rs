@@ -8,7 +8,7 @@
 use serde_json::json;
 use std::ffi::c_char;
 use std::fs;
-use std::io::{Seek, SeekFrom, Write};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 use crate::ext::cfg_dir;
@@ -574,6 +574,556 @@ try {
         {
             fail(buf, len, -3, "漏洞扫描当前仅支持 Windows")
         }
+    })
+}
+
+// ================= MBR 备份与修复 =================
+
+fn mbr_backup_internal() -> Result<serde_json::Value, String> {
+    #[cfg(windows)]
+    {
+        use sha2::{Digest, Sha256};
+        let mut f = fs::File::open(r"\\.\PhysicalDrive0")
+            .map_err(|e| format!("打开物理磁盘 0 失败（需要管理员权限）: {e}"))?;
+        let mut mbr = [0u8; 512];
+        f.read_exact(&mut mbr).map_err(|e| format!("读取 MBR 失败: {e}"))?;
+        let dir = cfg_dir().join("mbr_backup");
+        fs::create_dir_all(&dir).map_err(|e| format!("创建备份目录失败: {e}"))?;
+        let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        let path = dir.join(format!("mbr_pd0_{ts}.bin"));
+        fs::write(&path, &mbr).map_err(|e| format!("写入 MBR 备份失败: {e}"))?;
+        let hash: String = Sha256::digest(&mbr).iter().map(|b| format!("{b:02x}")).collect();
+        let sig_ok = mbr[510] == 0x55 && mbr[511] == 0xAA;
+        Ok(json!({
+            "backup": path.to_string_lossy().to_string(),
+            "bytes": 512,
+            "sha256": hash,
+            "boot_signature_valid": sig_ok,
+            "bootable": sig_ok,
+            "disk": r"\\.\PhysicalDrive0"
+        }))
+    }
+    #[cfg(not(windows))]
+    {
+        Err("MBR 备份仅支持 Windows".into())
+    }
+}
+
+/// 备份物理磁盘 0 的前 512 字节 MBR 到配置目录 mbr_backup/。
+#[no_mangle]
+pub extern "C" fn mbr_backup(buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        if let Err(e) = crate::security::require_admin("备份 MBR") {
+            return fail(buf, len, -5, &e);
+        }
+        match mbr_backup_internal() {
+            Ok(v) => ok(buf, len, "MBR 已备份", v),
+            Err(e) => fail(buf, len, -3, &e),
+        }
+    })
+}
+
+/// 修复 MBR：先自动备份当前 MBR，再调用 bootrec /fixmbr（只重写引导代码，不碰分区表和磁盘签名）。
+#[no_mangle]
+pub extern "C" fn mbr_repair(buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        #[cfg(windows)]
+        {
+            if let Err(e) = crate::security::require_admin("修复 MBR") {
+                return fail(buf, len, -5, &e);
+            }
+            let backup = match mbr_backup_internal() {
+                Ok(v) => v,
+                Err(e) => return fail(buf, len, -3, &format!("修复前备份失败，已中止：{e}")),
+            };
+            let out = crate::proc::cmd("bootrec.exe").arg("/fixmbr").output();
+            let (ok_repair, detail) = match out {
+                Ok(o) => {
+                    let text = String::from_utf8_lossy(&o.stdout).to_string() + &String::from_utf8_lossy(&o.stderr);
+                    (o.status.success(), text.trim().to_string())
+                }
+                Err(e) => (false, format!("无法启动 bootrec.exe：{e}")),
+            };
+            ok(
+                buf,
+                len,
+                if ok_repair { "MBR 引导代码修复完成（先备份后修复）" } else { "MBR 修复失败，请使用 Windows 恢复介质" },
+                json!({
+                    "repaired": ok_repair,
+                    "backup": backup,
+                    "detail": detail,
+                    "note": "bootrec /fixmbr 只重写主引导记录引导代码，不改分区表；若无法启动请使用 Windows 安装介质修复"
+                }),
+            )
+        }
+        #[cfg(not(windows))]
+        {
+            fail(buf, len, -3, "MBR 修复仅支持 Windows")
+        }
+    })
+}
+
+// ================= 文件关联 / 图标 / 壁纸修复 =================
+
+/// 修复常见系统文件关联（.exe/.lnk/.txt/.zip/.bat/.cmd/.reg），修改前把相关注册表键导出备份。
+#[no_mangle]
+pub extern "C" fn file_assoc_repair(buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        #[cfg(windows)]
+        {
+            if let Err(e) = crate::security::require_admin("修复文件关联") {
+                return fail(buf, len, -5, &e);
+            }
+            let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+            let backup = cfg_dir().join("system_repair_backup").join(format!("assoc_{ts}"));
+            let script = r#"
+$ProgressPreference='SilentlyContinue'
+$b=$env:QW_BACKUP_DIR
+New-Item -ItemType Directory -Force -Path $b | Out-Null
+$keys=@('HKCR\.exe','HKCR\.lnk','HKCR\.txt','HKCR\.zip','HKCR\.bat','HKCR\.cmd','HKCR\.reg','HKCR\exefile','HKCR\lnkfile','HKCR\txtfile','HKCR\CompressedFolder','HKCR\batfile','HKCR\cmdfile','HKCR\regfile')
+$i=0
+foreach($k in $keys){ $i++; try { & reg.exe export $k (Join-Path $b ("key_$i.reg")) /y *> $null } catch {} }
+$res=@()
+function Fix($id,$key,$val,$data,$type){
+  $a=@('add',$key)
+  if($val -eq ''){ $a += @('/ve','/d',$data,'/t',$type,'/f') } else { $a += @('/v',$val,'/d',$data,'/t',$type,'/f') }
+  & reg.exe @a *> $null
+  $script:res += [pscustomobject]@{id=$id; ok=($LASTEXITCODE -eq 0); key=$key}
+}
+Fix 'exe_ext' 'HKCR\.exe' '' 'exefile' 'REG_SZ'
+Fix 'exe_cmd' 'HKCR\exefile\shell\open\command' '' '"%1" %*' 'REG_SZ'
+Fix 'lnk_ext' 'HKCR\.lnk' '' 'lnkfile' 'REG_SZ'
+Fix 'lnk_shortcut' 'HKCR\lnkfile' 'IsShortcut' '' 'REG_SZ'
+Fix 'txt_ext' 'HKCR\.txt' '' 'txtfile' 'REG_SZ'
+Fix 'txt_cmd' 'HKCR\txtfile\shell\open\command' '' '%SystemRoot%\system32\NOTEPAD.EXE %1' 'REG_SZ'
+Fix 'zip_ext' 'HKCR\.zip' '' 'CompressedFolder' 'REG_SZ'
+Fix 'zip_cmd' 'HKCR\CompressedFolder\shell\open\command' '' '%SystemRoot%\Explorer.exe /root,"%1"' 'REG_SZ'
+Fix 'bat_ext' 'HKCR\.bat' '' 'batfile' 'REG_SZ'
+Fix 'bat_cmd' 'HKCR\batfile\shell\open\command' '' '"%1" %*' 'REG_SZ'
+Fix 'cmd_ext' 'HKCR\.cmd' '' 'cmdfile' 'REG_SZ'
+Fix 'cmd_cmd' 'HKCR\cmdfile\shell\open\command' '' '"%1" %*' 'REG_SZ'
+Fix 'reg_ext' 'HKCR\.reg' '' 'regfile' 'REG_SZ'
+Fix 'reg_cmd' 'HKCR\regfile\shell\open\command' '' 'regedit.exe "%1"' 'REG_SZ'
+& ie4uinit.exe -show *> $null
+$res | ConvertTo-Json -Compress -Depth 4
+"#;
+            let out = crate::proc::ps(script).env("QW_BACKUP_DIR", &backup).output();
+            let stdout = out.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
+            let parsed: serde_json::Value = serde_json::from_str(&stdout).unwrap_or_else(|_| json!([]));
+            let actions = match parsed {
+                serde_json::Value::Array(_) => parsed,
+                serde_json::Value::Object(_) => json!([parsed]),
+                _ => json!([]),
+            };
+            let ok_n = actions.as_array().map(|a| a.iter().filter(|x| x["ok"] == true).count()).unwrap_or(0);
+            let total = actions.as_array().map(|a| a.len()).unwrap_or(0);
+            ok(
+                buf,
+                len,
+                if total > 0 && ok_n == total { "文件关联已恢复为系统默认" } else { "部分文件关联修复失败" },
+                json!({"backup": backup.to_string_lossy().to_string(), "ok_count": ok_n, "total": total, "actions": actions}),
+            )
+        }
+        #[cfg(not(windows))]
+        {
+            fail(buf, len, -3, "文件关联修复仅支持 Windows")
+        }
+    })
+}
+
+/// 修复资源管理器图标缓存注册项与异常壁纸路径：先导出备份，再清 Shell Icons 覆盖并重置壁纸。
+#[no_mangle]
+pub extern "C" fn visual_repair(buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        #[cfg(windows)]
+        {
+            if let Err(e) = crate::security::require_admin("修复图标与壁纸") {
+                return fail(buf, len, -5, &e);
+            }
+            let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+            let backup = cfg_dir().join("system_repair_backup").join(format!("visual_{ts}"));
+            let script = r#"
+$ProgressPreference='SilentlyContinue'
+$b=$env:QW_BACKUP_DIR
+New-Item -ItemType Directory -Force -Path $b | Out-Null
+$keys=[ordered]@{
+ 'shell_icons_hklm.reg'='HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\Shell Icons';
+ 'shell_icons_hkcu.reg'='HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Icons';
+ 'desktop.reg'='HKCU\Control Panel\Desktop';
+ 'desktop_general.reg'='HKCU\Software\Microsoft\Internet Explorer\Desktop\General'
+}
+foreach($k in $keys.Keys){ try { & reg.exe export $keys[$k] (Join-Path $b $k) /y *> $null } catch {} }
+$removed=0
+foreach($rk in @('HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Icons','HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\Shell Icons')){
+  try {
+    if(Test-Path $rk){
+      $p=Get-ItemProperty $rk -ErrorAction SilentlyContinue
+      foreach($n in $p.PSObject.Properties){ if($n.Name -notmatch '^PS' -and $n.Name -ne '(default)'){ Remove-ItemProperty -Path $rk -Name $n.Name -ErrorAction SilentlyContinue; $removed++ } }
+    }
+  } catch {}
+}
+$wpOk=$false
+try {
+  $d='HKCU:\Control Panel\Desktop'
+  Set-ItemProperty -Path $d -Name Wallpaper -Value '' -ErrorAction Stop
+  Set-ItemProperty -Path $d -Name WallpaperStyle -Value '10' -ErrorAction SilentlyContinue
+  Set-ItemProperty -Path $d -Name TileWallpaper -Value '0' -ErrorAction SilentlyContinue
+  $g='HKCU:\Software\Microsoft\Internet Explorer\Desktop\General'
+  if(Test-Path $g){ Set-ItemProperty -Path $g -Name WallpaperSource -Value '' -ErrorAction SilentlyContinue }
+  $wpOk=$true
+} catch {}
+try { & rundll32.exe user32.dll,UpdatePerUserSystemParameters *> $null } catch {}
+try { & ie4uinit.exe -show *> $null } catch {}
+try { Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 600; Start-Process explorer.exe -ErrorAction SilentlyContinue } catch {}
+[pscustomobject]@{removed_icon_values=$removed; wallpaper_reset=$wpOk} | ConvertTo-Json -Compress
+"#;
+            let out = crate::proc::ps(script).env("QW_BACKUP_DIR", &backup).output();
+            let stdout = out.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
+            let v: serde_json::Value = serde_json::from_str(&stdout).unwrap_or_else(|_| json!({}));
+            ok(
+                buf,
+                len,
+                "图标与壁纸修复完成，资源管理器已刷新",
+                json!({
+                    "backup": backup.to_string_lossy().to_string(),
+                    "removed_icon_values": v["removed_icon_values"].as_u64().unwrap_or(0),
+                    "wallpaper_reset": v["wallpaper_reset"] == true
+                }),
+            )
+        }
+        #[cfg(not(windows))]
+        {
+            fail(buf, len, -3, "图标与壁纸修复仅支持 Windows")
+        }
+    })
+}
+
+// ================= 自动垃圾清理 =================
+
+/// 自动垃圾清理：mode = "scan" 只统计不删除；"clean" 清理安全的默认垃圾目录。
+/// 只清理 rules() 中非痕迹类、非预读类缓存，跳过最近使用痕迹、Prefetch、回收站和固定盘全盘项。
+#[no_mangle]
+pub extern "C" fn auto_junk_clean(mode: *const c_char, buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        let mode_s = cstr(mode).unwrap_or_default();
+        let apply = mode_s.trim().eq_ignore_ascii_case("clean") || mode_s.trim() == "1";
+        if apply {
+            if let Err(e) = crate::security::require_admin("自动垃圾清理") {
+                return fail(buf, len, -5, &e);
+            }
+        }
+        let safe_ids = [
+            "win_temp", "local_temp", "wer", "wer_local", "thumb", "crashdumps",
+            "chrome_cache", "chrome_code", "chrome_gpu", "chrome_profile_cache", "chrome_profile_code",
+            "edge_cache", "edge_code", "edge_gpu", "edge_profile_cache", "firefox_cache", "firefox_startup",
+            "d3d_shader", "nvidia_dx", "nvidia_gl", "amd_dx", "intel_shader", "steam_html",
+            "linux_tmp", "user_cache", "thumb_cache",
+        ];
+        let mut items: Vec<serde_json::Value> = Vec::new();
+        let mut total_bytes = 0u64;
+        let mut total_files = 0u64;
+        let (mut deleted, mut freed, mut failed) = (0u64, 0u64, Vec::<String>::new());
+        for (id, raw, source, category) in crate::rules() {
+            if !safe_ids.contains(&id) {
+                continue;
+            }
+            for p in crate::cleanup_ext::expand_any(raw) {
+                if !p.exists() || crate::is_protected(&p.to_string_lossy()) {
+                    continue;
+                }
+                let (mut f, mut b) = (0u64, 0u64);
+                if apply {
+                    crate::wipe(&p, false, &mut deleted, &mut freed, &mut failed);
+                    total_files += 1;
+                    items.push(json!({"id": id, "category": category, "path": p.to_string_lossy(), "source": source, "cleaned": true}));
+                } else {
+                    crate::walk_stat(&p, &mut f, &mut b, 0);
+                    if b == 0 { continue; }
+                    total_files += f;
+                    total_bytes += b;
+                    items.push(json!({"id": id, "category": category, "path": p.to_string_lossy(), "source": source, "files": f, "bytes": b}));
+                }
+            }
+        }
+        if apply {
+            let msg = if failed.is_empty() { "自动垃圾清理完成" } else { "自动垃圾清理完成（部分文件被占用）" };
+            ok(buf, len, msg, json!({
+                "mode": "clean", "deleted_files": deleted, "freed_bytes": freed,
+                "failed_count": failed.len(), "failed": failed.iter().take(8).cloned().collect::<Vec<_>>(),
+                "items": items
+            }))
+        } else {
+            ok(buf, len, "自动垃圾扫描完成", json!({
+                "mode": "scan", "total_bytes": total_bytes, "total_files": total_files, "items": items
+            }))
+        }
+    })
+}
+
+// ================= DNS 优化 =================
+
+/// DNS 优化：choice = auto / ali / dnspod / 114 / 自定义 IPv4 列表（逗号分隔）。
+/// 修改前备份当前各网卡 DNS 配置，应用到所有已启用的物理/非回环网卡，并刷新 DNS 缓存。
+#[no_mangle]
+pub extern "C" fn dns_optimize(choice: *const c_char, buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        let choice_s = cstr(choice).unwrap_or_default();
+        let key = choice_s.trim().to_ascii_lowercase();
+        let servers: Vec<String> = match key.as_str() {
+            "auto" | "" => Vec::new(),
+            "ali" => vec!["223.5.5.5".into(), "223.6.6.6".into()],
+            "dnspod" | "tencent" => vec!["119.29.29.29".into(), "182.254.116.116".into()],
+            "114" => vec!["114.114.114.114".into(), "114.114.115.115".into()],
+            custom => custom.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect(),
+        };
+        if servers.len() > 3 {
+            return fail(buf, len, -1, "DNS 最多设置 3 个地址");
+        }
+        for sv in &servers {
+            let ok_v4 = sv.parse::<std::net::Ipv4Addr>().is_ok();
+            let ok_v6 = sv.parse::<std::net::Ipv6Addr>().is_ok();
+            if !ok_v4 && !ok_v6 {
+                return fail(buf, len, -1, &format!("不是有效的 DNS 服务器地址：{sv}"));
+            }
+        }
+        #[cfg(windows)]
+        {
+            if let Err(e) = crate::security::require_admin("DNS 优化") {
+                return fail(buf, len, -5, &e);
+            }
+            let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+            let backup_dir = cfg_dir().join("dns_backup");
+            let _ = fs::create_dir_all(&backup_dir);
+            let backup_path = backup_dir.join(format!("dns_{ts}.json"));
+            let script = r#"
+$ProgressPreference='SilentlyContinue'
+try {
+  $before=@(Get-DnsClientServerAddress -AddressFamily IPv4 -ErrorAction Stop | Where-Object { $_.ServerAddresses.Count -gt 0 } | ForEach-Object { [pscustomobject]@{alias=[string]$_.InterfaceAlias; index=[int]$_.InterfaceIndex; servers=@($_.ServerAddresses)} })
+  $before | ConvertTo-Json -Depth 4 -Compress | Set-Content -LiteralPath $env:QW_DNS_BACKUP -Encoding UTF8
+} catch { Set-Content -LiteralPath $env:QW_DNS_BACKUP -Value '[]' -Encoding UTF8 }
+$servers=@()
+if($env:QW_DNS_SERVERS){ $servers=@($env:QW_DNS_SERVERS.Split(',') | Where-Object { $_ }) }
+try {
+  $ifs=@(Get-NetAdapter -Physical -ErrorAction Stop | Where-Object { $_.Status -eq 'Up' })
+  if($ifs.Count -eq 0){ $ifs=@(Get-NetAdapter -ErrorAction Stop | Where-Object { $_.Status -eq 'Up' -and $_.InterfaceDescription -notmatch 'Loopback' }) }
+} catch {
+  $ifs=@(Get-NetIPConfiguration -ErrorAction SilentlyContinue | Where-Object { $_.NetAdapter.Status -eq 'Up' -and $_.InterfaceAlias -notmatch 'Loopback' } | ForEach-Object { [pscustomobject]@{InterfaceIndex=$_.InterfaceIndex; Name=$_.InterfaceAlias} })
+}
+$done=@(); $err=@()
+foreach($i in $ifs){
+  try {
+    if($servers.Count -eq 0){ Set-DnsClientServerAddress -InterfaceIndex $i.InterfaceIndex -ResetServerAddresses -ErrorAction Stop }
+    else { Set-DnsClientServerAddress -InterfaceIndex $i.InterfaceIndex -ServerAddresses $servers -ErrorAction Stop }
+    $done += [string]$i.Name
+  } catch { $err += ([string]$i.Name + ': ' + $_.Exception.Message) }
+}
+try { Clear-DnsClientCache -ErrorAction SilentlyContinue } catch {}
+try { & ipconfig.exe /flushdns *> $null } catch {}
+[pscustomobject]@{mode=$(if($servers.Count -eq 0){'auto'}else{'static'}); servers=$servers; applied=$done; errors=$err} | ConvertTo-Json -Compress -Depth 4
+"#;
+            let out = crate::proc::ps(script)
+                .env("QW_DNS_BACKUP", &backup_path)
+                .env("QW_DNS_SERVERS", servers.join(","))
+                .output();
+            let stdout = out.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
+            let v: serde_json::Value = serde_json::from_str(&stdout).unwrap_or_else(|_| json!({}));
+            let applied = v["applied"].as_array().map(|a| a.len()).unwrap_or(0);
+            ok(
+                buf,
+                len,
+                if applied > 0 { "DNS 优化已应用" } else { "DNS 优化未生效" },
+                json!({
+                    "backup": backup_path.to_string_lossy().to_string(),
+                    "servers": servers,
+                    "auto": servers.is_empty(),
+                    "applied_interfaces": v["applied"],
+                    "errors": v["errors"],
+                    "flushed": true
+                }),
+            )
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (servers, key);
+            fail(buf, len, -3, "DNS 优化仅支持 Windows")
+        }
+    })
+}
+
+// ================= 感染型病毒专杀 / 修复 =================
+
+#[derive(serde::Deserialize)]
+struct InfectionReq {
+    #[serde(default)]
+    paths: Vec<String>,
+    #[serde(default)]
+    apply: bool,
+}
+
+fn pe_image_end(data: &[u8]) -> Option<usize> {
+    if data.len() < 0x40 || &data[0..2] != b"MZ" {
+        return None;
+    }
+    let pe = u32::from_le_bytes([data[0x3c], data[0x3d], data[0x3e], data[0x3f]]) as usize;
+    if pe.checked_add(24)? > data.len() || &data[pe..pe + 4] != b"PE\0\0" {
+        return None;
+    }
+    let nsec = u16::from_le_bytes([data[pe + 6], data[pe + 7]]) as usize;
+    let opt_size = u16::from_le_bytes([data[pe + 20], data[pe + 21]]) as usize;
+    let opt = pe + 24;
+    if opt.checked_add(opt_size)? > data.len() || nsec > 96 || opt_size < 64 {
+        return None;
+    }
+    let headers = u32::from_le_bytes([data[opt + 60], data[opt + 61], data[opt + 62], data[opt + 63]]) as usize;
+    let mut end = headers.min(data.len());
+    let sec = opt.checked_add(opt_size)?;
+    for i in 0..nsec {
+        let o = sec.checked_add(i * 40)?;
+        if o + 40 > data.len() {
+            break;
+        }
+        let raw_size = u32::from_le_bytes([data[o + 16], data[o + 17], data[o + 18], data[o + 19]]) as usize;
+        let raw_ptr = u32::from_le_bytes([data[o + 20], data[o + 21], data[o + 22], data[o + 23]]) as usize;
+        if raw_size > 0 {
+            if let Some(e) = raw_ptr.checked_add(raw_size) {
+                if e > end && e <= data.len() {
+                    end = e;
+                }
+            }
+        }
+    }
+    Some(end)
+}
+
+fn overlay_has_embedded_pe(overlay: &[u8]) -> bool {
+    if overlay.len() < 0x80 {
+        return false;
+    }
+    let mut i = 0usize;
+    while i + 0x40 <= overlay.len() && i < 65536 {
+        if &overlay[i..i + 2] == b"MZ" {
+            let pe = u32::from_le_bytes([overlay[i + 0x3c], overlay[i + 0x3d], overlay[i + 0x3e], overlay[i + 0x3f]]) as usize;
+            if pe > 0 && pe < 0x1000 && i + pe + 4 <= overlay.len() && &overlay[i + pe..i + pe + 4] == b"PE\0\0" {
+                return true;
+            }
+        }
+        i += 1;
+    }
+    false
+}
+
+fn collect_pe_paths(p: &Path, out: &mut Vec<PathBuf>, depth: usize) {
+    if out.len() >= 1000 || depth > 6 {
+        return;
+    }
+    if p.is_file() {
+        let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+        if matches!(ext.as_str(), "exe" | "dll" | "scr" | "com" | "ocx" | "cpl") {
+            out.push(p.to_path_buf());
+        }
+        return;
+    }
+    if p.is_dir() {
+        if let Ok(rd) = fs::read_dir(p) {
+            for e in rd.flatten() {
+                if let Ok(md) = fs::symlink_metadata(e.path()) {
+                    if md.file_type().is_symlink() {
+                        continue;
+                    }
+                    collect_pe_paths(&e.path(), out, depth + 1);
+                }
+            }
+        }
+    }
+}
+
+/// 感染型病毒专杀/修复（PE 附加覆盖层修复）：
+/// 检测 PE 文件末尾附加覆盖层中是否嵌入第二个 PE（常见于文件捆绑/感染器追加病毒体），
+/// apply=false 只扫描；apply=true 先把原文件完整备份到 infection_backup/，再截断覆盖层。
+/// 对原始节区被改写型感染只做告警，不贸然改写，避免破坏签名文件。
+#[no_mangle]
+pub extern "C" fn infection_repair(req: *const c_char, buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        let Some(raw) = cstr(req) else {
+            return fail(buf, len, -1, "请求为空");
+        };
+        let Ok(r) = serde_json::from_str::<InfectionReq>(&raw) else {
+            return fail(buf, len, -1, "请求解析失败");
+        };
+        if r.apply {
+            if let Err(e) = crate::security::require_admin("感染型病毒修复") {
+                return fail(buf, len, -5, &e);
+            }
+        }
+        let mut files = Vec::new();
+        for p in &r.paths {
+            collect_pe_paths(Path::new(p), &mut files, 0);
+        }
+        let mut items = Vec::new();
+        let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        let backup_dir = cfg_dir().join("infection_backup").join(ts.to_string());
+        let mut findings = 0u32;
+        let mut repaired = 0u32;
+        for f in files {
+            let Ok(data) = fs::read(&f) else { continue };
+            let Some(end) = pe_image_end(&data) else { continue };
+            if end == 0 || data.len() <= end + 64 {
+                continue;
+            }
+            let overlay = &data[end..];
+            let embedded = overlay_has_embedded_pe(overlay);
+            // 只在覆盖层确实嵌入 PE 时判为可疑，避免把普通资源/安装包覆盖层误判。
+            if !embedded {
+                continue;
+            }
+            findings += 1;
+            let mut rec = json!({
+                "path": f.to_string_lossy(),
+                "size": data.len(),
+                "pe_end": end,
+                "overlay_size": data.len() - end,
+                "embedded_pe": true,
+                "repaired": false
+            });
+            if r.apply {
+                let _ = fs::create_dir_all(&backup_dir);
+                let name = f.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "file".into());
+                let safe: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_' { c } else { '_' }).collect();
+                let bak = backup_dir.join(format!("{}_{}.bak", safe, findings));
+                if fs::write(&bak, &data).is_ok() {
+                    match fs::OpenOptions::new().write(true).open(&f) {
+                        Ok(mut fh) => match fh.set_len(end as u64) {
+                            Ok(_) => { repaired += 1; rec["repaired"] = json!(true); rec["backup"] = json!(bak.to_string_lossy()); }
+                            Err(e) => { rec["error"] = json!(format!("截断失败: {e}")); }
+                        },
+                        Err(e) => { rec["error"] = json!(format!("打开写入失败: {e}")); }
+                    }
+                } else {
+                    rec["error"] = json!("备份失败，未修改原文件");
+                }
+            }
+            items.push(rec);
+        }
+        ok(
+            buf,
+            len,
+            if r.apply {
+                if repaired > 0 { "疑似感染覆盖层已修复（原文件已备份）" } else { "未修复任何文件" }
+            } else if findings > 0 {
+                "发现疑似被追加病毒体的 PE 文件"
+            } else {
+                "未发现 PE 附加覆盖层感染"
+            },
+            json!({
+                "applied": r.apply,
+                "scanned": files.len(),
+                "findings": findings,
+                "repaired": repaired,
+                "backup_dir": backup_dir.to_string_lossy(),
+                "items": items,
+                "note": "仅修复 PE 覆盖层中嵌入可执行体的候选文件，原文件完整备份；写入型感染需重新安装或从干净来源恢复"
+            }),
+        )
     })
 }
 

@@ -3958,10 +3958,13 @@ try {{
 
 // ================= 内核防护（\\.\QWGuardKernel） =================
 // 与 kernel/qwguard_kernel.c 配套的 IOCTL 定义与结构体（x64 自然对齐）
-const QW_IOCTL_GET_EVENTS: u32 = 0x0022_2040;
-const QW_IOCTL_SET_RULES: u32 = 0x0022_2044;
-const QW_IOCTL_GET_STATS: u32 = 0x0022_2048;
-const QW_IOCTL_CLEAR: u32 = 0x0022_204C;
+// CTL_CODE(0x22, 0x810..0x814, METHOD_BUFFERED, FILE_READ/WRITE_DATA)
+// 注意 access 位在 bit14-15：FILE_READ_DATA=0x4000，FILE_WRITE_DATA=0x8000。
+const QW_IOCTL_GET_EVENTS: u32 = 0x0022_6041;
+const QW_IOCTL_SET_RULES: u32 = 0x0022_A044;
+const QW_IOCTL_GET_STATS: u32 = 0x0022_6048;
+const QW_IOCTL_CLEAR: u32 = 0x0022_A04C;
+const QW_IOCTL_SET_PROTECT_PID: u32 = 0x0022_A050;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -3982,6 +3985,8 @@ struct QwStats {
     queue_count: u32,
     block_rule_count: u32,
     driver_version: u32,
+    flags: u32,
+    protected_pid: u32,
     reserved: u32,
 }
 
@@ -4084,6 +4089,8 @@ pub extern "C" fn kernel_status(buf: *mut u8, len: usize) -> i32 {
                         queue_count: 0,
                         block_rule_count: 0,
                         driver_version: 0,
+                        flags: 0,
+                        protected_pid: 0,
                         reserved: 0,
                     };
                     let r = unsafe {
@@ -4110,6 +4117,8 @@ pub extern "C" fn kernel_status(buf: *mut u8, len: usize) -> i32 {
                                 "total_blocked": st.total_blocked,
                                 "queue_count": st.queue_count,
                                 "block_rule_count": st.block_rule_count,
+                                "self_protect_ready": (st.flags & 1) != 0,
+                                "protected_pid": st.protected_pid,
                                 "version": format!("{}.{}.{}", (st.driver_version >> 16) & 0xFFFF, (st.driver_version >> 8) & 0xFF, st.driver_version & 0xFF),
                             }),
                         ),
@@ -4268,6 +4277,40 @@ pub extern "C" fn kernel_clear(buf: *mut u8, len: usize) -> i32 {
     })
 }
 
+/// 启用/更新内核自我保护：保护当前 QWGuard 进程 PID（需驱动在线且 Ob 回调注册成功）
+#[no_mangle]
+pub extern "C" fn kernel_protect_self(buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        #[cfg(windows)]
+        {
+            let h = match kdrv::open() {
+                Ok(h) => h,
+                Err(e) => return fail(buf, len, -3, &e),
+            };
+            let mut pid = std::process::id();
+            let r = unsafe {
+                kdrv::ioctl(
+                    h,
+                    QW_IOCTL_SET_PROTECT_PID,
+                    &mut pid as *mut u32 as *mut core::ffi::c_void,
+                    std::mem::size_of::<u32>() as u32,
+                    std::ptr::null_mut(),
+                    0,
+                )
+            };
+            kdrv::close(h);
+            match r {
+                Ok(_) => ok(buf, len, "已启用内核自我保护", serde_json::json!({ "protected_pid": pid, "enabled": true })),
+                Err(e) => fail(buf, len, -3, &format!("启用自我保护失败：{e}")),
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            fail(buf, len, -2, "内核防护目前仅支持 Windows")
+        }
+    })
+}
+
 /// 安装并启动内核驱动（逐步返回进度：写文件→建服务→启动→验证）
 #[no_mangle]
 pub extern "C" fn kernel_install(buf: *mut u8, len: usize) -> i32 {
@@ -4310,7 +4353,7 @@ pub extern "C" fn kernel_install(buf: *mut u8, len: usize) -> i32 {
             // 5) 验证设备
             let verified = match kdrv::open() {
                 Ok(h) => {
-                    let mut st = QwStats { total_created: 0, total_blocked: 0, queue_count: 0, block_rule_count: 0, driver_version: 0, reserved: 0 };
+                    let mut st = QwStats { total_created: 0, total_blocked: 0, queue_count: 0, block_rule_count: 0, driver_version: 0, flags: 0, protected_pid: 0, reserved: 0 };
                     let r = unsafe {
                         kdrv::ioctl(h, QW_IOCTL_GET_STATS, std::ptr::null_mut(), 0, &mut st as *mut QwStats as *mut core::ffi::c_void, std::mem::size_of::<QwStats>() as u32)
                     };
@@ -4320,8 +4363,34 @@ pub extern "C" fn kernel_install(buf: *mut u8, len: usize) -> i32 {
                 Err(_) => false,
             };
             push("验证设备可打开", verified, if verified { "\\\\.\\QWGuardKernel 在线".into() } else { "打不开：驱动可能因签名不受信任被拒载（需开启测试签名 bcdedit /set testsigning on 并重启）".into() });
+            let mut self_protected = false;
+            let mut protect_detail = String::from("驱动未在线，跳过");
+            if verified {
+                match kdrv::open() {
+                    Ok(h) => {
+                        let mut pid = std::process::id();
+                        let r = unsafe {
+                            kdrv::ioctl(
+                                h,
+                                QW_IOCTL_SET_PROTECT_PID,
+                                &mut pid as *mut u32 as *mut core::ffi::c_void,
+                                std::mem::size_of::<u32>() as u32,
+                                std::ptr::null_mut(),
+                                0,
+                            )
+                        };
+                        kdrv::close(h);
+                        match r {
+                            Ok(_) => { self_protected = true; protect_detail = format!("已保护当前进程 PID {pid}（终止/写入内存句柄被剥离）"); }
+                            Err(e) => protect_detail = format!("驱动已加载但自我保护回调不可用：{e}"),
+                        }
+                    }
+                    Err(e) => protect_detail = e,
+                }
+            }
+            push("启用驱动自我保护", self_protected, protect_detail);
             let installed = verified;
-            ok(buf, len, if installed { "内核驱动安装成功" } else { "内核驱动未能加载" }, serde_json::json!({ "installed": installed, "steps": steps }))
+            ok(buf, len, if installed { "内核驱动安装成功" } else { "内核驱动未能加载" }, serde_json::json!({ "installed": installed, "self_protected": self_protected, "steps": steps }))
         }
         #[cfg(not(windows))]
         {

@@ -260,6 +260,66 @@ try {
   }
 } catch {}
 $o.shortcuts=@($sl | Select-Object -First 20)
+# LSP：读取 WinSock 协议目录，找非系统目录加载的 DLL（常见于 LSP 劫持/流量劫持）
+$lsp=@()
+try {
+  $roots=@('HKLM:\SYSTEM\CurrentControlSet\Services\WinSock2\Parameters\Protocol_Catalog9\Catalog_Entries','HKLM:\SYSTEM\CurrentControlSet\Services\WinSock2\Parameters\Protocol_Catalog9\Catalog_Entries64')
+  foreach($root in $roots){
+    if(Test-Path $root){
+      foreach($k in Get-ChildItem $root -ErrorAction SilentlyContinue){
+        try {
+          $b=(Get-ItemProperty $k.PSPath -Name PackedCatalogItem -ErrorAction Stop).PackedCatalogItem
+          if($b){
+            $txt=[Text.Encoding]::ASCII.GetString($b) + "`n" + [Text.Encoding]::Unicode.GetString($b)
+            foreach($m in [regex]::Matches($txt,'[A-Za-z]:\\[\x20-\x7E]{2,200}?\.dll')){
+              $dll=($m.Value -replace "`0",'').Trim()
+              $low=$dll.ToLowerInvariant()
+              if($low -notmatch '^c:\\windows\\system32\\' -and $low -notmatch '^c:\\windows\\syswow64\\'){
+                $lsp += $dll
+              }
+            }
+          }
+        } catch {}
+      }
+    }
+  }
+} catch {}
+$o.lsp=@($lsp | Select-Object -Unique -First 20)
+# IE 扩展、工具栏
+$iex=@()
+foreach($root in @('HKLM:\SOFTWARE\Microsoft\Internet Explorer\Extensions','HKLM:\SOFTWARE\WOW6432Node\Microsoft\Internet Explorer\Extensions','HKCU:\Software\Microsoft\Internet Explorer\Extensions')){
+  try { foreach($k in Get-ChildItem $root -ErrorAction Stop){ $clsid=(Get-ItemProperty $k.PSPath -ErrorAction SilentlyContinue).CLSID; $iex += ([string]$k.PSChildName + ':' + [string]$clsid) } } catch {}
+}
+$o.ie_ext=@($iex | Select-Object -Unique -First 20)
+$tb=@()
+foreach($root in @('HKLM:\SOFTWARE\Microsoft\Internet Explorer\Toolbar','HKLM:\SOFTWARE\WOW6432Node\Microsoft\Internet Explorer\Toolbar')){
+  try { $pp=Get-ItemProperty $root -ErrorAction Stop; foreach($n in $pp.PSObject.Properties){ if($n.Name -notmatch '^PS' -and $n.Value){ $tb += ([string]$n.Name + '=' + [string]$n.Value) } } } catch {}
+}
+$o.ie_toolbar=@($tb | Select-Object -First 20)
+# Edge / Chrome 策略主页与启动页
+$bp=@()
+foreach($pair in @(@('HKLM:\SOFTWARE\Policies\Google\Chrome','Chrome'),@('HKCU:\SOFTWARE\Policies\Google\Chrome','Chrome'),@('HKLM:\SOFTWARE\Policies\Microsoft\Edge','Edge'),@('HKCU:\SOFTWARE\Policies\Microsoft\Edge','Edge'))){
+  try {
+    $pp=Get-ItemProperty $pair[0] -ErrorAction Stop
+    foreach($n in @('HomepageLocation','NewTabPageLocation','RestoreOnStartupURLs')){
+      $vv=$pp.$n
+      if($vv){ $bp += ($pair[1] + ':' + $n + '=' + ([string]($vv -join ','))) }
+    }
+  } catch {}
+}
+$o.browser_policy=@($bp | Select-Object -First 20)
+# 打印机设备与端口关联（劫持时可能把打印处理器/驱动指向临时目录）
+$pr=@()
+foreach($rk in @('HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Devices','HKCU:\Software\Microsoft\Windows NT\CurrentVersion\PrinterPorts')){
+  try { $pp=Get-ItemProperty $rk -ErrorAction Stop; foreach($n in $pp.PSObject.Properties){ if($n.Name -notmatch '^PS' -and $n.Value){ $pr += ([string]$n.Name + '=' + [string]$n.Value) } } } catch {}
+}
+$o.printers=@($pr | Select-Object -First 20)
+# 资源管理器右键菜单扩展
+$cm=@()
+foreach($root in @('Registry::HKEY_CLASSES_ROOT\*\shellex\ContextMenuHandlers','Registry::HKEY_CLASSES_ROOT\Directory\shellex\ContextMenuHandlers','Registry::HKEY_CLASSES_ROOT\Folder\shellex\ContextMenuHandlers','Registry::HKEY_CLASSES_ROOT\Directory\Background\shellex\ContextMenuHandlers','HKCU:\Software\Classes\*\shellex\ContextMenuHandlers','HKCU:\Software\Classes\Directory\shellex\ContextMenuHandlers')){
+  try { foreach($k in Get-ChildItem $root -ErrorAction Stop){ $v=(Get-ItemProperty $k.PSPath -ErrorAction SilentlyContinue).'(default)'; $cm += ([string]$k.PSChildName + '=' + [string]$v) } } catch {}
+}
+$o.ctx_menu=@($cm | Select-Object -Unique -First 30)
 $o | ConvertTo-Json -Depth 6 -Compress
 "#;
 
@@ -608,6 +668,50 @@ $o | ConvertTo-Json -Depth 6 -Compress
             format!("发现可疑快捷方式：{}", bad_links.iter().take(3).cloned().collect::<Vec<_>>().join("；")),
             "确认快捷方式是否为本人创建；可疑项请删除重建并全盘查杀",
         );
+    }
+
+    // LSP 分层服务提供程序（非系统目录 DLL）
+    let lsp: Vec<String> = v.get("lsp").and_then(|x| x.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect()).unwrap_or_default();
+    if lsp.is_empty() {
+        push_check(&mut checks, "lsp", "LSP 网络分层劫持检查", "pass", "low", 10, "未发现非系统目录的 LSP DLL".into(), "保持默认");
+    } else {
+        push_check(&mut checks, "lsp", "LSP 网络分层劫持检查", "fail", "high", 10, format!("发现非系统 LSP：{}", lsp.iter().take(4).cloned().collect::<Vec<_>>().join("；")), "LSP 会接管全部网络流量；确认是 VPN/安全软件安装的，否则用 netsh winsock reset catalog 重置（需重启）");
+    }
+    // IE 扩展与工具栏
+    let ie_ext: Vec<String> = v.get("ie_ext").and_then(|x| x.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect()).unwrap_or_default();
+    let ie_toolbar: Vec<String> = v.get("ie_toolbar").and_then(|x| x.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect()).unwrap_or_default();
+    if ie_ext.is_empty() && ie_toolbar.is_empty() {
+        push_check(&mut checks, "ie_ext", "IE 扩展与工具栏", "pass", "low", 5, "未发现 IE 扩展或工具栏注册项".into(), "保持默认");
+    } else {
+        let mut parts = Vec::new();
+        if !ie_ext.is_empty() { parts.push(format!("扩展 {} 个：{}", ie_ext.len(), ie_ext.iter().take(3).cloned().collect::<Vec<_>>().join("；"))); }
+        if !ie_toolbar.is_empty() { parts.push(format!("工具栏 {} 个：{}", ie_toolbar.len(), ie_toolbar.iter().take(3).cloned().collect::<Vec<_>>().join("；"))); }
+        push_check(&mut checks, "ie_ext", "IE 扩展与工具栏", "warn", "low", 5, parts.join(" · "), "确认扩展来源，不认识的可在 Internet 选项 > 程序 > 管理加载项中禁用");
+    }
+    // 浏览器策略主页 / 启动页
+    let browser_policy: Vec<String> = v.get("browser_policy").and_then(|x| x.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect()).unwrap_or_default();
+    if browser_policy.is_empty() {
+        push_check(&mut checks, "browser_home", "浏览器主页/启动页策略", "pass", "low", 5, "未发现 Chrome/Edge 主页或启动页策略".into(), "保持默认");
+    } else {
+        push_check(&mut checks, "browser_home", "浏览器主页/启动页策略", "warn", "medium", 5, format!("发现浏览器策略：{}", browser_policy.iter().take(4).cloned().collect::<Vec<_>>().join("；")), "如果不是公司统一管理，打开浏览器设置或删除对应 Policies 键后确认主页");
+    }
+    // 打印机设备端口关联
+    let printers: Vec<String> = v.get("printers").and_then(|x| x.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect()).unwrap_or_default();
+    let bad_printers: Vec<String> = printers.iter().filter(|p| {
+        let l = p.to_ascii_lowercase();
+        l.contains("\\temp\\") || l.contains("\\downloads\\") || l.contains("\\appdata\\") || l.contains("\\users\\public\\") || l.contains(".exe") || l.contains(".dll")
+    }).cloned().collect();
+    if !bad_printers.is_empty() {
+        push_check(&mut checks, "printer", "打印机端口关联检查", "fail", "high", 10, format!("发现异常打印机映射：{}", bad_printers.iter().take(3).cloned().collect::<Vec<_>>().join("；")), "删除 Devices/PrinterPorts 下对应异常项，并重新添加受信任的打印机");
+    } else {
+        push_check(&mut checks, "printer", "打印机端口关联检查", "pass", "low", 10, if printers.is_empty() { "未发现打印机设备映射".into() } else { format!("已登记 {} 个打印机/端口映射，未见临时目录路径", printers.len()) }, "保持默认");
+    }
+    // 右键菜单扩展（ContextMenuHandlers）
+    let ctx_menu: Vec<String> = v.get("ctx_menu").and_then(|x| x.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect()).unwrap_or_default();
+    if ctx_menu.is_empty() {
+        push_check(&mut checks, "ctx_menu", "右键菜单扩展检查", "pass", "low", 5, "未发现右键菜单 Shell 扩展".into(), "保持默认");
+    } else {
+        push_check(&mut checks, "ctx_menu", "右键菜单扩展检查", "warn", "low", 5, format!("发现 {} 个右键菜单扩展：{}", ctx_menu.len(), ctx_menu.iter().take(4).cloned().collect::<Vec<_>>().join("；")), "确认扩展来源；可疑项可用 ShellExView 或删除对应 CLSID 注册后复核");
     }
 
     finish(checks, "只读体检，不会修改 hosts/注册表；修复建议需用户手动确认或使用系统工具")

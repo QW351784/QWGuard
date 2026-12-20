@@ -4,6 +4,8 @@
 //! - `virustotal`：VirusTotal v3 `/files/{sha256}`，用 `x-apikey`；
 //! - `pyas`：PYAS 云查杀 `/api/report/{sha256}`，可回退到 `/api/rescan/{sha256}`；
 //! - `generic`：`GET {endpoint}/{sha256}`，同时带 `Authorization: Bearer` 和 `X-API-Key`。
+//! - `private`：POST `{endpoint}/api/v1/query`（或直接填完整 URL），JSON 只含 sha256，
+//!   带 `X-QW-Timestamp` 与 `X-QW-Signature: HMAC-SHA256(secret, "timestamp.sha256")`。
 //!
 //! 设计原则：
 //! 1. 默认关闭，必须用户显式开、显式填 Key；
@@ -13,6 +15,8 @@
 
 use crate::engines;
 use crate::ext::{cfg_dir, load_config};
+use hmac::{Hmac, Mac};
+use sha2::{Digest, Sha256};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -40,6 +44,8 @@ pub struct CloudCfg {
     pub pyas_key: String,
     pub generic_endpoint: String,
     pub generic_key: String,
+    /// 私有云协议 HMAC 签名密钥；留空时回退使用 api_key。
+    pub private_secret: String,
 }
 
 impl CloudCfg {
@@ -55,6 +61,7 @@ impl CloudCfg {
         let provider = match s("cloud_provider", "pyas").to_lowercase().as_str() {
             "virustotal" => "virustotal".to_string(),
             "generic" => "generic".to_string(),
+            "private" => "private".to_string(),
             _ => "pyas".to_string(),
         };
         let default_endpoint = match provider.as_str() {
@@ -96,6 +103,7 @@ impl CloudCfg {
                 .trim_end_matches('/')
                 .to_string(),
             generic_key: s("cloud_generic_key", ""),
+            private_secret: s("cloud_private_secret", ""),
         }
     }
 
@@ -130,6 +138,7 @@ impl CloudCfg {
             pyas_key: String::new(),
             generic_endpoint: String::new(),
             generic_key: String::new(),
+            private_secret: self.private_secret.clone(),
         }
     }
 
@@ -398,6 +407,7 @@ fn hash_url(cfg: &CloudCfg, hash: &str) -> String {
     match cfg.provider.as_str() {
         "virustotal" => format!("{base}/files/{hash}"),
         "pyas" => format!("{base}/api/report/{hash}"),
+        "private" => format!("{}/api/v1/query", cfg.endpoint.trim_end_matches('/')),
         _ => {
             if cfg.endpoint.contains("{hash}") {
                 cfg.endpoint.replace("{hash}", hash)
@@ -408,7 +418,65 @@ fn hash_url(cfg: &CloudCfg, hash: &str) -> String {
     }
 }
 
+fn hex_bytes(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// 私有云协议请求：POST JSON {sha256, client, version, ts}，HMAC-SHA256 签名 timestamp.sha256。
+fn private_http(agent: &ureq::Agent, cfg: &CloudCfg, hash: &str) -> Result<(u16, Value), String> {
+    let url = if cfg.endpoint.contains("/api/") {
+        cfg.endpoint.clone()
+    } else {
+        format!("{}/api/v1/query", cfg.endpoint.trim_end_matches('/'))
+    };
+    let ts = now_secs().to_string();
+    let secret = if cfg.private_secret.is_empty() { &cfg.api_key } else { &cfg.private_secret };
+    type HmacSha256 = Hmac<Sha256>;
+    let mut mac = HmacSha256::new_from_slice(secret.as_bytes()).map_err(|_| "HMAC 密钥无效".to_string())?;
+    mac.update(format!("{ts}.{hash}").as_bytes());
+    let sig = hex_bytes(&mac.finalize().into_bytes());
+    let body = json!({"sha256": hash, "client": "QWGuard", "version": "1.4.0", "ts": ts}).to_string();
+    let req = headers(agent.post(&url), cfg)
+        .set("Content-Type", "application/json")
+        .set("X-QW-Timestamp", &ts)
+        .set("X-QW-Signature", &sig);
+    match req.send_string(&body) {
+        Ok(resp) => {
+            let code = resp.status();
+            let text = resp.into_string().map_err(|e| format!("读取响应失败: {e}"))?;
+            let v = serde_json::from_str(&text).unwrap_or_else(|_| json!({ "raw": text }));
+            Ok((code, v))
+        }
+        Err(ureq::Error::Status(code, resp)) => {
+            let text = resp.into_string().unwrap_or_default();
+            let v = serde_json::from_str(&text).unwrap_or_else(|_| json!({ "raw": text }));
+            Ok((code, v))
+        }
+        Err(e) => Err(format!("网络请求失败: {e}")),
+    }
+}
+
+fn query_private(agent: &ureq::Agent, cfg: &CloudCfg, hash: &str) -> Result<Verdict, String> {
+    let (code, body) = private_http(agent, cfg, hash)?;
+    if code == 401 || code == 403 {
+        return Err("私有云认证失败：API Key 或 HMAC 签名无效".into());
+    }
+    if code == 429 {
+        return Err("私有云请求过多，已被限流".into());
+    }
+    if code == 404 {
+        return Ok(Verdict::unknown());
+    }
+    if !(200..300).contains(&code) {
+        return Err(format!("私有云返回 HTTP {code}"));
+    }
+    Ok(parse_generic(&body))
+}
+
 fn query_hash(agent: &ureq::Agent, cfg: &CloudCfg, hash: &str) -> Result<Verdict, String> {
+    if cfg.provider == "private" {
+        return query_private(agent, cfg, hash);
+    }
     let (code, body) = http_get(agent, cfg, &hash_url(cfg, hash))?;
 
     if code == 401 || code == 403 {
@@ -956,7 +1024,11 @@ fn probe_backend(agent: &ureq::Agent, cfg: &CloudCfg) -> Result<String, String> 
         return Err("API Key 未配置".into());
     }
     let fake = "0".repeat(64);
-    let (code, _) = http_get(agent, cfg, &hash_url(cfg, &fake))?;
+    let (code, _) = if cfg.provider == "private" {
+        private_http(agent, cfg, &fake)?
+    } else {
+        http_get(agent, cfg, &hash_url(cfg, &fake))?
+    };
     match code {
         200 | 404 => Ok(format!("HTTP {code} 通过")),
         401 | 403 => Err("认证失败：API Key 无效或没有权限".into()),

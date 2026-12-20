@@ -385,6 +385,7 @@ pub extern "C" fn security_settings(buf: *mut u8, len: usize) -> i32 {
                 "cloud_pyas_key_set": !cfg.get("cloud_pyas_key").and_then(|v| v.as_str()).unwrap_or("").is_empty(),
                 "cloud_generic_endpoint": g("cloud_generic_endpoint", json!("")),
                 "cloud_generic_key_set": !cfg.get("cloud_generic_key").and_then(|v| v.as_str()).unwrap_or("").is_empty(),
+                "cloud_private_secret_set": !cfg.get("cloud_private_secret").and_then(|v| v.as_str()).unwrap_or("").is_empty(),
                 "cloud_scope": g("cloud_scope", json!("executables")),
                 "cloud_max_files": g("cloud_max_files", json!(40)),
                 "cloud_timeout_secs": g("cloud_timeout_secs", json!(8)),
@@ -422,10 +423,10 @@ pub extern "C" fn security_set(
                 .unwrap_or(false),
             "idle_only" | "silent_update" | "autostart_enabled" | "scan_full_speed"
             | "scan_network_drives" | "cloud_enabled" | "cloud_multi_enabled" | "strict_mode" => parsed.is_boolean(),
-            "cloud_provider" => matches!(parsed.as_str(), Some("virustotal" | "pyas" | "generic")),
+            "cloud_provider" => matches!(parsed.as_str(), Some("virustotal" | "pyas" | "generic" | "private")),
             "cloud_scope" => matches!(parsed.as_str(), Some("executables" | "suspicious" | "all" | "off")),
             "cloud_endpoint" | "cloud_api_key" | "cloud_vt_key" | "cloud_pyas_key"
-            | "cloud_generic_endpoint" | "cloud_generic_key" => {
+            | "cloud_generic_endpoint" | "cloud_generic_key" | "cloud_private_secret" => {
                 parsed.as_str().map(|x| x.len() <= 512).unwrap_or(false)
             }
             "cloud_max_files" => parsed.as_u64().map(|v| (1..=200).contains(&v)).unwrap_or(false),

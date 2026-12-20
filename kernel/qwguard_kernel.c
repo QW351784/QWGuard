@@ -14,6 +14,14 @@
 
 #include <ntddk.h>
 
+// 内核头不引入用户态 winnt.h 的进程权限位，这里按 WDK 定义手写。
+#define QW_PROCESS_TERMINATE 0x0001UL
+#define QW_PROCESS_VM_WRITE  0x0020UL
+#ifndef NTKERNELAPI
+#define NTKERNELAPI DECLSPEC_IMPORT
+#endif
+NTKERNELAPI VOID ObUnregisterCallbacks(_In_ PVOID RegistrationHandle);
+
 #define QW_DEVICE_NAME L"\\Device\\QWGuardKernel"
 #define QW_DOS_NAME    L"\\DosDevices\\QWGuardKernel"
 
@@ -90,7 +98,7 @@ static OB_PREOP_CALLBACK_STATUS QwPreOperation(
     if (pid != protected_pid) {
         return OB_PREOP_SUCCESS;
     }
-    Info->Parameters->CreateHandleInformation.DesiredAccess &= ~(PROCESS_TERMINATE | PROCESS_VM_WRITE);
+    Info->Parameters->CreateHandleInformation.DesiredAccess &= ~(QW_PROCESS_TERMINATE | QW_PROCESS_VM_WRITE);
     return OB_PREOP_SUCCESS;
 }
 
