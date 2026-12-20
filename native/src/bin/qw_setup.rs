@@ -116,29 +116,34 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     // 第 4 项安装器渲染策略：默认 D3D12，探测失败才写 d3d11。
     // 第 3 项安装包不带 detect-render.ps1，因此这里保持 d3d12 不变。
-    let render_script = tmp.join("detect-render.ps1");
-    let render_file = tmp.join("render-backend.txt");
+    // 仅 Windows 安装器执行探测；Linux/macOS 构建仍编译此 bin，但不能引用 Windows CommandExt。
+    #[allow(unused_mut)]
     let mut render_backend = String::from("d3d12");
-    if render_script.exists() {
-        let probe = Command::new("powershell.exe")
-            .creation_flags(0x08000000) // CREATE_NO_WINDOW：探测脚本禁止弹 PowerShell 控制台
-            .args([
-                "-NoLogo",
-                "-NoProfile",
-                "-NonInteractive",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-File",
-            ])
-            .arg(&render_script)
-            .arg("-OutFile")
-            .arg(&render_file)
-            .status();
-        if probe.map(|s| s.success()).unwrap_or(false) {
-            if let Ok(value) = fs::read_to_string(&render_file) {
-                let value = value.trim();
-                if value == "d3d11" || value == "d3d12" {
-                    render_backend = value.to_string();
+    #[cfg(windows)]
+    {
+        let render_script = tmp.join("detect-render.ps1");
+        let render_file = tmp.join("render-backend.txt");
+        if render_script.exists() {
+            let probe = Command::new("powershell.exe")
+                .creation_flags(0x08000000) // CREATE_NO_WINDOW：探测脚本禁止弹 PowerShell 控制台
+                .args([
+                    "-NoLogo",
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-File",
+                ])
+                .arg(&render_script)
+                .arg("-OutFile")
+                .arg(&render_file)
+                .status();
+            if probe.map(|s| s.success()).unwrap_or(false) {
+                if let Ok(value) = fs::read_to_string(&render_file) {
+                    let value = value.trim();
+                    if value == "d3d11" || value == "d3d12" {
+                        render_backend = value.to_string();
+                    }
                 }
             }
         }
