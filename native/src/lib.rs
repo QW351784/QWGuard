@@ -4075,6 +4075,7 @@ const QW_IOCTL_SET_RULES: u32 = 0x0022_A044;
 const QW_IOCTL_GET_STATS: u32 = 0x0022_6048;
 const QW_IOCTL_CLEAR: u32 = 0x0022_A04C;
 const QW_IOCTL_SET_PROTECT_PID: u32 = 0x0022_A050;
+const QW_IOCTL_SET_HIPS: u32 = 0x0022_A054;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -4228,6 +4229,9 @@ pub extern "C" fn kernel_status(buf: *mut u8, len: usize) -> i32 {
                                 "queue_count": st.queue_count,
                                 "block_rule_count": st.block_rule_count,
                                 "self_protect_ready": (st.flags & 1) != 0,
+                                "reg_protect_ready": (st.flags & 2) != 0,
+                                "hips_enabled": (st.flags & 4) != 0,
+                                "reg_blocked": st.reserved,
                                 "protected_pid": st.protected_pid,
                                 "version": format!("{}.{}.{}", (st.driver_version >> 16) & 0xFFFF, (st.driver_version >> 8) & 0xFF, st.driver_version & 0xFF),
                             }),
@@ -4356,6 +4360,43 @@ pub extern "C" fn kernel_set_rules(names: *const c_char, buf: *mut u8, len: usiz
         #[cfg(not(windows))]
         {
             let _ = names;
+            fail(buf, len, -2, "内核防护目前仅支持 Windows")
+        }
+    })
+}
+
+/// 开关内核注册表防护（HIPS）：拦截对 Run/RunOnce/Winlogon/IFEO/BHO 持久化键的写入/删除。
+#[no_mangle]
+pub extern "C" fn kernel_set_hips(on: *const c_char, buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        let raw = cstr(on).unwrap_or_default().trim().to_ascii_lowercase();
+        let enable = matches!(raw.as_str(), "on" | "1" | "true" | "enable");
+        #[cfg(windows)]
+        {
+            let h = match kdrv::open() {
+                Ok(h) => h,
+                Err(e) => return fail(buf, len, -3, &e),
+            };
+            let mut v: u32 = if enable { 1 } else { 0 };
+            let r = unsafe {
+                kdrv::ioctl(
+                    h,
+                    QW_IOCTL_SET_HIPS,
+                    &mut v as *mut u32 as *mut core::ffi::c_void,
+                    std::mem::size_of::<u32>() as u32,
+                    std::ptr::null_mut(),
+                    0,
+                )
+            };
+            kdrv::close(h);
+            match r {
+                Ok(_) => ok(buf, len, if enable { "内核注册表防护已开启" } else { "内核注册表防护已关闭" }, serde_json::json!({ "enabled": enable })),
+                Err(e) => fail(buf, len, -3, &format!("设置内核注册表防护失败：{e}（需要内核驱动 1.2.0）")),
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = enable;
             fail(buf, len, -2, "内核防护目前仅支持 Windows")
         }
     })

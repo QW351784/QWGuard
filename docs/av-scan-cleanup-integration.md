@@ -93,3 +93,4 @@
 - 工具箱新增「反注入扫描」「文档防勒索备份」入口。
 - 补全半成品入口：新增「防护开关」面板（实时防护、内核防护开/关与卸载、云查杀、网络驱动器查杀，以及核晶硬件虚拟化“未实现”状态说明）；内核防护面板补上关闭并卸载驱动、设置拦截名单；新增文档快照恢复与 U 盘 autorun.inf 扫描/备份后清理工具。
 - 实时防护扩展：每轮轮询新增 60 秒一次的 U 盘 autorun.inf 新增检测、摄像头/麦克风 LastUsedTimeStart 变化事件、桌面/文档/图片 60 秒内批量改写（疑似勒索）告警，写入实时事件流。
+- **内核注册表防护（HIPS）**：驱动 1.2.0 新增 `CmRegisterCallbackEx` 回调，可拦截对 `CurrentVersion\Run`、`RunOnce`、`Policies\Explorer\Run`、`Winlogon`、`Image File Execution Options`、`Browser Helper Objects` 的写值/删值/删键，命中返回 `STATUS_ACCESS_DENIED`；`IOCTL 0x815 SET_HIPS` 开关默认关闭，`GET_STATS.Reserved` 返回拦截计数；防护开关中心新增“内核注册表防护（HIPS）”开关。

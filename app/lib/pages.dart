@@ -1484,6 +1484,7 @@ class _ScanPageState extends State<ScanPage> {
     var rtOn = ((rt0['data'] as Map?)?['enabled']) == true;
     var kOn = ((ks0['data'] as Map?)?['available']) == true;
     var kVer = ((ks0['data'] as Map?)?['version'])?.toString() ?? '-';
+    var kHips = ((ks0['data'] as Map?)?['hips_enabled']) == true;
     final sd0 = (sec0['success'] == true && sec0['data'] is Map) ? (sec0['data'] as Map).cast<String, dynamic>() : <String, dynamic>{};
     var cloudOn = sd0['cloud_enabled'] == true;
     var netOn = sd0['scan_network_drives'] == true;
@@ -1507,11 +1508,14 @@ class _ScanPageState extends State<ScanPage> {
             final dd = (r['data'] as Map?)?.cast<String, dynamic>() ?? {};
             kOn = dd['installed'] == true;
             kVer = dd['version']?.toString() ?? kVer;
+            final ks1 = await Native.kernelStatusAsync();
+            kHips = ((ks1['data'] as Map?)?['hips_enabled']) == true;
             note = kOn ? '内核防护已开启${dd['self_protected'] == true ? '，进程自我保护已就绪' : '（自我保护未就绪）'}' : (dd['message']?.toString() ?? '内核驱动未加载，请确认管理员权限与测试签名模式');
           } else {
             final r = await Native.kernelUninstallAsync();
             final st = await Native.kernelStatusAsync();
             kOn = ((st['data'] as Map?)?['available']) == true;
+            if (!kOn) kHips = false;
             note = r['message']?.toString() ?? (kOn ? '卸载未完成' : '内核防护已关闭');
           }
           if (ctx.mounted) setS(() => busy = false);
@@ -1539,6 +1543,19 @@ class _ScanPageState extends State<ScanPage> {
                     title: Text('内核防护（WDM 驱动 ${kOn ? kVer : ''}）', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                     subtitle: const Text('进程创建回调拦截 + 进程自我保护；关闭会停止并卸载驱动', style: TextStyle(fontSize: 11)),
                     value: kOn, onChanged: busy ? null : (v) => toggleKernel(v),
+                  ),
+                  SwitchListTile(
+                    dense: true, contentPadding: EdgeInsets.zero,
+                    title: const Text('内核注册表防护（HIPS）', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                    subtitle: const Text('内核回调拦截 Run/RunOnce/Winlogon/IFEO/BHO 持久化键的写入与删除，需内核驱动在线', style: TextStyle(fontSize: 11)),
+                    value: kHips,
+                    onChanged: (busy || !kOn) ? null : (v) async {
+                      setS(() => busy = true);
+                      final r = await Native.kernelSetHipsAsync(v);
+                      kHips = (r['success'] == true) ? v : kHips;
+                      note = r['message']?.toString() ?? (kHips ? '已开启内核注册表防护' : '已关闭内核注册表防护');
+                      if (ctx.mounted) setS(() => busy = false);
+                    },
                   ),
                   SwitchListTile(
                     dense: true, contentPadding: EdgeInsets.zero,

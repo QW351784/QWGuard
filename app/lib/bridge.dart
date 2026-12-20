@@ -141,6 +141,8 @@ class Native {
       Isolate.run(() => _str1('kernel_set_rules', names, cap: 8192));
   static Future<Map<String, dynamic>> kernelProtectSelfAsync() =>
       Isolate.run(() => _callBuf('kernel_protect_self', cap: 8192) ?? <String, dynamic>{});
+  static Future<Map<String, dynamic>> kernelSetHipsAsync(bool on) =>
+      Isolate.run(() => _str1('kernel_set_hips', on ? 'on' : 'off', cap: 8192));
 
   /// 1.4.0 系统修复与工具箱扩展：MBR / 文件关联 / 图标壁纸 / 自动垃圾 / DNS 优化 / 感染修复
   static Future<Map<String, dynamic>> mbrBackupAsync() =>
