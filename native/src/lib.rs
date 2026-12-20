@@ -3358,7 +3358,7 @@ fn rt_loop() {
                             let mut b = vec![0u8; 16384];
                             let rc = crate::tools::doc_backup(b.as_mut_ptr(), b.len());
                             let raw = String::from_utf8_lossy(&b);
-                            let text = raw.trim_matches(' ').trim();
+                            let text = raw.trim_matches('\0').trim();
                             let msg = serde_json::from_str::<Value>(text).ok().and_then(|v| v.get("message").and_then(|x| x.as_str()).map(|s| s.to_string())).unwrap_or_else(|| if rc >= 0 { "自动文档快照完成".into() } else { "自动文档快照失败".into() });
                             let st2 = rt_state();
                             let mut g = st2.lock().unwrap_or_else(|e| e.into_inner());
