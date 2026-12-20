@@ -144,7 +144,7 @@ static NTSTATUS QwRegisterWfp(VOID)
     filter.displayData.name = L"QWGuard WFP IPv4 Block Filter";
     filter.displayData.description = L"QWGuard kernel outbound IPv4 block filter";
     filter.action.type = FWP_ACTION_CALLOUT_TERMINATING;
-    filter.action.calloutId = g_fwpm_callout_id;
+    filter.action.calloutKey = QW_WFP_CALLOUT_V4;
     filter.subLayerKey = FWPM_SUBLAYER_UNIVERSAL;
     filter.weight.type = FWP_EMPTY;
     filter.numFilterConditions = 0;
