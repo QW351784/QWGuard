@@ -926,9 +926,24 @@ pub extern "C" fn ensure_elevated(buf: *mut u8, len: usize) -> i32 {
             );
         }
         let exe = std::env::current_exe().unwrap_or_default();
+        // 保留原始参数（尤其是 --silent / --dir=），否则静默卸载提权后会变成可见窗口，
+        // 或丢掉自定义安装目录；独立卸载器不带 --uninstall 时补上该标记。
+        let mut args: Vec<String> = std::env::args().skip(1).collect();
+        if !args.iter().any(|a| a == "--uninstall") {
+            args.push("--uninstall".to_string());
+        }
+        if !args.iter().any(|a| a == "--elevated") {
+            args.push("--elevated".to_string());
+        }
+        let list = args
+            .iter()
+            .map(|a| format!("'{}'", a.replace('\'', "''")))
+            .collect::<Vec<_>>()
+            .join(",");
         let script = format!(
-            "Start-Process -FilePath '{}' -ArgumentList '--uninstall','--elevated' -Verb RunAs",
-            exe.display()
+            "Start-Process -FilePath '{}' -ArgumentList @({}) -Verb RunAs",
+            exe.display().to_string().replace('\'', "''"),
+            list
         );
         let launched = crate::proc::cmd("powershell")
             .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &script])

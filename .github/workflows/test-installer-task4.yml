@@ -4,7 +4,9 @@ on:
   workflow_run:
     workflows: ["Build Windows task4 installer"]
     types: [completed]
-    branches: [feat/rust-flutter-multiplatform]
+    branches:
+      - main
+      - feat/rust-flutter-multiplatform
   workflow_dispatch:
     inputs:
       run_id:
@@ -81,12 +83,56 @@ jobs:
         run: |
           $dir = Join-Path $env:RUNNER_TEMP "QWGuardInstall"
           $app = Join-Path $dir "QWGuard.exe"
-          $p = Start-Process -FilePath $app -PassThru
+          $p = Start-Process -FilePath $app -WorkingDirectory $dir -PassThru
           Start-Sleep -Seconds 25
           $alive = -not $p.HasExited
           "app-alive-after-25s=$alive"
           if (-not $alive) { throw "installed app exited early, code=$($p.ExitCode)" }
           try { $p.Kill() } catch { }
+          try { $p.WaitForExit(10000) } catch { }
+
+      - name: Silent uninstall and verify cleanup
+        shell: pwsh
+        timeout-minutes: 3
+        run: |
+          $ErrorActionPreference = "Stop"
+          $dir = Join-Path $env:RUNNER_TEMP "QWGuardInstall"
+          $uninstKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\QWGuard"
+          if (-not (Test-Path $uninstKey)) { throw "uninstall registry key missing before uninstall" }
+          $u = Get-ItemProperty $uninstKey
+          $uninstTarget = $u.UninstallString.Trim()
+          if ($uninstTarget.StartsWith('"')) {
+            $endQuote = $uninstTarget.IndexOf('"', 1)
+            if ($endQuote -gt 0) { $uninstTarget = $uninstTarget.Substring(1, $endQuote - 1) }
+          } else {
+            $uninstTarget = ($uninstTarget -split ' ')[0]
+          }
+          if (-not (Test-Path $uninstTarget)) { throw "uninstaller missing: $uninstTarget" }
+          $resultFile = Join-Path $env:TEMP "qw_uninstall_result.txt"
+          Remove-Item $resultFile -Force -ErrorAction SilentlyContinue
+          "uninstall-exe=$uninstTarget"
+          $p = Start-Process -FilePath $uninstTarget -ArgumentList "--uninstall", "--silent" -PassThru
+          if (-not $p.WaitForExit(120000)) {
+            try { $p.Kill() } catch { }
+            throw "uninstaller timed out after 120s"
+          }
+          "uninstall-exit=$($p.ExitCode)"
+          if (Test-Path $resultFile) { "uninstall-result: $(Get-Content $resultFile -Raw)" }
+          if ($p.ExitCode -ne 0) {
+            if (Test-Path $resultFile) { throw "uninstall failed: $(Get-Content $resultFile -Raw)" }
+            throw "uninstall failed with exit code $($p.ExitCode)"
+          }
+          # 卸载器退出后由后台 cmd 补删正在运行的 exe 与目录，最多等 30 秒。
+          $deadline = (Get-Date).AddSeconds(30)
+          while ((Get-Date) -lt $deadline -and (Test-Path (Join-Path $dir "QWGuard.exe"))) {
+            Start-Sleep -Seconds 2
+          }
+          if (Test-Path (Join-Path $dir "QWGuard.exe")) {
+            Get-ChildItem $dir -Force | Select-Object Name, Length | Format-Table | Out-String | Write-Host
+            throw "installed app still exists after uninstall"
+          }
+          if (Test-Path $uninstKey) { throw "uninstall registry key still exists after uninstall" }
+          "uninstall-cleanup-ok=true"
 
       - name: Upload install log
         if: always()
@@ -97,3 +143,4 @@ jobs:
           path: |
             ${{ runner.temp }}/qw-smoke.log
             ${{ runner.temp }}/QWGuardInstall/render-backend.txt
+            ${{ runner.temp }}/qw_uninstall_result.txt

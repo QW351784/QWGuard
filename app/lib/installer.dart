@@ -56,6 +56,16 @@ Map<String, dynamic> _updateWorker(Map<String, Object?> a) {
   return Api.update(a['repo']! as String, a['current']! as String);
 }
 
+/// 卸载同样放后台 isolate：taskkill、模块枚举和删目录会阻塞数秒，
+/// 留在 UI isolate 会让卸载窗口在 Windows 上被标成“未响应”。
+Map<String, dynamic> _uninstallWorker(Map<String, Object?> a) {
+  return Api.uninstallRun(
+    a['appDir']! as String,
+    keepConfig: a['keepConfig']! as bool,
+    pwd: a['pwd']! as String,
+  );
+}
+
 class _SetupAppState extends State<SetupApp> {
   bool _dark = false;
   bool _ready = false;
@@ -209,6 +219,11 @@ class _SetupAppState extends State<SetupApp> {
       // 等这一帧把状态落下去再跑安装，避免在 initState 里同步 setState
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _doInstall();
+      });
+    } else if (widget.silent && widget.uninstall) {
+      // 静默卸载供控制面板/自动化/冒烟测试使用：跳过确认页，直接清理。
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _doUninstall();
       });
     }
   }
@@ -571,14 +586,37 @@ class _SetupAppState extends State<SetupApp> {
       _hint = '正在清理…';
     });
     final appDir = File(Platform.resolvedExecutable).parent.path;
-    final r = Api.uninstallRun(appDir, pwd: pwd);
+    Map<String, dynamic> r;
+    try {
+      r = await compute<Map<String, Object?>, Map<String, dynamic>>(
+        _uninstallWorker,
+        <String, Object?>{
+          'appDir': appDir,
+          'keepConfig': false,
+          'pwd': pwd,
+        },
+      );
+    } catch (e) {
+      r = {'success': false, 'message': '卸载线程异常：$e'};
+    }
     final ok = r['success'] == true;
-    setState(() {
-      _busy = false;
-      _step = 3;
-      _ok = ok;
-      _result = ok ? '保护已取消，安装目录与注册表已清理' : (r['message']?.toString() ?? '卸载失败');
-    });
+    if (mounted) {
+      setState(() {
+        _busy = false;
+        _step = 3;
+        _ok = ok;
+        _result = ok ? '保护已取消，安装目录与注册表已清理' : (r['message']?.toString() ?? '卸载失败');
+      });
+    }
+    if (widget.silent) {
+      try {
+        File(
+          '${Directory.systemTemp.path}${Platform.pathSeparator}qw_uninstall_result.txt',
+        ).writeAsStringSync('${ok ? 'OK' : 'FAIL'}: $_result');
+      } catch (_) {}
+      await Future.delayed(const Duration(milliseconds: 600));
+      exit(ok ? 0 : 1);
+    }
   }
 
   @override
