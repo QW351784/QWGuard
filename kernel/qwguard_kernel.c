@@ -20,13 +20,14 @@
 #define QW_MAX_EVENTS 256
 #define QW_MAX_BLOCK 32
 #define QW_MAX_NAME 64
-#define QW_DRIVER_VERSION 0x00010000UL
+#define QW_DRIVER_VERSION 0x00010100UL
 
 typedef struct _QW_EVENT {
     LONGLONG Time;
     ULONG Pid;
     ULONG ParentPid;
     ULONG Blocked;
+    ULONG Reserved;
     WCHAR ImageName[260];
 } QW_EVENT;
 
@@ -36,6 +37,8 @@ typedef struct _QW_STATS {
     ULONG QueueCount;
     ULONG BlockRuleCount;
     ULONG DriverVersion;
+    ULONG Flags;
+    ULONG ProtectedPid;
     ULONG Reserved;
 } QW_STATS;
 
@@ -48,6 +51,8 @@ typedef struct _QW_BLOCK_RULES {
 #define QW_IOCTL_SET_RULES  CTL_CODE(FILE_DEVICE_UNKNOWN, 0x811, METHOD_BUFFERED, FILE_WRITE_DATA)
 #define QW_IOCTL_GET_STATS  CTL_CODE(FILE_DEVICE_UNKNOWN, 0x812, METHOD_BUFFERED, FILE_READ_DATA)
 #define QW_IOCTL_CLEAR      CTL_CODE(FILE_DEVICE_UNKNOWN, 0x813, METHOD_BUFFERED, FILE_WRITE_DATA)
+#define QW_IOCTL_SET_PROTECT_PID CTL_CODE(FILE_DEVICE_UNKNOWN, 0x814, METHOD_BUFFERED, FILE_WRITE_DATA)
+#define QW_STATS_FLAG_SELF_PROTECT 0x00000001UL
 
 static QW_EVENT g_events[QW_MAX_EVENTS];
 static ULONG g_head;
@@ -57,6 +62,37 @@ static KSPIN_LOCK g_lock;
 static QW_BLOCK_RULES g_rules;
 static volatile LONG64 g_total_created;
 static volatile LONG64 g_total_blocked;
+static ULONG g_protect_pid;
+static BOOLEAN g_ob_registered;
+static PVOID g_ob_handle;
+static UNICODE_STRING g_ob_altitude;
+static OB_OPERATION_REGISTRATION g_ob_ops[1];
+static OB_CALLBACK_REGISTRATION g_ob_reg;
+
+// 自我保护：阻止其它进程通过 OpenProcess 获取 ProtectedPid 的 PROCESS_TERMINATE / VM_WRITE 权限。
+// 对内核/同驱动发起的句柄复制同样生效，但不会阻止进程自身退出。
+static OB_PREOP_CALLBACK_STATUS QwPreOperation(
+    _In_ PVOID RegistrationContext,
+    _In_ POB_PRE_OPERATION_INFORMATION Info)
+{
+    ULONG pid;
+    ULONG protected_pid;
+
+    UNREFERENCED_PARAMETER(RegistrationContext);
+    if (Info->ObjectType != *PsProcessType) {
+        return OB_PREOP_SUCCESS;
+    }
+    protected_pid = (ULONG)InterlockedCompareExchange((volatile LONG *)&g_protect_pid, 0, 0);
+    if (protected_pid == 0) {
+        return OB_PREOP_SUCCESS;
+    }
+    pid = (ULONG)(ULONG_PTR)PsGetProcessId((PEPROCESS)Info->Object);
+    if (pid != protected_pid) {
+        return OB_PREOP_SUCCESS;
+    }
+    Info->Parameters->CreateHandleInformation.DesiredAccess &= ~(PROCESS_TERMINATE | PROCESS_VM_WRITE);
+    return OB_PREOP_SUCCESS;
+}
 
 // 不区分大小写的子串匹配（内核里没有 wcsstr，手写一份）
 static BOOLEAN QwNameHit(
@@ -256,9 +292,27 @@ static NTSTATUS QwIoControl(PDEVICE_OBJECT DeviceObject, PIRP Irp)
         s->QueueCount = qc;
         s->BlockRuleCount = rc;
         s->DriverVersion = QW_DRIVER_VERSION;
+        s->Flags = g_ob_registered ? QW_STATS_FLAG_SELF_PROTECT : 0UL;
+        s->ProtectedPid = (ULONG)InterlockedCompareExchange((volatile LONG *)&g_protect_pid, 0, 0);
         s->Reserved = 0;
         info = sizeof(QW_STATS);
         status = STATUS_SUCCESS;
+        break;
+    }
+    case QW_IOCTL_SET_PROTECT_PID: {
+        ULONG pid;
+        if (inLen < sizeof(ULONG) || buf == NULL) {
+            status = STATUS_BUFFER_TOO_SMALL;
+            break;
+        }
+        if (!g_ob_registered) {
+            status = STATUS_NOT_SUPPORTED;
+            break;
+        }
+        pid = *(PULONG)buf;
+        InterlockedExchange((volatile LONG *)&g_protect_pid, (LONG)pid);
+        status = STATUS_SUCCESS;
+        info = sizeof(ULONG);
         break;
     }
     case QW_IOCTL_CLEAR: {
@@ -285,6 +339,12 @@ static VOID QwUnload(PDRIVER_OBJECT DriverObject)
     UNICODE_STRING dos;
 
     PsSetCreateProcessNotifyRoutineEx2(PsCreateProcessNotifySubsystems, QwProcessNotify, TRUE);
+    InterlockedExchange((volatile LONG *)&g_protect_pid, 0);
+    if (g_ob_registered) {
+        ObUnregisterCallbacks(g_ob_handle);
+        g_ob_registered = FALSE;
+        g_ob_handle = NULL;
+    }
     RtlInitUnicodeString(&dos, QW_DOS_NAME);
     IoDeleteSymbolicLink(&dos);
     if (DriverObject->DeviceObject != NULL) {
@@ -303,7 +363,30 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT DriverObject, PUNICODE_STRING RegistryPath)
     UNREFERENCED_PARAMETER(RegistryPath);
 
     KeInitializeSpinLock(&g_lock);
+    InterlockedExchange((volatile LONG *)&g_protect_pid, 0);
     DriverObject->DriverUnload = QwUnload;
+
+    // 注册进程句柄预操作回调：用于保护 QWGuard 主进程不被任务管理器/恶意进程结束。
+    // 注册失败不阻塞驱动加载，进程创建拦截仍可用；状态通过 GET_STATS.Flags 暴露。
+    RtlZeroMemory(g_ob_ops, sizeof(g_ob_ops));
+    RtlZeroMemory(&g_ob_reg, sizeof(g_ob_reg));
+    RtlInitUnicodeString(&g_ob_altitude, L"321000");
+    g_ob_ops[0].ObjectType = PsProcessType;
+    g_ob_ops[0].Operations = OB_OPERATION_HANDLE_CREATE | OB_OPERATION_HANDLE_DUPLICATE;
+    g_ob_ops[0].PreOperation = QwPreOperation;
+    g_ob_ops[0].PostOperation = NULL;
+    g_ob_reg.Version = OB_FLT_REGISTRATION_VERSION;
+    g_ob_reg.OperationRegistrationCount = 1;
+    g_ob_reg.Altitude = g_ob_altitude;
+    g_ob_reg.RegistrationContext = NULL;
+    g_ob_reg.OperationRegistration = g_ob_ops;
+    status = ObRegisterCallbacks(&g_ob_reg, &g_ob_handle);
+    if (NT_SUCCESS(status)) {
+        g_ob_registered = TRUE;
+    } else {
+        g_ob_registered = FALSE;
+        g_ob_handle = NULL;
+    }
 
     RtlInitUnicodeString(&devName, QW_DEVICE_NAME);
     RtlInitUnicodeString(&dosName, QW_DOS_NAME);
