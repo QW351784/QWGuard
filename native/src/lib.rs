@@ -4808,7 +4808,10 @@ pub extern "C" fn kernel_set_hips(on: *const c_char, buf: *mut u8, len: usize) -
             };
             kdrv::close(h);
             match r {
-                Ok(_) => ok(buf, len, if enable { "内核注册表防护已开启" } else { "内核注册表防护已关闭" }, serde_json::json!({ "enabled": enable })),
+                Ok(_) => {
+                    let _ = fs::write(crate::ext::cfg_dir().join("kernel_hips.json"), serde_json::json!({ "hips_enabled": enable }).to_string());
+                    ok(buf, len, if enable { "内核注册表防护已开启" } else { "内核注册表防护已关闭" }, serde_json::json!({ "enabled": enable }))
+                },
                 Err(e) => fail(buf, len, -3, &format!("设置内核注册表防护失败：{e}（需要内核驱动 1.2.0）")),
             }
         }
@@ -4958,6 +4961,20 @@ pub extern "C" fn kernel_install(buf: *mut u8, len: usize) -> i32 {
                 }
             }
             push("启用驱动自我保护", self_protected, protect_detail);
+            if verified {
+                let saved_hips = fs::read_to_string(crate::ext::cfg_dir().join("kernel_hips.json")).ok()
+                    .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+                    .and_then(|v| v.get("hips_enabled").and_then(|x| x.as_bool()))
+                    .unwrap_or(false);
+                if saved_hips {
+                    if let Ok(h) = kdrv::open() {
+                        let mut v: u32 = 1;
+                        let r = unsafe { kdrv::ioctl(h, QW_IOCTL_SET_HIPS, &mut v as *mut u32 as *mut core::ffi::c_void, 4, std::ptr::null_mut(), 0) };
+                        kdrv::close(h);
+                        push("恢复内核注册表防护", r.is_ok(), if r.is_ok() { "已按上次设置开启 HIPS".into() } else { format!("恢复失败：{}", r.err().unwrap_or_default()) });
+                    }
+                }
+            }
             let installed = verified;
             ok(buf, len, if installed { "内核驱动安装成功" } else { "内核驱动未能加载" }, serde_json::json!({ "installed": installed, "self_protected": self_protected, "steps": steps }))
         }
