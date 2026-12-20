@@ -144,3 +144,4 @@ jobs:
             ${{ runner.temp }}/qw-smoke.log
             ${{ runner.temp }}/QWGuardInstall/render-backend.txt
             ${{ runner.temp }}/qw_uninstall_result.txt
+            ${{ runner.temp }}/qwguard_cleanup.log

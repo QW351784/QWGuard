@@ -979,19 +979,35 @@ fn cmd_path(p: &Path) -> String {
 #[cfg(windows)]
 fn spawn_self_cleanup(self_exe: &Path, app: &Path) {
     use std::os::windows::process::CommandExt;
-    // 必须异步脱离：之前用 .output() 等 cmd 跑完，2 秒延时结束时卸载进程还活着，
-    // del/rmdir 全被文件锁拒绝，等进程退出后却再也没人删目录了。
-    // DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP：父进程退出后子进程继续收尾，
-    // 且 cwd 固定在 TEMP，避免 cmd 自己占着安装目录导致 rmdir 失败。
+    // 必须异步脱离：之前用 .output() 等清理进程跑完，2 秒延时结束时卸载进程还活着，
+    // 删除全被文件锁拒绝，等进程退出后却再也没人删目录了。
+    // 用 PowerShell 而不是 cmd：Rust 对含引号/空格的 cmd /c 参数会加反斜杠转义，
+    // cmd 不认反斜杠，命令直接语法失败；PowerShell 能稳妥处理空格和重试。
     const DETACHED_PROCESS: u32 = 0x0000_0008;
     const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
-    let line = format!(
-        r#"ping -n 3 127.0.0.1 >nul & del /f /q "{}" & rmdir /s /q "{}""#,
-        cmd_path(self_exe),
-        cmd_path(app)
+    let self_p = ps_quote(&cmd_path(self_exe));
+    let app_p = ps_quote(&cmd_path(app));
+    let log_p = ps_quote(&cmd_path(&std::env::temp_dir().join("qwguard_cleanup.log")));
+    let script = format!(
+        "$log={log_p}; 'start' | Out-File -LiteralPath $log -Encoding utf8; \
+         Start-Sleep -Seconds 2; \
+         for ($i=0; $i -lt 15; $i++) {{ \
+           Remove-Item -LiteralPath {self_p} -Force -ErrorAction SilentlyContinue; \
+           Remove-Item -LiteralPath {app_p} -Recurse -Force -ErrorAction SilentlyContinue; \
+           if (-not (Test-Path -LiteralPath {app_p})) {{ break }}; \
+           Start-Sleep -Milliseconds 500 \
+         }}; \
+         \"exists=$(Test-Path -LiteralPath {app_p})\" | Out-File -LiteralPath $log -Append -Encoding utf8"
     );
-    let _ = std::process::Command::new("cmd")
-        .args(["/c", line.as_str()])
+    let _ = std::process::Command::new("powershell.exe")
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-WindowStyle",
+            "Hidden",
+            "-Command",
+            &script,
+        ])
         .current_dir(std::env::temp_dir())
         .stdin(Stdio::null())
         .stdout(Stdio::null())
