@@ -44,3 +44,7 @@ sc.exe stop QWGuardKernel
 sc.exe delete QWGuardKernel
 bcdedit /set testsigning off
 ```
+## qwguard_wfp.sys（1.0.0，2026-12-20）
+- 内核 WFP 呼出驱动：在 ALE_AUTH_CONNECT_V4 层按用户态下发的 IPv4 黑名单阻止出站连接。
+- 控制设备 `\\.\QWGuardWfp`；IOCTL：GET_STATS `0x002260C0`（结构 QW_WFP_STATS 24 字节）、SET_IPS `0x0022A0C4`（结构 QW_WFP_IPS：Count+Reserved+64×ULONG）。
+- 服务名 `QWGuardWfp`（kernel 类型，按需启动）；仅测试自签名，需测试签名模式 + 管理员权限。

@@ -145,6 +145,12 @@ class Native {
       Isolate.run(() => _str1('fs_hips_config', req, cap: 131072));
   static Future<Map<String, dynamic>> fsHipsDriverAsync(String action) =>
       Isolate.run(() => _str1('fs_hips_driver', jsonEncode({'action': action}), cap: 131072));
+  static Future<Map<String, dynamic>> wfpStatusAsync() =>
+      Isolate.run(() => _callBuf('wfp_status', cap: 65536) ?? <String, dynamic>{});
+  static Future<Map<String, dynamic>> wfpSetBlockAsync(String req) =>
+      Isolate.run(() => _str1('wfp_set_block', req, cap: 65536));
+  static Future<Map<String, dynamic>> wfpDriverAsync(String action) =>
+      Isolate.run(() => _str1('wfp_driver', jsonEncode({'action': action}), cap: 65536));
   static Future<Map<String, dynamic>> kernelProtectSelfAsync() =>
       Isolate.run(() => _callBuf('kernel_protect_self', cap: 8192) ?? <String, dynamic>{});
   static Future<Map<String, dynamic>> realtimeSetBlockAsync(bool on) =>

@@ -110,3 +110,8 @@
 - 反注入扫描发现含临时/下载目录模块的进程后，弹窗可确认强制结束可疑进程（FFI `injection_kill`，跳过 PID≤4 与自身进程，最多 16 个，逐个返回结果）。
 - 防护开关中心新增「文档自动快照（每 6 小时）」：开关持久化到 `realtime.json`，实时防护在最近 6 小时无备份时后台执行 `doc_backup` 并写入实时事件；默认关闭。
 - 内核注册表防护（HIPS）开关写入 `kernel_hips.json`，内核驱动安装/重装成功后自动恢复上次 HIPS 开关状态。
+
+## 2026-12-20：内核态 WFP 出站 IP 拦截驱动（qwguard_wfp 1.0.0）
+- 新增 `kernel/qwguard_wfp.c`：在 `FWPM_LAYER_ALE_AUTH_CONNECT_V4` 注册 WFP callout 与终止过滤规则，命中最多 64 个 IPv4 黑名单时返回 `FWP_ACTION_BLOCK`；控制设备 `\\.\QWGuardWfp` 提供统计/设置 IP 列表 IOCTL。
+- Build Kernel Driver 已成功编译、自签名并上传 `qwguard_wfp.sys`；两个 Windows 构建工作流同步编译/打包该驱动。
+- 主程序新增 `wfp_status` / `wfp_set_block` / `wfp_driver` FFI 与工具「内核 WFP 拦截驱动」，支持安装加载、卸载和编辑 IPv4 黑名单（离线可先保存，加载后自动下发）。

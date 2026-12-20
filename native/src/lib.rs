@@ -4460,6 +4460,203 @@ pub extern "C" fn fs_hips_driver(req: *const c_char, buf: *mut u8, len: usize) -
     })
 }
 
+// ================= 内核态 WFP 网络拦截（\\.\QWGuardWfp） =================
+const QW_WFP_IOCTL_GET_STATS: u32 = 0x0022_60C0;
+const QW_WFP_IOCTL_SET_IPS: u32 = 0x0022_A0C4;
+const QW_WFP_MAX_IPS: usize = 64;
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct QwWfpStats {
+    total_blocked: u64,
+    ip_count: u32,
+    enabled: u32,
+    driver_version: u32,
+    reserved: u32,
+}
+
+#[repr(C)]
+struct QwWfpIps {
+    count: u32,
+    reserved: u32,
+    ips: [u32; QW_WFP_MAX_IPS],
+}
+
+fn qw_wfp_driver_path() -> String {
+    let sys = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into());
+    format!("{}\\System32\\drivers\\qwguard_wfp.sys", sys)
+}
+
+fn wfp_cfg_path() -> PathBuf { crate::ext::cfg_dir().join("wfp_ips.json") }
+
+fn wfp_saved_ips() -> Vec<String> {
+    fs::read_to_string(wfp_cfg_path()).ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .and_then(|v| v.get("ips").and_then(|x| x.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect()))
+        .unwrap_or_default()
+}
+
+fn wfp_save_ips(ips: &[String]) {
+    let _ = fs::write(wfp_cfg_path(), serde_json::json!({"ips": ips}).to_string());
+}
+
+#[cfg(windows)]
+fn wfp_apply_ips(ips: &[String]) -> Result<usize, String> {
+    let h = kdrv::open_named("QWGuardWfp")?;
+    let mut buf = Box::new(QwWfpIps { count: 0, reserved: 0, ips: [0u32; QW_WFP_MAX_IPS] });
+    let mut n = 0usize;
+    for ip in ips.iter().take(QW_WFP_MAX_IPS) {
+        let v4: std::net::Ipv4Addr = ip.parse().map_err(|_| format!("无效 IPv4 地址：{ip}"))?;
+        buf.ips[n] = u32::from_ne_bytes(v4.octets());
+        n += 1;
+    }
+    buf.count = n as u32;
+    let r = unsafe {
+        kdrv::ioctl(h, QW_WFP_IOCTL_SET_IPS, &mut *buf as *mut QwWfpIps as *mut core::ffi::c_void, std::mem::size_of::<QwWfpIps>() as u32, std::ptr::null_mut(), 0)
+    };
+    kdrv::close(h);
+    r?;
+    Ok(n)
+}
+
+#[no_mangle]
+pub extern "C" fn wfp_status(buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        let file = qw_wfp_driver_path();
+        let saved = wfp_saved_ips();
+        #[cfg(windows)]
+        {
+            if let Ok(h) = kdrv::open_named("QWGuardWfp") {
+                let mut st = QwWfpStats { total_blocked: 0, ip_count: 0, enabled: 0, driver_version: 0, reserved: 0 };
+                let r = unsafe {
+                    kdrv::ioctl(h, QW_WFP_IOCTL_GET_STATS, std::ptr::null_mut(), 0, &mut st as *mut QwWfpStats as *mut core::ffi::c_void, std::mem::size_of::<QwWfpStats>() as u32)
+                };
+                kdrv::close(h);
+                return match r {
+                    Ok(_) => ok(buf, len, "内核 WFP 驱动在线", serde_json::json!({
+                        "available": true, "driver_file": file, "enabled": st.enabled != 0,
+                        "ip_count": st.ip_count, "total_blocked": st.total_blocked,
+                        "driver_version": format!("{}.{}.0", st.driver_version >> 16, (st.driver_version >> 8) & 0xFF),
+                        "ips": saved
+                    })),
+                    Err(e) => fail(buf, len, -3, &format!("读取 WFP 驱动状态失败：{e}")),
+                };
+            }
+        }
+        ok(buf, len, "内核 WFP 驱动未加载", serde_json::json!({
+            "available": false, "driver_file": file, "enabled": false,
+            "ip_count": 0, "total_blocked": 0, "driver_version": "", "ips": saved
+        }))
+    })
+}
+
+/// req: {"action":"list|set|add|remove","ip":"1.2.3.4","ips":["1.2.3.4"]}
+#[no_mangle]
+pub extern "C" fn wfp_set_block(req: *const c_char, buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        let raw = cstr(req).unwrap_or_default();
+        let v: serde_json::Value = serde_json::from_str(&raw).unwrap_or_else(|_| serde_json::json!({}));
+        let action = v.get("action").and_then(|x| x.as_str()).unwrap_or("list").to_ascii_lowercase();
+        let mut ips = wfp_saved_ips();
+        if action == "set" {
+            let arr = v.get("ips").and_then(|x| x.as_array()).cloned().unwrap_or_default();
+            let mut out: Vec<String> = Vec::new();
+            for x in arr {
+                if let Some(s) = x.as_str() {
+                    let t = s.trim();
+                    if t.is_empty() { continue; }
+                    let v4: std::net::Ipv4Addr = match t.parse() { Ok(ip) => ip, Err(_) => return fail(buf, len, -1, &format!("无效 IPv4 地址：{t}")) };
+                    let n = v4.to_string();
+                    if !out.contains(&n) { out.push(n); }
+                }
+            }
+            if out.len() > QW_WFP_MAX_IPS { return fail(buf, len, -1, &format!("最多 {} 个拦截 IP", QW_WFP_MAX_IPS)); }
+            ips = out;
+        } else if action == "add" || action == "remove" {
+            let t = v.get("ip").and_then(|x| x.as_str()).unwrap_or("").trim();
+            let v4: std::net::Ipv4Addr = match t.parse() { Ok(ip) => ip, Err(_) => return fail(buf, len, -1, &format!("无效 IPv4 地址：{t}")) };
+            let n = v4.to_string();
+            if action == "add" {
+                if !ips.contains(&n) { ips.push(n); }
+                if ips.len() > QW_WFP_MAX_IPS { return fail(buf, len, -1, &format!("最多 {} 个拦截 IP", QW_WFP_MAX_IPS)); }
+            } else {
+                ips.retain(|x| x != &n);
+            }
+        } else if action != "list" {
+            return fail(buf, len, -1, "未知操作");
+        }
+        if action != "list" { wfp_save_ips(&ips); }
+        #[cfg(windows)]
+        {
+            if kdrv::open_named("QWGuardWfp").is_ok() {
+                if let Err(e) = wfp_apply_ips(&ips) { return fail(buf, len, -3, &e); }
+                return ok(buf, len, if action == "list" { "内核 WFP 拦截列表" } else { "内核 WFP 拦截列表已生效" }, serde_json::json!({
+                    "available": true, "applied": true, "ips": ips
+                }));
+            }
+            if action != "list" {
+                return ok(buf, len, "拦截列表已保存（内核 WFP 驱动未加载，安装并加载后生效）", serde_json::json!({
+                    "available": false, "saved": true, "ips": ips
+                }));
+            }
+        }
+        ok(buf, len, "内核 WFP 拦截列表", serde_json::json!({ "available": false, "ips": ips }))
+    })
+}
+
+/// req: {"action":"install|uninstall"}
+#[no_mangle]
+pub extern "C" fn wfp_driver(req: *const c_char, buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        let raw = cstr(req).unwrap_or_default();
+        let v: serde_json::Value = serde_json::from_str(&raw).unwrap_or_else(|_| serde_json::json!({}));
+        let action = v.get("action").and_then(|x| x.as_str()).unwrap_or("status").to_ascii_lowercase();
+        if !cfg!(windows) { return fail(buf, len, -3, "仅支持 Windows"); }
+        #[cfg(windows)]
+        {
+            let mut steps: Vec<Value> = Vec::new();
+            if action == "install" {
+                let file = qw_wfp_driver_path();
+                let bytes: &[u8] = include_bytes!("../kernel/qwguard_wfp.sys");
+                let w = fs::write(&file, bytes).is_ok();
+                steps.push(serde_json::json!({"name":"写入驱动文件","ok":w,"detail":file}));
+                if !w { return fail(buf, len, -3, "写入 qwguard_wfp.sys 失败（需要管理员权限）"); }
+                let _ = crate::proc::cmd("sc").args(["stop", "QWGuardWfp"]).output();
+                let out = crate::proc::cmd("sc").args(["create", "QWGuardWfp", "type=", "kernel", "start=", "demand", "binPath=", &file]).output();
+                let text = out.as_ref().map(|o| String::from_utf8_lossy(&o.stdout).to_string() + &String::from_utf8_lossy(&o.stderr)).unwrap_or_default();
+                let exists = text.contains("1073") || text.contains("已存在") || text.contains("already exists");
+                let ok_create = out.as_ref().map(|o| o.status.success()).unwrap_or(false) || exists;
+                steps.push(serde_json::json!({"name":"创建 WFP 内核服务","ok":ok_create,"detail":text.trim()}));
+                if exists {
+                    let _ = crate::proc::cmd("sc").args(["config", "QWGuardWfp", "type=", "kernel", "start=", "demand", "binPath=", &file]).output();
+                }
+                let out2 = crate::proc::cmd("sc").args(["start", "QWGuardWfp"]).output();
+                let text2 = out2.as_ref().map(|o| String::from_utf8_lossy(&o.stdout).to_string() + &String::from_utf8_lossy(&o.stderr)).unwrap_or_default();
+                let ok_start = out2.as_ref().map(|o| o.status.success()).unwrap_or(false) || text2.contains("1056") || text2.contains("已启动") || text2.contains("already");
+                let online = kdrv::open_named("QWGuardWfp").is_ok();
+                steps.push(serde_json::json!({"name":"启动并打开 WFP 设备","ok": ok_start || online, "detail": text2.trim()}));
+                if !online {
+                    return ok(buf, len, "内核 WFP 驱动加载失败（可能未开启测试签名或被安全策略拦截）", serde_json::json!({"installed": false, "online": false, "steps": steps}));
+                }
+                let ips = wfp_saved_ips();
+                let applied = wfp_apply_ips(&ips);
+                steps.push(serde_json::json!({"name":"应用 IP 拦截列表","ok":applied.is_ok(),"detail":applied.as_ref().err().cloned().unwrap_or_else(|| format!("{} 个拦截 IP", ips.len()))}));
+                return ok(buf, len, "内核 WFP 驱动已安装并加载", serde_json::json!({"installed": true, "online": true, "ips": ips, "steps": steps}));
+            } else if action == "uninstall" {
+                let _ = crate::proc::cmd("sc").args(["stop", "QWGuardWfp"]).output();
+                let out = crate::proc::cmd("sc").args(["delete", "QWGuardWfp"]).output();
+                let text = out.as_ref().map(|o| String::from_utf8_lossy(&o.stdout).to_string() + &String::from_utf8_lossy(&o.stderr)).unwrap_or_default();
+                let _ = fs::remove_file(qw_wfp_driver_path());
+                steps.push(serde_json::json!({"name":"卸载 WFP 驱动","ok":out.as_ref().map(|o| o.status.success()).unwrap_or(false),"detail":text.trim()}));
+                return ok(buf, len, "内核 WFP 驱动已卸载", serde_json::json!({"installed": false, "steps": steps}));
+            }
+            fail(buf, len, -1, "未知操作")
+        }
+        #[cfg(not(windows))]
+        { let _ = action; fail(buf, len, -3, "仅支持 Windows") }
+    })
+}
+
 // ================= 内核防护（\\.\QWGuardKernel） =================
 // 与 kernel/qwguard_kernel.c 配套的 IOCTL 定义与结构体（x64 自然对齐）
 // CTL_CODE(0x22, 0x810..0x814, METHOD_BUFFERED, FILE_READ/WRITE_DATA)

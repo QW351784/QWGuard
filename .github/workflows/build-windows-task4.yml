@@ -77,6 +77,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'cl fs failed' }
           link /nologo /DRIVER /SUBSYSTEM:NATIVE /ENTRY:DriverEntry /INTEGRITYCHECK /LIBPATH:"$lib" /OUT:kernel\out\qwguard_fs.sys /VERSION:10.0 kernel\out\qwguard_fs.obj ntoskrnl.lib hal.lib BufferOverflowK.lib FltMgr.lib
           if ($LASTEXITCODE -ne 0) { throw 'link fs failed' }
+          cl /nologo /c /GS- /W3 /O2 /D_AMD64_ /DAMD64 /D_WIN64 /D_KERNEL_MODE=1 /DNTDDI_VERSION=0x0A00000C /D_WIN32_WINNT=0x0A00 /I "$inc\km" /I "$inc\shared" /Fo:kernel\out\ kernel\qwguard_wfp.c
+          if ($LASTEXITCODE -ne 0) { throw 'cl wfp failed' }
+          link /nologo /DRIVER /SUBSYSTEM:NATIVE /ENTRY:DriverEntry /INTEGRITYCHECK /LIBPATH:"$lib" /OUT:kernel\out\qwguard_wfp.sys /VERSION:10.0 kernel\out\qwguard_wfp.obj ntoskrnl.lib hal.lib BufferOverflowK.lib fwpkclnt.lib
+          if ($LASTEXITCODE -ne 0) { throw 'link wfp failed' }
           $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=QWGuard Test Driver' -KeyUsage DigitalSignature -CertStoreLocation Cert:\CurrentUser\My -NotAfter (Get-Date).AddYears(3)
           $pwd = ConvertTo-SecureString -String 'qwguard' -Force -AsPlainText
           Export-PfxCertificate -Cert $cert -FilePath kernel\out\qwguard_test.pfx -Password $pwd | Out-Null
@@ -85,9 +89,12 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'signtool failed' }
           & $signtool.FullName sign /fd sha256 /f kernel\out\qwguard_test.pfx /p qwguard kernel\out\qwguard_fs.sys
           if ($LASTEXITCODE -ne 0) { throw 'signtool fs failed' }
+          & $signtool.FullName sign /fd sha256 /f kernel\out\qwguard_test.pfx /p qwguard kernel\out\qwguard_wfp.sys
+          if ($LASTEXITCODE -ne 0) { throw 'signtool wfp failed' }
           Copy-Item kernel\out\qwguard_kernel.sys native\kernel\qwguard_kernel.sys -Force
           Copy-Item kernel\out\qwguard_fs.sys native\kernel\qwguard_fs.sys -Force
-          Get-Item native\kernel\qwguard_kernel.sys, native\kernel\qwguard_fs.sys | Select-Object Name, Length
+          Copy-Item kernel\out\qwguard_wfp.sys native\kernel\qwguard_wfp.sys -Force
+          Get-Item native\kernel\qwguard_kernel.sys, native\kernel\qwguard_fs.sys, native\kernel\qwguard_wfp.sys | Select-Object Name, Length
 
       - name: Apply runtime-sync std patch
         shell: pwsh
@@ -137,6 +144,7 @@ jobs:
           Copy-Item "installer\detect-render.ps1" $rel -Force
           Copy-Item "native\kernel\qwguard_kernel.sys" (Join-Path $rel "qwguard_kernel.sys") -Force
           Copy-Item "native\kernel\qwguard_fs.sys" (Join-Path $rel "qwguard_fs.sys") -Force
+          Copy-Item "native\kernel\qwguard_wfp.sys" (Join-Path $rel "qwguard_wfp.sys") -Force
           if (Test-Path "$rel\system_toolbox.exe") {
             Rename-Item "$rel\system_toolbox.exe" "QWGuard.exe" -Force
           }

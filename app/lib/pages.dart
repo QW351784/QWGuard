@@ -3618,6 +3618,7 @@ class _ToolsPageState extends State<ToolsPage> {
     ('U 盘 autorun 清理', Icons.usb_rounded, '扫描/清理可移动盘 autorun.inf，清理前备份内容', '网络与安全'),
     ('网络访问拦截（WFP）', Icons.security_rounded, '用 Windows 防火墙/WFP 拦截指定程序或 IP 的出站访问', '网络与安全'),
     ('文件保护（内核 HIPS）', Icons.folder_special_rounded, 'Minifilter 驱动拦截文档目录的写入/删除/重命名', '网络与安全'),
+    ('内核 WFP 拦截驱动', Icons.lan_rounded, '内核 WFP 呼出驱动按 IPv4 黑名单拦截出站连接', '网络与安全'),
     ('注册表清理', Icons.settings_rounded, '清无效项，动手前先备份', '磁盘与文件'),
     ('网络诊断', Icons.wifi_rounded, '测连通性、看端口占用', '网络与安全'),
     ('去除快捷方式小箭头', Icons.shortcut_rounded, '可逆，再点一次恢复', '外观与维护'),
@@ -3750,6 +3751,9 @@ class _ToolsPageState extends State<ToolsPage> {
         break;
       case '文件保护（内核 HIPS）':
         await _fsHipsPanel(context);
+        break;
+      case '内核 WFP 拦截驱动':
+        await _wfpPanel(context);
         break;
       case '环境自检':
         final r = Api.envCheck();
@@ -5396,6 +5400,114 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     }
     if (!context.mounted) return;
     _toolsAlert(context, Icons.folder_special_rounded, '文件保护（内核 HIPS）', r['message']?.toString() ?? '操作完成');
+  }
+
+  bool _isIpv4(String s) {
+    final parts = s.split('.');
+    if (parts.length != 4) return false;
+    for (final p in parts) {
+      final n = int.tryParse(p);
+      if (n == null || n < 0 || n > 255 || (p.length > 1 && p.startsWith('0'))) return false;
+    }
+    return true;
+  }
+
+  Future<List<String>?> _wfpIpsDialog(BuildContext context, List<String> initial) async {
+    final ctrl = TextEditingController();
+    final items = List<String>.from(initial);
+    String err = '';
+    return showDialog<List<String>>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setS) {
+        void add() {
+          final t = ctrl.text.trim();
+          if (!_isIpv4(t)) { setS(() => err = '请输入 IPv4 地址，例如 1.2.3.4'); return; }
+          if (items.contains(t)) { setS(() => err = '该 IP 已在列表中'); return; }
+          if (items.length >= 64) { setS(() => err = '最多 64 个拦截 IP'); return; }
+          setS(() { items.add(t); ctrl.clear(); err = ''; });
+        }
+        return AlertDialog(
+          title: const Text('内核 WFP 拦截 IP 列表', style: TextStyle(fontSize: 16)),
+          content: SizedBox(
+            width: 440,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('命中列表的 IPv4 出站连接会在内核 ALE_AUTH_CONNECT 层被直接阻止。', style: TextStyle(fontSize: 12)),
+                const SizedBox(height: 8),
+                Row(children: [
+                  Expanded(child: TextField(controller: ctrl, decoration: const InputDecoration(hintText: '1.2.3.4', isDense: true))),
+                  const SizedBox(width: 8),
+                  FilledButton(onPressed: add, child: const Text('添加')),
+                ]),
+                if (err.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text(err, style: const TextStyle(fontSize: 11, color: Colors.orange))),
+                const SizedBox(height: 8),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 200),
+                  child: items.isEmpty
+                      ? const Text('（暂无拦截 IP）', style: TextStyle(fontSize: 12))
+                      : ListView(shrinkWrap: true, children: [
+                          for (final ip in items)
+                            ListTile(
+                              dense: true, contentPadding: EdgeInsets.zero,
+                              title: Text(ip, style: const TextStyle(fontSize: 12)),
+                              trailing: IconButton(icon: const Icon(Icons.delete_outline_rounded, size: 18), tooltip: '移除', onPressed: () => setS(() { items.remove(ip); err = ''; })),
+                            ),
+                        ]),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, List<String>.from(items)), child: const Text('保存')),
+          ],
+        );
+      }),
+    ).whenComplete(ctrl.dispose);
+  }
+
+  Future<void> _wfpPanel(BuildContext context) async {
+    final st = await Native.wfpStatusAsync();
+    if (!context.mounted) return;
+    final d = (st['data'] as Map?)?.cast<String, dynamic>() ?? {};
+    final online = d['available'] == true;
+    final ips = ((d['ips'] as List?) ?? const []).map((e) => e.toString()).toList();
+    final act = await showDialog<String>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('内核 WFP 网络拦截驱动', style: TextStyle(fontSize: 16)),
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
+            child: Text(
+              online
+                  ? '驱动在线 ${d['driver_version'] ?? ''}｜已拦截 ${d['total_blocked'] ?? 0} 次｜黑名单 ${d['ip_count'] ?? ips.length} 个\nIP：${ips.isEmpty ? '（空）' : ips.join('、')}'
+                  : '驱动未加载。安装为测试自签名 WFP 内核驱动，需管理员权限与测试签名模式；未加载时也可先保存 IP 黑名单。',
+              style: TextStyle(fontSize: 12, color: Theme.of(ctx).hintColor),
+            ),
+          ),
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'rules'), child: const Text('编辑拦截 IP 黑名单')),
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'install'), child: const Text('安装并加载内核 WFP 驱动')),
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'uninstall'), child: const Text('卸载内核 WFP 驱动')),
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'cancel'), child: const Text('取消')),
+        ],
+      ),
+    );
+    if (act == null || act == 'cancel' || !context.mounted) return;
+    Map<String, dynamic> r;
+    if (act == 'rules') {
+      final edited = await _wfpIpsDialog(context, ips);
+      if (edited == null || !context.mounted) return;
+      r = await Native.wfpSetBlockAsync(jsonEncode({'action': 'set', 'ips': edited}));
+    } else if (act == 'install') {
+      r = await Native.wfpDriverAsync('install');
+    } else {
+      r = await Native.wfpDriverAsync('uninstall');
+    }
+    if (!context.mounted) return;
+    _toolsAlert(context, Icons.lan_rounded, '内核 WFP 网络拦截', r['message']?.toString() ?? '操作完成');
   }
 
   Future<void> _netBlock(BuildContext context) async {
