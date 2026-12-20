@@ -711,6 +711,30 @@ pub(crate) fn rules() -> Vec<(&'static str, &'static str, &'static str, &'static
                 "最近使用痕迹",
             ),
             (
+                "jump_lists",
+                "%APPDATA%\\Microsoft\\Windows\\Recent\\AutomaticDestinations",
+                "Windows",
+                "跳转列表痕迹",
+            ),
+            (
+                "jump_lists_custom",
+                "%APPDATA%\\Microsoft\\Windows\\Recent\\CustomDestinations",
+                "Windows",
+                "跳转列表痕迹",
+            ),
+            (
+                "ps_history",
+                "%APPDATA%\\Microsoft\\Windows\\PowerShell\\PSReadLine",
+                "Windows",
+                "PowerShell 历史记录",
+            ),
+            (
+                "office_recent",
+                "%APPDATA%\\Microsoft\\Office\\Recent",
+                "Windows",
+                "Office 最近文档痕迹",
+            ),
+            (
                 "wer",
                 "C:\\ProgramData\\Microsoft\\Windows\\WER",
                 "Windows",
@@ -959,7 +983,10 @@ pub extern "C" fn cleanup_scan_mode(
                     }));
                 }
             }
-            let is_optional_trace = id.starts_with("recent:");
+            let is_optional_trace = id.starts_with("recent:")
+                || id.starts_with("jump_lists")
+                || id.starts_with("ps_history:")
+                || id.starts_with("office_recent:");
             items.push(CleanItem {
                 id,
                 category,
@@ -1104,6 +1131,7 @@ pub extern "C" fn scan_cleanup(buf: *mut u8, len: usize) -> i32 {
         let mut items = Vec::new();
         let mut total = 0u64;
         for (id, raw, source, category) in rules() {
+            let trace = id == "recent" || id == "jump_lists" || id == "jump_lists_custom" || id == "ps_history" || id == "office_recent";
             for p in cleanup_ext::expand_any(raw) {
                 let size = dir_size(&p, 8);
                 if size == 0 {
@@ -1115,7 +1143,7 @@ pub extern "C" fn scan_cleanup(buf: *mut u8, len: usize) -> i32 {
                     category: category.into(),
                     path: p.to_string_lossy().into(),
                     size_bytes: size,
-                    default_checked: true,
+                    default_checked: !trace,
                     source: source.into(),
                 });
             }

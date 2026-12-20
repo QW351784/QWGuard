@@ -18,7 +18,7 @@
 #define QW_PROCESS_TERMINATE 0x0001UL
 #define QW_PROCESS_VM_WRITE  0x0020UL
 // 部分 WDK 头只声明了 ObRegisterCallbacks，这里补上成对的反注册函数声明。
-VOID ObUnregisterCallbacks(_In_ PVOID RegistrationHandle);
+VOID ObUnRegisterCallbacks(_In_ PVOID RegistrationHandle);
 
 #define QW_DEVICE_NAME L"\\Device\\QWGuardKernel"
 #define QW_DOS_NAME    L"\\DosDevices\\QWGuardKernel"
@@ -347,7 +347,7 @@ static VOID QwUnload(PDRIVER_OBJECT DriverObject)
     PsSetCreateProcessNotifyRoutineEx2(PsCreateProcessNotifySubsystems, QwProcessNotify, TRUE);
     InterlockedExchange((volatile LONG *)&g_protect_pid, 0);
     if (g_ob_registered) {
-        ObUnregisterCallbacks(g_ob_handle);
+        ObUnRegisterCallbacks(g_ob_handle);
         g_ob_registered = FALSE;
         g_ob_handle = NULL;
     }
