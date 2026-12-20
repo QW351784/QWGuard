@@ -1475,6 +1475,105 @@ class _ScanPageState extends State<ScanPage> {
     });
   }
 
+  /// 防护开关中心：实时防护 / 内核防护 / 云查杀 / 网络驱动器查杀 / 硬件虚拟化状态
+  Future<void> _protectionCenter(BuildContext context) async {
+    final rt0 = await Native.realtimeStatusAsync();
+    final ks0 = await Native.kernelStatusAsync();
+    final sec0 = Api.securitySettings();
+    if (!context.mounted) return;
+    var rtOn = ((rt0['data'] as Map?)?['enabled']) == true;
+    var kOn = ((ks0['data'] as Map?)?['available']) == true;
+    var kVer = ((ks0['data'] as Map?)?['version'])?.toString() ?? '-';
+    final sd0 = (sec0['success'] == true && sec0['data'] is Map) ? (sec0['data'] as Map).cast<String, dynamic>() : <String, dynamic>{};
+    var cloudOn = sd0['cloud_enabled'] == true;
+    var netOn = sd0['scan_network_drives'] == true;
+    var busy = false;
+    var note = '';
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setS) {
+        Future<void> toggleRt(bool v) async {
+          setS(() => busy = true);
+          if (v) { Native.realtimeStart(); } else { Native.realtimeStop(); }
+          final sp = await SharedPreferences.getInstance();
+          await sp.setBool('realtime_on', v);
+          final r = await Native.realtimeStatusAsync();
+          if (ctx.mounted) setS(() { rtOn = ((r['data'] as Map?)?['enabled']) == true; busy = false; });
+        }
+        Future<void> toggleKernel(bool v) async {
+          setS(() => busy = true);
+          if (v) {
+            final r = await Native.kernelInstallAsync();
+            final dd = (r['data'] as Map?)?.cast<String, dynamic>() ?? {};
+            kOn = dd['installed'] == true;
+            kVer = dd['version']?.toString() ?? kVer;
+            note = kOn ? '内核防护已开启${dd['self_protected'] == true ? '，进程自我保护已就绪' : '（自我保护未就绪）'}' : (dd['message']?.toString() ?? '内核驱动未加载，请确认管理员权限与测试签名模式');
+          } else {
+            final r = await Native.kernelUninstallAsync();
+            final st = await Native.kernelStatusAsync();
+            kOn = ((st['data'] as Map?)?['available']) == true;
+            note = r['message']?.toString() ?? (kOn ? '卸载未完成' : '内核防护已关闭');
+          }
+          if (ctx.mounted) setS(() => busy = false);
+        }
+        Future<void> toggleSec(String key, bool v) async {
+          final r = Api.securitySet(key, v);
+          if (r['success'] != true) note = r['message']?.toString() ?? '保存失败';
+        }
+        return AlertDialog(
+          title: const Text('防护开关', style: TextStyle(fontSize: 16)),
+          content: SizedBox(
+            width: 460,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SwitchListTile(
+                    dense: true, contentPadding: EdgeInsets.zero,
+                    title: const Text('实时防护', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                    subtitle: const Text('轮询新进程/启动项/驱动并记录事件', style: TextStyle(fontSize: 11)),
+                    value: rtOn, onChanged: busy ? null : (v) => toggleRt(v),
+                  ),
+                  SwitchListTile(
+                    dense: true, contentPadding: EdgeInsets.zero,
+                    title: Text('内核防护（WDM 驱动 ${kOn ? kVer : ''}）', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                    subtitle: const Text('进程创建回调拦截 + 进程自我保护；关闭会停止并卸载驱动', style: TextStyle(fontSize: 11)),
+                    value: kOn, onChanged: busy ? null : (v) => toggleKernel(v),
+                  ),
+                  SwitchListTile(
+                    dense: true, contentPadding: EdgeInsets.zero,
+                    title: const Text('云查杀', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                    subtitle: const Text('只发送 SHA-256 哈希，不上传文件', style: TextStyle(fontSize: 11)),
+                    value: cloudOn, onChanged: busy ? null : (v) async { setS(() => cloudOn = v); await toggleSec('cloud_enabled', v); },
+                  ),
+                  SwitchListTile(
+                    dense: true, contentPadding: EdgeInsets.zero,
+                    title: const Text('查杀网络驱动器', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                    subtitle: Text(_virtSupported ? '依赖硬件虚拟化加速' : '需要硬件虚拟化支持，当前不可用', style: TextStyle(fontSize: 11)),
+                    value: netOn, onChanged: (busy || !_virtSupported) ? null : (v) async { setS(() => netOn = v); await toggleSec('scan_network_drives', v); },
+                  ),
+                  const Divider(height: 16),
+                  ListTile(
+                    dense: true, contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.memory_rounded, size: 20),
+                    title: const Text('核晶硬件虚拟化防护', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                    subtitle: Text(_virtSupported ? '已检测到 $_virtText；真正的虚拟化防护驱动尚未实现，目前仅用于解锁网络驱动器查杀/云查杀，因此没有可切换开关。' : '未检测到 VT-x/AMD-V，当前不可用；其独立防护驱动也尚未实现。', style: const TextStyle(fontSize: 11)),
+                    trailing: const Chip(label: Text('未实现', style: TextStyle(fontSize: 10)), visualDensity: VisualDensity.compact),
+                  ),
+                  if (note.isNotEmpty) Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(note, style: const TextStyle(fontSize: 11, color: Colors.orange)),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('关闭'))],
+        );
+      }),
+    );
+  }
+
   Future<void> _scanQuick() =>
       _runScan(() => Isolate.run(() => Api.scanByMode('quick', '')), '快速扫描');
 
@@ -2298,6 +2397,12 @@ class _ScanPageState extends State<ScanPage> {
                       icon: Icons.health_and_safety_rounded,
                       primary: false,
                       onTap: _busy ? null : _defenseAudit,
+                    ),
+                    LiquidButton(
+                      text: '防护开关',
+                      icon: Icons.toggle_on_rounded,
+                      primary: false,
+                      onTap: _busy ? null : () => _protectionCenter(context),
                     ),
                     LiquidButton(
                       text: I18n.t('systemCheck'),
@@ -3342,6 +3447,8 @@ class _ToolsPageState extends State<ToolsPage> {
     ('图标与壁纸修复', Icons.wallpaper_rounded, '清理异常 Shell Icons 与壁纸路径，刷新桌面', '外观与维护'),
     ('反注入扫描', Icons.shield_rounded, '检查进程临时目录模块与 AppCertDlls 注入点', '网络与安全'),
     ('文档防勒索备份', Icons.backup_rounded, '一键备份桌面/文档/图片中的办公文档，防勒索加密', '磁盘与文件'),
+    ('文档快照恢复', Icons.restore_rounded, '从最新一次文档防勒索备份还原到原路径', '磁盘与文件'),
+    ('U 盘 autorun 清理', Icons.usb_rounded, '扫描/清理可移动盘 autorun.inf，清理前备份内容', '网络与安全'),
     ('注册表清理', Icons.settings_rounded, '清无效项，动手前先备份', '磁盘与文件'),
     ('网络诊断', Icons.wifi_rounded, '测连通性、看端口占用', '网络与安全'),
     ('去除快捷方式小箭头', Icons.shortcut_rounded, '可逆，再点一次恢复', '外观与维护'),
@@ -3462,6 +3569,12 @@ class _ToolsPageState extends State<ToolsPage> {
         break;
       case '文档防勒索备份':
         await _docBackup(context);
+        break;
+      case '文档快照恢复':
+        await _docRestore(context);
+        break;
+      case 'U 盘 autorun 清理':
+        await _usbGuard(context);
         break;
       case '环境自检':
         final r = Api.envCheck();
@@ -4503,90 +4616,118 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     );
   }
 
-  /// 内核防护面板：状态、安装进度、事件回调
+  /// 内核防护面板：状态、开启/关闭入口、事件回调与拦截名单
   Future<void> _kernelPanel(BuildContext context) async {
-    var r = await Native.kernelStatusAsync();
+    final r = await Native.kernelStatusAsync();
     if (!context.mounted) return;
-    var d = (r['data'] as Map?)?.cast<String, dynamic>() ?? <String, dynamic>{};
+    final d = (r['data'] as Map?)?.cast<String, dynamic>() ?? <String, dynamic>{};
     final available = d['available'] == true;
-    final install = await showDialog<bool>(
+    final b = StringBuffer();
+    if (available) {
+      b
+        ..writeln('状态：内核驱动在线（已开启）')
+        ..writeln('版本：${d['version'] ?? '-'}')
+        ..writeln('累计新建进程：${d['total_created'] ?? 0}')
+        ..writeln('内核拦截次数：${d['total_blocked'] ?? 0}')
+        ..writeln('待读事件：${d['queue_count'] ?? 0}')
+        ..writeln('拦截规则数：${d['block_rule_count'] ?? 0}')
+        ..writeln('自我保护回调：${d['self_protect_ready'] == true ? '已就绪' : '不可用'}')
+        ..writeln('受保护进程 PID：${d['protected_pid'] ?? 0}')
+        ..writeln('驱动文件：${d['driver_file'] ?? '-'}');
+    } else {
+      b
+        ..writeln('状态：内核驱动未加载（已关闭）')
+        ..writeln('驱动文件存在：${d['file_exists'] == true ? '是' : '否'}')
+        ..writeln('说明：${d['detail'] ?? '-'}');
+    }
+    final act = await showDialog<String>(
       context: context,
-      builder: (ctx) {
-        final b = StringBuffer();
-        if (available) {
-          b
-            ..writeln('状态：内核驱动在线')
-            ..writeln('版本：${d['version'] ?? '-'}')
-            ..writeln('累计新建进程：${d['total_created'] ?? 0}')
-            ..writeln('内核拦截次数：${d['total_blocked'] ?? 0}')
-            ..writeln('待读事件：${d['queue_count'] ?? 0}')
-            ..writeln('拦截规则数：${d['block_rule_count'] ?? 0}')
-            ..writeln('自我保护回调：${d['self_protect_ready'] == true ? '已就绪' : '不可用'}')
-            ..writeln('受保护进程 PID：${d['protected_pid'] ?? 0}')
-            ..writeln('驱动文件：${d['driver_file'] ?? '-'}');
-        } else {
-          b
-            ..writeln('状态：内核驱动未加载')
-            ..writeln('驱动文件存在：${d['file_exists'] == true ? '是' : '否'}')
-            ..writeln('说明：${d['detail'] ?? '-'}');
-        }
-        return QDialog(
-          icon: Icons.security_rounded,
-          title: 'QW 安全电脑管家 · 内核防护',
-          body: '基于 WDM 内核驱动的进程创建回调（PsSetCreateProcessNotifyRoutineEx2）。',
-          okText: available ? '查看事件' : '安装并启动',
-          cancelText: '关闭',
-          child: SelectableText(b.toString(), style: const TextStyle(fontSize: 12, height: 1.6)),
-        );
-      },
+      builder: (ctx) => SimpleDialog(
+        title: const Text('QW 安全电脑管家 · 内核防护', style: TextStyle(fontSize: 16)),
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
+            child: SelectableText('${b.toString()}\n基于 WDM 内核驱动的进程创建回调（PsSetCreateProcessNotifyRoutineEx2）。',
+                style: const TextStyle(fontSize: 12, height: 1.5)),
+          ),
+          if (!available)
+            SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'install'), child: const Text('开启：安装并启动内核防护'))
+          else ...[
+            SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'events'), child: const Text('查看内核事件')),
+            SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'rules'), child: const Text('设置拦截名单')),
+            SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'uninstall'), child: const Text('关闭：停止并卸载内核驱动')),
+          ],
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'cancel'), child: const Text('取消')),
+        ],
+      ),
     );
-    if (!context.mounted) return;
-    if (install == true && !available) {
+    if (act == null || act == 'cancel' || !context.mounted) return;
+    if (act == 'install') {
       final ins = await Native.kernelInstallAsync();
       if (!context.mounted) return;
       final dd = (ins['data'] as Map?)?.cast<String, dynamic>() ?? <String, dynamic>{};
       final steps = ((dd['steps'] as List?) ?? const []).cast<dynamic>();
-      final b = StringBuffer();
+      final sb = StringBuffer();
       for (final s in steps) {
         final m = (s as Map).cast<String, dynamic>();
-        b.writeln('${m['ok'] == true ? '✓' : '✗'} ${m['name']}  ${m['detail'] ?? ''}');
+        sb.writeln('${m['ok'] == true ? '✓' : '✗'} ${m['name']}  ${m['detail'] ?? ''}');
       }
-      await showDialog<void>(
-        context: context,
-        builder: (_) => QDialog(
-          icon: Icons.security_rounded,
-          title: '内核驱动安装进度',
-          body: dd['installed'] == true
-              ? (dd['self_protected'] == true ? '安装成功，内核防护与进程自我保护已上线。' : '驱动已上线，但自我保护回调未启用，请看步骤详情。')
-              : '未能加载，请查看每一步的结果。',
-          okText: '知道了',
-          child: SelectableText(b.toString(), style: const TextStyle(fontSize: 12, height: 1.6)),
-        ),
-      );
-    } else if (install == true && available) {
+      _toolsAlert(context, Icons.security_rounded, '内核驱动安装结果',
+          '${dd['installed'] == true ? (dd['self_protected'] == true ? '安装成功，内核防护与进程自我保护已上线。' : '驱动已上线，但自我保护回调未启用。') : '未能加载，请查看每一步结果。'}\n\n$sb');
+    } else if (act == 'events') {
       final ev = await Native.kernelEventsAsync();
       if (!context.mounted) return;
       final ed = (ev['data'] as Map?)?.cast<String, dynamic>() ?? <String, dynamic>{};
       final list = ((ed['events'] as List?) ?? const []).cast<dynamic>();
-      final b = StringBuffer();
+      final sb = StringBuffer();
       if (list.isEmpty) {
-        b.writeln('暂无新进程事件');
+        sb.writeln('暂无新进程事件');
       } else {
         for (final e in list.take(30)) {
           final m = (e as Map).cast<String, dynamic>();
-          b.writeln('${m['blocked'] == true ? '[拦截]' : '[放行]'} pid=${m['pid']} ppid=${m['parent_pid']} ${m['image'] ?? ''}');
+          sb.writeln('${m['blocked'] == true ? '[拦截]' : '[放行]'} pid=${m['pid']} ppid=${m['parent_pid']} ${m['image'] ?? ''}');
         }
       }
-      await showDialog<void>(
+      _toolsAlert(context, Icons.security_rounded, '内核进程事件', sb.toString());
+    } else if (act == 'rules') {
+      final ctrl = TextEditingController();
+      final ok = await showDialog<bool>(
         context: context,
-        builder: (_) => QDialog(
-          icon: Icons.security_rounded,
-          title: '内核进程事件',
-          body: '由内核回调实时记录（最多显示 30 条）。',
-          okText: '知道了',
-          child: SelectableText(b.toString(), style: const TextStyle(fontSize: 12, height: 1.6)),
+        builder: (ctx) => QDialog(
+          icon: Icons.rule_rounded,
+          title: '设置内核拦截名单',
+          body: '输入要拦截的进程名（如 bad.exe），每行一个或逗号分隔；清空则取消全部拦截。',
+          okText: '保存',
+          cancelText: '取消',
+          child: Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: TextField(controller: ctrl, maxLines: 3, decoration: const InputDecoration(hintText: 'bad.exe\nmalware.exe', isDense: true)),
+          ),
+          onOk: () => Navigator.of(ctx).pop(true),
         ),
       );
+      if (ok == true && context.mounted) {
+        final sr = await Native.kernelSetRulesAsync(ctrl.text.trim());
+        if (context.mounted) {
+          _toolsAlert(context, Icons.rule_rounded, '内核拦截名单', sr['message']?.toString() ?? (sr['success'] == true ? '已保存' : '保存失败'));
+        }
+      }
+      ctrl.dispose();
+    } else if (act == 'uninstall') {
+      final yes = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => QDialog(
+          icon: Icons.gpp_bad_rounded,
+          title: '关闭内核防护？',
+          body: '将停止并卸载 QWGuardKernel 驱动；实时防护和用户态查杀不受影响，但进程创建拦截与自我保护会停止。',
+          okText: '确认关闭并卸载',
+          cancelText: '取消',
+        ),
+      );
+      if (yes != true || !context.mounted) return;
+      final ur = await Native.kernelUninstallAsync();
+      if (!context.mounted) return;
+      _toolsAlert(context, Icons.gpp_bad_rounded, '关闭内核防护', ur['message']?.toString() ?? (ur['success'] == true ? '已停止并卸载内核驱动' : '卸载失败'));
     }
   }
 
@@ -4869,6 +5010,68 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
           ? '已备份 ${d['files'] ?? 0} 个文件（${mb.toStringAsFixed(2)} MB），跳过 ${d['skipped'] ?? 0} 个\n备份目录：${d['backup_dir'] ?? '-'}\n${d['note'] ?? ''}'
           : (r['message']?.toString() ?? '备份失败'),
     );
+  }
+
+  Future<void> _docRestore(BuildContext context) async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => QDialog(
+        icon: Icons.restore_rounded,
+        title: '从最新文档快照恢复？',
+        body: '将读取最新一次文档防勒索备份的 manifest.json，把文件覆盖还原到原路径；如果备份之后你正常编辑过文件，这些修改会被备份版本覆盖，请先确认最新备份时间。',
+        okText: '确认还原',
+        cancelText: '取消',
+      ),
+    );
+    if (yes != true || !context.mounted) return;
+    final r = await Native.docRestoreAsync();
+    if (!context.mounted) return;
+    final d = (r['data'] as Map?)?.cast<String, dynamic>() ?? {};
+    _toolsAlert(
+      context,
+      Icons.restore_rounded,
+      '文档快照恢复',
+      r['success'] == true
+          ? '成功还原 ${d['restored'] ?? 0} 个，失败 ${d['failed'] ?? 0} 个\n备份目录：${d['backup_dir'] ?? '-'}\n${d['note'] ?? ''}'
+          : (r['message']?.toString() ?? '恢复失败'),
+    );
+  }
+
+  Future<void> _usbGuard(BuildContext context) async {
+    final act = await showDialog<String>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('U 盘 autorun 防护', style: TextStyle(fontSize: 16)),
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
+            child: Text('扫描所有可移动磁盘的 autorun.inf；清理前会把内容备份到配置目录 usb_backup/。',
+                style: TextStyle(fontSize: 12, color: Theme.of(ctx).hintColor)),
+          ),
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'scan'), child: const Text('仅扫描')),
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'clean'), child: const Text('扫描并清理 autorun.inf（先备份）')),
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'cancel'), child: const Text('取消')),
+        ],
+      ),
+    );
+    if (act == null || act == 'cancel' || !context.mounted) return;
+    final r = await Native.usbGuardAsync(act);
+    if (!context.mounted) return;
+    final d = (r['data'] as Map?)?.cast<String, dynamic>() ?? {};
+    final hits = ((d['hits'] as List?) ?? const []).cast<dynamic>();
+    final b = StringBuffer()
+      ..writeln('可移动磁盘：${((d['drives'] as List?) ?? const []).join('、')}');
+    if (hits.isEmpty) {
+      b.writeln('未发现 autorun.inf');
+    } else {
+      for (final h in hits.take(10)) {
+        final m = (h as Map?)?.cast<String, dynamic>() ?? {};
+        b.writeln('· ${m['file']}');
+      }
+      b.writeln('已清理 ${d['cleaned'] ?? 0} 个，失败 ${d['failed'] ?? 0} 个');
+    }
+    b.writeln(d['note'] ?? '');
+    _toolsAlert(context, Icons.usb_rounded, 'U 盘 autorun 防护', b.toString());
   }
 
   /// 动态资源最大级压缩

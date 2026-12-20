@@ -1253,6 +1253,7 @@ pub extern "C" fn doc_backup(buf: *mut u8, len: usize) -> i32 {
         let mut skipped = 0usize;
         let mut bytes = 0u64;
         let mut items = Vec::new();
+        let mut manifest = Vec::new();
         for p in files {
             let meta = match fs::metadata(&p) { Ok(m) => m, Err(_) => { skipped += 1; continue; } };
             if bytes + meta.len() > 512 * 1024 * 1024 { skipped += 1; continue; }
@@ -1268,13 +1269,14 @@ pub extern "C" fn doc_backup(buf: *mut u8, len: usize) -> i32 {
                 Ok(n) => {
                     copied += 1;
                     bytes += n;
-                    if items.len() < 60 {
-                        items.push(json!({"name": name, "source": p.to_string_lossy(), "backup": dst.to_string_lossy(), "bytes": n}));
-                    }
+                    let rec = json!({"name": name, "source": p.to_string_lossy(), "backup": dst.to_string_lossy(), "bytes": n});
+                    manifest.push(rec.clone());
+                    if items.len() < 60 { items.push(rec); }
                 }
                 Err(_) => skipped += 1,
             }
         }
+        let _ = fs::write(dir.join("manifest.json"), serde_json::to_string(&json!({"created": ts, "items": manifest})).unwrap_or_default());
         ok(
             buf,
             len,
@@ -1285,9 +1287,131 @@ pub extern "C" fn doc_backup(buf: *mut u8, len: usize) -> i32 {
                 "bytes": bytes,
                 "skipped": skipped,
                 "items": items,
-                "note": "已备份桌面/文档/图片中的常见文档，单个≤20MB、总量≤512MB；恢复时从备份目录按原文件名取回"
+                "note": "已备份桌面/文档/图片中的常见文档，单个≤20MB、总量≤512MB；可在工具箱「文档快照恢复」中从最新备份还原"
             }),
         )
+    })
+}
+
+/// 从最新一次文档防勒索备份恢复文件到原路径（覆盖同名文件前先记录失败项）。
+#[no_mangle]
+pub extern "C" fn doc_restore(_req: *const c_char, buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        let root = cfg_dir().join("ransom_backup");
+        let Ok(rd) = fs::read_dir(&root) else {
+            return fail(buf, len, -3, "还没有文档备份");
+        };
+        let mut dirs: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.is_dir() && p.join("manifest.json").is_file()).collect();
+        dirs.sort_by_key(|p| p.file_name().and_then(|s| s.to_str()).and_then(|s| s.parse::<u64>().ok()).unwrap_or(0));
+        let Some(dir) = dirs.pop() else {
+            return fail(buf, len, -3, "没有找到带 manifest.json 的文档备份");
+        };
+        let Ok(txt) = fs::read_to_string(dir.join("manifest.json")) else {
+            return fail(buf, len, -3, "读取备份清单失败");
+        };
+        let v: serde_json::Value = serde_json::from_str(&txt).unwrap_or(json!({}));
+        let items = v.get("items").and_then(|x| x.as_array()).cloned().unwrap_or_default();
+        let mut restored = 0u32;
+        let mut failed = 0u32;
+        let mut out_items = Vec::new();
+        for it in items {
+            let src = it.get("source").and_then(|x| x.as_str()).unwrap_or("");
+            let bak = it.get("backup").and_then(|x| x.as_str()).unwrap_or("");
+            if src.is_empty() || bak.is_empty() { failed += 1; continue; }
+            let sp = PathBuf::from(src);
+            if let Some(par) = sp.parent() { let _ = fs::create_dir_all(par); }
+            match fs::copy(bak, &sp) {
+                Ok(n) => {
+                    restored += 1;
+                    if out_items.len() < 40 { out_items.push(json!({"path": src, "bytes": n, "ok": true})); }
+                }
+                Err(e) => {
+                    failed += 1;
+                    if out_items.len() < 40 { out_items.push(json!({"path": src, "ok": false, "error": e.to_string()})); }
+                }
+            }
+        }
+        ok(
+            buf,
+            len,
+            &format!("文档快照恢复完成：成功 {restored} 个，失败 {failed} 个"),
+            json!({
+                "backup_dir": dir.to_string_lossy(),
+                "restored": restored,
+                "failed": failed,
+                "items": out_items,
+                "note": "已按最新备份清单覆盖还原；如原文件已改名/移动会按原路径重建"
+            }),
+        )
+    })
+}
+
+// ================= U 盘防护 =================
+
+/// 扫描/清理可移动磁盘 autorun.inf。mode="clean" 时先备份 autorun.inf 内容再删除。
+pub fn usb_scan_value(clean: bool) -> Result<serde_json::Value, String> {
+    if !cfg!(windows) {
+        return Err("仅支持 Windows".into());
+    }
+    let script = r#"
+$ErrorActionPreference='SilentlyContinue'
+$drives=@(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=2' | ForEach-Object { [string]$_.DeviceID })
+$hits=@()
+foreach($d in $drives){
+  $root=$d + '\'
+  $af=Join-Path $root 'autorun.inf'
+  if(Test-Path -LiteralPath $af){
+    $txt=''
+    try { $txt=[string](Get-Content -LiteralPath $af -Raw -ErrorAction Stop) } catch {}
+    $hits += [pscustomobject]@{ drive=$d; file=$af; content=$txt }
+  }
+}
+@{ drives=@($drives); hits=@($hits) } | ConvertTo-Json -Depth 4 -Compress
+"#;
+    let v = crate::proc::ps_json(script)?;
+    let drives: Vec<String> = v.get("drives").and_then(|x| x.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect()).unwrap_or_default();
+    let hits: Vec<serde_json::Value> = v.get("hits").and_then(|x| x.as_array()).cloned().unwrap_or_default();
+    let mut cleaned = 0usize;
+    let mut failed = 0usize;
+    if clean && !hits.is_empty() {
+        let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        let bakdir = cfg_dir().join("usb_backup").join(ts.to_string());
+        let _ = fs::create_dir_all(&bakdir);
+        for h in &hits {
+            let file = h.get("file").and_then(|x| x.as_str()).unwrap_or("");
+            let drive = h.get("drive").and_then(|x| x.as_str()).unwrap_or("usb").trim_end_matches(':');
+            let content = h.get("content").and_then(|x| x.as_str()).unwrap_or("");
+            if file.is_empty() { failed += 1; continue; }
+            let _ = fs::write(bakdir.join(format!("{drive}_autorun.inf.txt")), content.as_bytes());
+            match fs::remove_file(file) {
+                Ok(_) => cleaned += 1,
+                Err(_) => failed += 1,
+            }
+        }
+    }
+    Ok(json!({
+        "drives": drives,
+        "hits": hits,
+        "cleaned": cleaned,
+        "failed": failed,
+        "note": if clean { "已备份 autorun.inf 内容后再删除" } else { "只读扫描，未删除任何文件" }
+    }))
+}
+
+#[no_mangle]
+pub extern "C" fn usb_guard(mode: *const c_char, buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        let m = crate::cstr(mode).unwrap_or_else(|| "scan".into());
+        let clean = m.trim().eq_ignore_ascii_case("clean");
+        match usb_scan_value(clean) {
+            Ok(v) => {
+                let hits = v.get("hits").and_then(|x| x.as_array()).map(|a| a.len()).unwrap_or(0);
+                let cleaned = v.get("cleaned").and_then(|x| x.as_u64()).unwrap_or(0);
+                let msg = if clean { format!("U 盘检查完成：清理 {cleaned} 个 autorun.inf") } else if hits > 0 { format!("U 盘检查：发现 {hits} 个 autorun.inf") } else { "U 盘检查：未发现 autorun.inf".into() };
+                ok(buf, len, &msg, v)
+            }
+            Err(e) => fail(buf, len, -3, &e),
+        }
     })
 }
 
