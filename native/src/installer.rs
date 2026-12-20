@@ -963,6 +963,33 @@ pub extern "C" fn ensure_elevated(buf: *mut u8, len: usize) -> i32 {
     })
 }
 
+#[cfg(windows)]
+fn spawn_self_cleanup(self_exe: &Path, app: &Path) {
+    use std::os::windows::process::CommandExt;
+    // 必须异步脱离：之前用 .output() 等 cmd 跑完，2 秒延时结束时卸载进程还活着，
+    // del/rmdir 全被文件锁拒绝，等进程退出后却再也没人删目录了。
+    // DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP：父进程退出后子进程继续收尾，
+    // 且 cwd 固定在 TEMP，避免 cmd 自己占着安装目录导致 rmdir 失败。
+    const DETACHED_PROCESS: u32 = 0x0000_0008;
+    const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+    let line = format!(
+        r#"ping -n 3 127.0.0.1 >nul & del /f /q "{}" & rmdir /s /q "{}""#,
+        self_exe.display(),
+        app.display()
+    );
+    let _ = std::process::Command::new("cmd")
+        .args(["/c", line.as_str()])
+        .current_dir(std::env::temp_dir())
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP)
+        .spawn();
+}
+
+#[cfg(not(windows))]
+fn spawn_self_cleanup(_self_exe: &Path, _app: &Path) {}
+
 /// 解锁：先把自家进程全结束，再找出「加载了安装目录里 exe/dll 的其它进程」并结束。
 /// 不做这一步，删除就只会得到「文件正在使用」。
 fn kill_holders(dir: &Path) {
@@ -1112,12 +1139,7 @@ pub extern "C" fn uninstall_run(
         }
         if app.exists() {
             let self_exe = std::env::current_exe().unwrap_or_default();
-            let line = format!(
-                r#"ping -n 3 127.0.0.1 >nul & del /f /q "{}" & rmdir /s /q "{}""#,
-                self_exe.display(),
-                app.display()
-            );
-            let _ = crate::proc::cmd("cmd").args(["/c", line.as_str()]).output();
+            spawn_self_cleanup(&self_exe, &app);
         }
 
         ok(
