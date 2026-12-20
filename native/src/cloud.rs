@@ -1153,6 +1153,21 @@ mod tests {
     }
 
     #[test]
+    fn private_provider_config() {
+        let c = CloudCfg::from_value(&json!({
+            "cloud_enabled": true,
+            "cloud_provider": "private",
+            "cloud_endpoint": "https://cloud.example.com",
+            "cloud_api_key": "key",
+            "cloud_private_secret": "secret"
+        }));
+        assert_eq!(c.provider, "private");
+        assert!(c.configured());
+        assert_eq!(c.private_secret, "secret");
+        assert!(c.backends().iter().any(|b| b.provider == "private"));
+    }
+
+    #[test]
     fn config_clamps() {
         let c = CloudCfg::from_value(&json!({
             "cloud_enabled": true,

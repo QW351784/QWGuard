@@ -1268,3 +1268,36 @@ pub extern "C" fn os_version(buf: *mut u8, len: usize) -> i32 {
         )
     })
 }
+
+#[cfg(test)]
+mod tests_pe_repair {
+    use super::{overlay_has_embedded_pe, pe_image_end};
+
+    fn tiny_pe() -> Vec<u8> {
+        let mut b = vec![0u8; 0x400];
+        b[0..2].copy_from_slice(b"MZ");
+        b[0x3c..0x40].copy_from_slice(&0x80u32.to_le_bytes());
+        b[0x80..0x84].copy_from_slice(b"PE\0\0");
+        b[0x86..0x88].copy_from_slice(&1u16.to_le_bytes()); // NumberOfSections
+        b[0x94..0x96].copy_from_slice(&224u16.to_le_bytes()); // SizeOfOptionalHeader
+        b[0x98 + 60..0x98 + 64].copy_from_slice(&0x200u32.to_le_bytes()); // SizeOfHeaders
+        let sec = 0x80 + 24 + 224;
+        b[sec + 16..sec + 20].copy_from_slice(&0x200u32.to_le_bytes()); // SizeOfRawData
+        b[sec + 20..sec + 24].copy_from_slice(&0x200u32.to_le_bytes()); // PointerToRawData
+        b
+    }
+
+    #[test]
+    fn pe_end_and_embedded_overlay() {
+        let pe = tiny_pe();
+        assert_eq!(pe_image_end(&pe), Some(0x400));
+        let mut infected = pe.clone();
+        infected.extend_from_slice(b"JUNK");
+        infected.extend_from_slice(&tiny_pe());
+        let end = pe_image_end(&infected).unwrap();
+        assert_eq!(end, 0x400);
+        assert!(overlay_has_embedded_pe(&infected[end..]));
+        let clean_overlay = b"JUNKJUNKJUNKJUNK".repeat(16);
+        assert!(!overlay_has_embedded_pe(&clean_overlay));
+    }
+}

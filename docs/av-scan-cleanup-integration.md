@@ -73,3 +73,13 @@
 - 工具箱文件粉碎机升级：清只读属性、attrib 解锁、5 次退避重试、随机/0xFF/0x00 多遍覆写、截断后随机改名删除、粉碎历史 jsonl 记录、预演统计目录。
 - 工具箱新增：弹窗拦截（用户态枚举可见窗口，按广告关键词预演/关闭）、断网修复（DNS/ARP/WinHTTP/Winsock/TCP-IP/DHCP）、漏洞扫描（补丁时效/SMBv1/UAC/防火墙/Guest/RDP/Defender）。
 - 误杀模型分析见 `reports/杀软查杀清理专项分析_20261219.md` 第六节（多引擎投票、签名/白名单/云信誉、隔离可恢复与信任区复核）。
+
+
+## 第五轮补齐（内核驱动获准后，1.4.0）
+
+- **内核驱动真实修复与强化**：修正 Rust 侧 IOCTL `CTL_CODE` 漏算 access 位（导致 `DeviceIoControl` 全部 `ERROR_INVALID_FUNCTION`）及 `QW_EVENT` 结构体偏移不一致；新增 `ObRegisterCallbacks` 进程自我保护（剥离终止/写内存句柄权限）与 `0x814 SET_PROTECT_PID`，`QW_STATS` 扩展为 40 字节并返回自我保护就绪状态/受保护 PID；Windows x64 构建流程改为先编译自签名驱动再嵌入 DLL。
+- **系统修复补齐**：MBR 备份（读取物理磁盘 0 前 512 字节）与 `bootrec /fixmbr` 修复（修复前自动备份）；文件关联修复（`.exe/.lnk/.txt/.zip/.bat/.cmd/.reg`，改前导出注册表备份）；图标与壁纸修复（清理 Shell Icons 覆盖、重置壁纸并重启资源管理器备份注册表）。
+- **全量体检扩展**：LSP 非系统目录 DLL、IE 扩展与工具栏、Chrome/Edge 策略主页与启动页、打印机设备/端口关联、右键菜单 ContextMenuHandlers；`system_check` 输出 20+ 项检查。
+- **感染型病毒专杀**：PE 节区边界解析，检测覆盖层中嵌入的第二个 PE，先扫描确认；修复前完整备份原文件再截断异常覆盖层（写入型感染仍建议重装/从干净源恢复）。
+- **自动垃圾清理 / 痕迹清理 / DNS 优化**：一键扫描并清理临时文件、错误报告、缓存；清理规则新增跳转列表、PowerShell 历史、Office 最近文档（默认不勾选）；DNS 支持自动/阿里/DNSPod/114 切换并备份原配置、刷新缓存。
+- **私有云查杀协议**：新增 `private` 服务商，`POST {endpoint}/api/v1/query`，JSON 仅含 `sha256/client/version/ts`，请求头 `X-QW-Timestamp` 与 `X-QW-Signature = HMAC-SHA256(secret, "ts.sha256")`，兼容自建/企业网关。

@@ -4,6 +4,7 @@
 
 - 进程创建回调（`PsSetCreateProcessNotifyRoutineEx2`）：记录每个新建进程（PID、父 PID、镜像路径、是否被拦截）。
 - 内核态拦截：用户态通过 IOCTL 下发“文件名子串”黑名单（最多 32 条），命中时把 `CreationStatus` 置为 `STATUS_ACCESS_DENIED`，进程创建在内核阶段直接被拒绝。
+- 进程自我保护：`ObRegisterCallbacks` 预操作回调，保护用户态下发的 QWGuard PID，剥离其它进程打开该 PID 时的 `PROCESS_TERMINATE` / `PROCESS_VM_WRITE` 权限；用户态安装驱动后自动保护当前 QWGuard 进程。
 - 控制设备：`\Device\QWGuardKernel`（符号链接 `\DosDevices\QWGuardKernel`，用户态打开 `\\.\QWGuardKernel`）。
 
 ## IOCTL 约定（METHOD_BUFFERED）
@@ -14,8 +15,13 @@
 | 下发拦截名单 | `FILE_DEVICE_UNKNOWN, 0x811, METHOD_BUFFERED, FILE_WRITE_DATA` | `QW_BLOCK_RULES`（`ULONG Count; WCHAR Names[32][64]`） | 无 |
 | 取统计 | `FILE_DEVICE_UNKNOWN, 0x812, METHOD_BUFFERED, FILE_READ_DATA` | 无 | `QW_STATS`（共 32 字节） |
 | 清空事件队列 | `FILE_DEVICE_UNKNOWN, 0x813, METHOD_BUFFERED, FILE_WRITE_DATA` | 无 | 无 |
+| 设置受保护 PID | `FILE_DEVICE_UNKNOWN, 0x814, METHOD_BUFFERED, FILE_WRITE_DATA` | `ULONG Pid`（0=取消） | 无；未注册 Ob 回调时返回 `STATUS_NOT_SUPPORTED` |
 
-结构体定义见 `qwguard_kernel.c`（x64 自然对齐：`QW_EVENT` 560 字节，`QW_STATS` 32 字节）。
+结构体定义见 `qwguard_kernel.c`（x64 自然对齐：`QW_EVENT` 544 字节 = `LONGLONG Time + PID/ParentPid/Blocked/Reserved + WCHAR[260]`；`QW_STATS` 40 字节，含 `Flags` bit0=自我保护回调就绪、`ProtectedPid`）。
+
+> 注意：用户态必须按 `CTL_CODE(0x22, 0x810..0x814, METHOD_BUFFERED, FILE_READ/WRITE_DATA)` 计算完整值，access 位位于 bit14-15，例如取事件为 `0x00226041`、下发规则为 `0x0022A044`。旧版本漏算 access 位会导致 `DeviceIoControl` 返回 `ERROR_INVALID_FUNCTION`。
+
+Windows x64 的 `build-windows.yml` / `build-windows-task4.yml` 会先在 CI 重新编译并自签名驱动，再覆盖 `native/kernel/qwguard_kernel.sys` 后编译 Rust 核心，保证嵌入 DLL 的驱动与 `kernel/qwguard_kernel.c` 同源。
 
 ## 安装（需要管理员 + 测试签名）
 

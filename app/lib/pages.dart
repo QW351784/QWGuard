@@ -4585,44 +4585,49 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
   Future<void> _mbrPanel(BuildContext context) async {
     final act = await showDialog<String>(
       context: context,
-      builder: (_) => QDialog(
-        icon: Icons.save_rounded,
-        title: 'MBR 备份 / 修复',
-        body: '先备份物理磁盘 0 的前 512 字节主引导记录；修复使用 bootrec /fixmbr，只重写引导代码，不修改分区表。\n'
-            '修复前会自动再备份一次，操作需要管理员权限。',
-        okText: '仅备份',
-        cancelText: '取消',
-        child: const SizedBox.shrink(),
+      builder: (ctx) => SimpleDialog(
+        title: const Text('MBR 备份 / 修复', style: TextStyle(fontSize: 16)),
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
+            child: Text('备份只读物理磁盘 0 的前 512 字节；修复会先自动备份，再执行 bootrec /fixmbr（只重写引导代码，不碰分区表）。',
+                style: TextStyle(fontSize: 12, color: Theme.of(ctx).hintColor)),
+          ),
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'backup'), child: const Text('仅备份 MBR')),
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'repair'), child: const Text('备份并修复 MBR（bootrec /fixmbr）')),
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'cancel'), child: const Text('取消')),
+        ],
       ),
     );
-    if (act == null || !context.mounted) return;
-    // QDialog 返回 true 表示 okText，这里再给修复入口
-    final repair = await showDialog<bool>(
-      context: context,
-      builder: (_) => QDialog(
-        icon: Icons.build_circle_rounded,
-        title: '是否同时修复 MBR？',
-        body: '选择「仅备份」不会改磁盘；选择「备份并修复」会调用 bootrec /fixmbr。',
-        okText: '备份并修复',
-        cancelText: '仅备份',
-      ),
-    );
-    if (!context.mounted) return;
-    final r = await Native.mbrBackupAsync();
-    if (!context.mounted) return;
-    if (r['success'] != true) {
-      _toolsAlert(context, Icons.save_rounded, 'MBR 备份', r['message']?.toString() ?? '备份失败');
+    if (act == null || act == 'cancel' || !context.mounted) return;
+    if (act == 'backup') {
+      final r = await Native.mbrBackupAsync();
+      if (!context.mounted) return;
+      if (r['success'] != true) {
+        _toolsAlert(context, Icons.save_rounded, 'MBR 备份', r['message']?.toString() ?? '备份失败');
+        return;
+      }
+      final d = (r['data'] as Map?)?.cast<String, dynamic>() ?? {};
+      _toolsAlert(
+        context,
+        Icons.save_rounded,
+        'MBR 备份完成',
+        '已备份到：${d['backup'] ?? '-'}\n512 字节 SHA-256：${d['sha256'] ?? '-'}\n引导签名 0x55AA：${d['boot_signature_valid'] == true ? '正常' : '异常（可能不是标准 MBR）'}',
+      );
       return;
     }
-    final d = (r['data'] as Map?)?.cast<String, dynamic>() ?? {};
-    var body = '已备份到：${d['backup'] ?? '-'}\n512 字节 SHA-256：${d['sha256'] ?? '-'}\n引导签名 0x55AA：${d['boot_signature_valid'] == true ? '正常' : '异常（可能不是标准 MBR）'}';
-    if (repair == true) {
-      final rr = await Native.mbrRepairAsync();
-      if (!context.mounted) return;
-      final rd = (rr['data'] as Map?)?.cast<String, dynamic>() ?? {};
-      body += '\n\n修复结果：${rd['repaired'] == true ? '成功' : '失败'}\n${rd['detail'] ?? ''}\n${rd['note'] ?? ''}';
-    }
-    _toolsAlert(context, Icons.save_rounded, 'MBR 备份 / 修复结果', body);
+    final rr = await Native.mbrRepairAsync();
+    if (!context.mounted) return;
+    final rd = (rr['data'] as Map?)?.cast<String, dynamic>() ?? {};
+    final bk = (rd['backup'] as Map?)?.cast<String, dynamic>() ?? {};
+    _toolsAlert(
+      context,
+      Icons.save_rounded,
+      'MBR 修复结果',
+      rr['success'] == true
+          ? '修复：${rd['repaired'] == true ? '成功' : '失败'}\n修复前备份：${bk['backup'] ?? '-'}\n${rd['detail'] ?? ''}\n${rd['note'] ?? ''}'
+          : (rr['message']?.toString() ?? '修复失败'),
+    );
   }
 
   Future<void> _fileAssocRepair(BuildContext context) async {
