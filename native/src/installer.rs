@@ -963,6 +963,19 @@ pub extern "C" fn ensure_elevated(buf: *mut u8, len: usize) -> i32 {
     })
 }
 
+/// cmd.exe 不认 Rust `Path::canonicalize()` 产生的 `\\?\` 扩展长度前缀；
+/// 直接拼进 del/rmdir 会导致命令返回失败，卸载后 exe/dll 全部残留。
+fn cmd_path(p: &Path) -> String {
+    let s = p.to_string_lossy();
+    if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{rest}")
+    } else if let Some(rest) = s.strip_prefix(r"\\?\") {
+        rest.to_string()
+    } else {
+        s.to_string()
+    }
+}
+
 #[cfg(windows)]
 fn spawn_self_cleanup(self_exe: &Path, app: &Path) {
     use std::os::windows::process::CommandExt;
@@ -974,8 +987,8 @@ fn spawn_self_cleanup(self_exe: &Path, app: &Path) {
     const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
     let line = format!(
         r#"ping -n 3 127.0.0.1 >nul & del /f /q "{}" & rmdir /s /q "{}""#,
-        self_exe.display(),
-        app.display()
+        cmd_path(self_exe),
+        cmd_path(app)
     );
     let _ = std::process::Command::new("cmd")
         .args(["/c", line.as_str()])
@@ -1114,14 +1127,14 @@ pub extern "C" fn uninstall_run(
         // 三次还删不掉的（被杀软占着、或目录 ACL 只有管理员能改），
         // 登记到下次登录时再清，别留一个空壳目录让用户以为没卸干净。
         if app.exists() {
-            let pstr = app.to_string_lossy().to_string();
+            let pstr = cmd_path(&app);
             // RunOnce 的值最终交给 cmd 执行：路径里出现 " 或 % 就可能跳出引号 / 变量展开；
             // ^ & | < > 和控制字符也一并拒绝，少一个解析口子。
             let cmd_safe = !pstr
                 .chars()
                 .any(|c| matches!(c, '"' | '%' | '^' | '&' | '|' | '<' | '>') || c.is_control());
             if cmd_safe {
-                let line = format!("cmd /c rmdir /s /q \"{}\"", app.display());
+                let line = format!("cmd /c rmdir /s /q \"{pstr}\"");
                 let _ = crate::proc::cmd("reg")
                     .args([
                         "add",
