@@ -10,6 +10,7 @@
 // 说明：WFP 呼出驱动属于内核驱动，正式加载需要微软签名；测试时自签名 +
 // 开启测试签名（bcdedit /set testsigning on）后用 sc start QWGuardWfp 加载。
 
+#define NDIS630 1
 #include <ntddk.h>
 #include <ndis.h>
 #include <fwpsk.h>
