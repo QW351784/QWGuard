@@ -66,7 +66,7 @@ macOS：`app/macos/Runner/Info.plist` 增加 `FLTEnableImpeller=true`。
 
 `native/patches/windows7-runtime/` 提供 Win x64 的 Mutex/Condvar 运行时双路径：Win10/11 走 SRWLOCK/CONDITION_VARIABLE，旧系统走 CRITICAL_SECTION/信号量，函数通过 `GetProcAddress` 动态加载，避免静态导入导致旧系统加载失败。
 
-本轮已把补丁接进 `build-windows-task4.yml` 的正式 x64 构建：nightly + rust-src + `-Z build-std=std,panic_abort`，并在构建后检查 `toolkit_native.dll`、`qw_setup.exe` 导入表，禁止出现静态 SRW/CondVar 导入。
+本轮已把补丁接进 `build-windows-task4.yml` 的正式 x64 构建：nightly + rust-src + `-Z build-std=std,panic_abort`，并在构建后检查 `toolkit_native.dll`、`qw_setup.exe` 导入表，禁止出现静态 SRW/CondVar 导入。独立 runtime-sync 工作流 run `50660717402`（main `cf7cea6`）在 Windows runner 上通过：Win7 x64 MSVC 目标编译、导入检查与运行时测试全部成功；Win7/8.1 真机仍待验证。
 
 ## 卸载器修复与自清理验证
 
