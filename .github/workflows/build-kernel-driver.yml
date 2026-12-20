@@ -37,6 +37,10 @@ jobs:
           if errorlevel 1 exit /b 1
           link /nologo /DRIVER /SUBSYSTEM:NATIVE /ENTRY:DriverEntry /INTEGRITYCHECK /LIBPATH:kernel\wdk\c\Lib\10.0.26100.0\km\x64 /OUT:kernel\out\qwguard_kernel.sys /VERSION:10.0 kernel\out\qwguard_kernel.obj ntoskrnl.lib hal.lib BufferOverflowK.lib
           if errorlevel 1 exit /b 1
+          cl /nologo /c /GS- /W3 /O2 /D_AMD64_ /DAMD64 /D_WIN64 /D_KERNEL_MODE=1 /DNTDDI_VERSION=0x0A00000C /D_WIN32_WINNT=0x0A00 /I kernel\wdk\c\Include\10.0.26100.0\km /I kernel\wdk\c\Include\10.0.26100.0\shared /Fo:kernel\out\ kernel\qwguard_fs.c
+          if errorlevel 1 exit /b 1
+          link /nologo /DRIVER /SUBSYSTEM:NATIVE /ENTRY:DriverEntry /INTEGRITYCHECK /LIBPATH:kernel\wdk\c\Lib\10.0.26100.0\km\x64 /OUT:kernel\out\qwguard_fs.sys /VERSION:10.0 kernel\out\qwguard_fs.obj ntoskrnl.lib hal.lib BufferOverflowK.lib FltMgr.lib
+          if errorlevel 1 exit /b 1
           dir kernel\out
 
       - name: 自签名（测试用）
@@ -49,6 +53,8 @@ jobs:
           $signtool = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe' | Sort-Object FullName | Select-Object -Last 1
           & $signtool.FullName sign /fd sha256 /f kernel\out\qwguard_test.pfx /p qwguard kernel\out\qwguard_kernel.sys
           if ($LASTEXITCODE -ne 0) { throw 'signtool 失败' }
+          & $signtool.FullName sign /fd sha256 /f kernel\out\qwguard_test.pfx /p qwguard kernel\out\qwguard_fs.sys
+          if ($LASTEXITCODE -ne 0) { throw 'signtool fs 失败' }
           Get-AuthenticodeSignature kernel\out\qwguard_kernel.sys | Format-List Status, SignatureType, Subject
 
       - name: 上传产物
@@ -57,5 +63,7 @@ jobs:
           name: qwguard-kernel-x64
           path: |
             kernel/out/qwguard_kernel.sys
+            kernel/out/qwguard_fs.sys
             kernel/qwguard_kernel.inf
+            kernel/qwguard_fs.inf
             kernel/README.md

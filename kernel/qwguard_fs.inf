@@ -1,0 +1,46 @@
+; QWGuard 文件级 HIPS 微过滤驱动安装信息
+[Version]
+Signature="$WINDOWS NT$"
+Class=ActivityMonitor
+ClassGuid={b86dff51-a31e-4bac-b3cf-e8cfe75c9fc2}
+Provider=%ProviderName%
+DriverVer=12/20/2026,1.0.0.0
+
+[DestinationDirs]
+DefaultDestDir = 12
+QWGuardFs_Instances = 12
+
+[Manufacturer]
+%ProviderName%=QWGuard,NTamd64
+
+[QWGuard.NTamd64]
+%ServiceName%=QWGuardFs_Inst, QWGuardFs
+
+[QWGuardFs_Inst.NTamd64]
+CopyFiles = @qwguard_fs.sys
+AddReg = QWGuardFs_Inst_AddReg
+
+[QWGuardFs_Inst_AddReg]
+HKR,,"Altitude","328000"
+HKR,,"Flags",0x00010001,0
+
+[QWGuardFs_Inst.NTamd64.Services]
+AddService = QWGuardFs, 0x00000002, QWGuardFs_ServiceInstall
+
+[QWGuardFs_ServiceInstall]
+DisplayName = %ServiceName%
+ServiceType = 2
+StartType = 1
+ErrorControl = 1
+Group = "FSFilter Activity Monitor"
+ServiceBinary = %12%\qwguard_fs.sys
+AddReg = QWGuardFs_ServiceAddReg
+
+[QWGuardFs_ServiceAddReg]
+HKEY_LOCAL_MACHINE, "SYSTEM\CurrentControlSet\Services\QWGuardFs\Instances", 0x00000000, "DefaultInstance", 0x00000000, "QWGuardFs Instance"
+HKEY_LOCAL_MACHINE, "SYSTEM\CurrentControlSet\Services\QWGuardFs\Instances\QWGuardFs Instance", 0x00000000, "Altitude", 0x00000000, "328000"
+HKEY_LOCAL_MACHINE, "SYSTEM\CurrentControlSet\Services\QWGuardFs\Instances\QWGuardFs Instance", 0x00010001, "Flags", 0
+
+[Strings]
+ProviderName="QWGuard"
+ServiceName="QWGuard File HIPS Minifilter"
