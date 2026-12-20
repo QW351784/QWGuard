@@ -127,6 +127,11 @@ jobs:
           while ((Get-Date) -lt $deadline -and (Test-Path (Join-Path $dir "QWGuard.exe"))) {
             Start-Sleep -Seconds 2
           }
+          $cleanupLog = Join-Path $env:TEMP "qwguard_cleanup.log"
+          if (Test-Path $cleanupLog) {
+            Get-Content $cleanupLog -Raw | Write-Host
+            Copy-Item $cleanupLog (Join-Path $env:RUNNER_TEMP "qwguard_cleanup.log") -Force
+          }
           if (Test-Path (Join-Path $dir "QWGuard.exe")) {
             Get-ChildItem $dir -Force | Select-Object Name, Length | Format-Table | Out-String | Write-Host
             "TEMP=$env:TEMP TMP=$env:TMP"
