@@ -1482,6 +1482,7 @@ class _ScanPageState extends State<ScanPage> {
     final sec0 = Api.securitySettings();
     if (!context.mounted) return;
     var rtOn = ((rt0['data'] as Map?)?['enabled']) == true;
+    var rtBlock = ((rt0['data'] as Map?)?['block_enabled']) == true;
     var kOn = ((ks0['data'] as Map?)?['available']) == true;
     var kVer = ((ks0['data'] as Map?)?['version'])?.toString() ?? '-';
     var kHips = ((ks0['data'] as Map?)?['hips_enabled']) == true;
@@ -1537,6 +1538,18 @@ class _ScanPageState extends State<ScanPage> {
                     title: const Text('实时防护', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                     subtitle: const Text('轮询新进程/启动项/驱动并记录事件', style: TextStyle(fontSize: 11)),
                     value: rtOn, onChanged: busy ? null : (v) => toggleRt(v),
+                  ),
+                  SwitchListTile(
+                    dense: true, contentPadding: EdgeInsets.zero,
+                    title: const Text('实时行为拦截（自动结束高危进程）', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                    subtitle: const Text('默认关闭；开启后实时防护对评分≥6的新进程执行 taskkill /F（需管理员权限，可能误伤）', style: TextStyle(fontSize: 11)),
+                    value: rtBlock,
+                    onChanged: busy ? null : (v) async {
+                      setS(() => busy = true);
+                      final r = await Native.realtimeSetBlockAsync(v);
+                      rtBlock = (r['success'] == true) ? v : rtBlock;
+                      if (ctx.mounted) setS(() => busy = false);
+                    },
                   ),
                   SwitchListTile(
                     dense: true, contentPadding: EdgeInsets.zero,

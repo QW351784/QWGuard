@@ -141,6 +141,8 @@ class Native {
       Isolate.run(() => _str1('kernel_set_rules', names, cap: 8192));
   static Future<Map<String, dynamic>> kernelProtectSelfAsync() =>
       Isolate.run(() => _callBuf('kernel_protect_self', cap: 8192) ?? <String, dynamic>{});
+  static Future<Map<String, dynamic>> realtimeSetBlockAsync(bool on) =>
+      Isolate.run(() => _str1('realtime_set_block', on ? 'on' : 'off', cap: 4096));
   static Future<Map<String, dynamic>> kernelSetHipsAsync(bool on) =>
       Isolate.run(() => _str1('kernel_set_hips', on ? 'on' : 'off', cap: 8192));
 

@@ -3049,6 +3049,7 @@ pub extern "C" fn ai_search(path: *const c_char, buf: *mut u8, len: usize) -> i3
 // 只做「新进程起来时按文件名规则 + 路径特征打分」，命中就记事件，
 // 不主动杀进程（误杀成本太高）。线程 3 秒一轮，本身几乎不吃 CPU。
 static RT_ON: AtomicBool = AtomicBool::new(false);
+static RT_BLOCK: AtomicBool = AtomicBool::new(false);
 static RT_STATE: OnceLock<Mutex<RtState>> = OnceLock::new();
 
 struct RtState {
@@ -3096,7 +3097,7 @@ fn rt_loop() {
             sysinfo::ProcessRefreshKind::new().with_exe(sysinfo::UpdateKind::OnlyIfNotSet),
         );
         let now = crate::util::now_millis();
-        let mut fresh: Vec<(String, String, String)> = Vec::new();
+        let mut fresh: Vec<(u32, String, String, String)> = Vec::new();
         {
             let mut st = rt_state().lock().unwrap_or_else(|e| e.into_inner());
             st.checks += 1;
@@ -3116,14 +3117,14 @@ fn rt_loop() {
                 }
                 let name = p.name().to_string();
                 let cmdline = p.cmd().iter().map(|x| x.to_string()).collect::<Vec<_>>().join(" ");
-                fresh.push((name, exe, cmdline));
+                fresh.push((pid, name, exe, cmdline));
             }
             // 进程退出要清理，不然 seen 会一直涨
             let alive: std::collections::HashSet<u32> =
                 sys.processes().keys().map(|p| p.as_u32()).collect();
             st_ptr.seen.retain(|k, _| alive.contains(k));
         }
-        for (name, exe, cmdline) in fresh {
+        for (pid, name, exe, cmdline) in fresh {
             let mut score = 0u32;
             let mut category = "进程".to_string();
             let mut detail = exe.clone();
@@ -3159,6 +3160,16 @@ fn rt_loop() {
                 }
             }
             if score > 0 {
+                let mut killed = false;
+                if RT_BLOCK.load(Ordering::Relaxed) && score >= 6 && cfg!(windows) {
+                    let _ = crate::proc::cmd("taskkill")
+                        .args(["/F", "/PID", &pid.to_string()])
+                        .output();
+                    killed = true;
+                    detail = format!("{detail} [已自动结束 PID {pid}]");
+                    category = "拦截".to_string();
+                }
+                let _ = killed;
                 let mut st = rt_state().lock().unwrap_or_else(|e| e.into_inner());
                 if st.events.len() >= 200 {
                     st.events.pop_front();
@@ -3367,6 +3378,17 @@ pub extern "C" fn realtime_stop(buf: *mut u8, len: usize) -> i32 {
     })
 }
 
+/// 设置实时行为拦截：开启后对评分 >=6 的新进程自动结束（需管理员权限）。
+#[no_mangle]
+pub extern "C" fn realtime_set_block(arg: *const c_char, buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        let raw = cstr(arg).unwrap_or_default().trim().to_ascii_lowercase();
+        let on = matches!(raw.as_str(), "on" | "1" | "true" | "enable");
+        RT_BLOCK.store(on, Ordering::Relaxed);
+        ok(buf, len, if on { "实时行为拦截已开启" } else { "实时行为拦截已关闭" }, serde_json::json!({ "block_enabled": on }))
+    })
+}
+
 /// 实时防护状态 + 最近事件（最多 50 条）
 #[no_mangle]
 pub extern "C" fn realtime_status(buf: *mut u8, len: usize) -> i32 {
@@ -3387,6 +3409,7 @@ pub extern "C" fn realtime_status(buf: *mut u8, len: usize) -> i32 {
             "实时防护状态",
             serde_json::json!({
                 "enabled": RT_ON.load(Ordering::Relaxed),
+                "block_enabled": RT_BLOCK.load(Ordering::Relaxed),
                 "checks": st.checks,
                 "watched": st.seen.len(),
                 "events": events,

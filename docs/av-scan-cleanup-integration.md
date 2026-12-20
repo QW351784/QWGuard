@@ -95,3 +95,4 @@
 - 实时防护扩展：每轮轮询新增 60 秒一次的 U 盘 autorun.inf 新增检测、摄像头/麦克风 LastUsedTimeStart 变化事件、桌面/文档/图片 60 秒内批量改写（疑似勒索）告警，写入实时事件流。
 - **内核注册表防护（HIPS）**：驱动 1.2.0 新增 `CmRegisterCallbackEx` 回调，可拦截对 `CurrentVersion\Run`、`RunOnce`、`Policies\Explorer\Run`、`Winlogon`、`Image File Execution Options`、`Browser Helper Objects` 的写值/删值/删键，命中返回 `STATUS_ACCESS_DENIED`；`IOCTL 0x815 SET_HIPS` 开关默认关闭，`GET_STATS.Reserved` 返回拦截计数；防护开关中心新增“内核注册表防护（HIPS）”开关。
 - 实时防护增强：每 60 秒执行反注入扫描并把新增的可疑模块/AppCertDlls/用户级 AppInit 写入实时事件（分类「注入」）；同时对新进程命令行做行为启发式（编码 PowerShell、FromBase64String、mshta、scrobj、certutil 下载、删除卷影等），命中记「行为」事件，不主动结束进程。
+- 实时行为拦截：新增 `realtime_set_block`（`RT_BLOCK` 开关，默认关）；开启后实时防护对评分≥6的新进程调用 `taskkill /F /PID` 结束并记录「拦截」事件；防护开关中心新增对应开关与说明（可能误伤，需管理员）。
