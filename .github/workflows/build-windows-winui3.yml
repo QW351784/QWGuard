@@ -3,9 +3,13 @@ name: Build Windows WinUI3 shell
 on:
   push:
     branches:
+      - main
       - feat/rust-flutter-multiplatform
     paths:
       - "shells/windows-winui3/**"
+      - "shells/shared/**"
+      - "native/src/**"
+      - "native/Cargo.toml"
       - ".github/workflows/build-windows-winui3.yml"
   workflow_dispatch:
 

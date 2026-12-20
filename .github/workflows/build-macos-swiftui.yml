@@ -3,9 +3,13 @@ name: Build macOS SwiftUI shell
 on:
   push:
     branches:
+      - main
       - feat/rust-flutter-multiplatform
     paths:
       - "shells/macos-swiftui/**"
+      - "shells/shared/**"
+      - "native/src/**"
+      - "native/Cargo.toml"
       - ".github/workflows/build-macos-swiftui.yml"
   workflow_dispatch:
 

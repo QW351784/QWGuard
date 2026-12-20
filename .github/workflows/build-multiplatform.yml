@@ -3,8 +3,15 @@ name: Build Rust + Flutter multi-platform
 on:
   push:
     branches:
+      - main
       - feat/rust-flutter-multiplatform
     paths:
+      - 'app/**'
+      - 'native/**'
+      - 'installer/linux/**'
+      - 'installer/macos/**'
+      - 'platform/**'
+      - 'tools/validate_profiles.py'
       - '.github/workflows/build-multiplatform.yml'
   workflow_dispatch:
 
@@ -58,6 +65,12 @@ jobs:
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Setup Rust nightly + rust-src (Windows x64 双路径补丁)
+        if: matrix.platform == 'windows'
+        uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: rust-src
+
       - name: Install Linux desktop dependencies
         if: matrix.platform == 'linux'
         run: |
@@ -70,7 +83,38 @@ jobs:
           flutter config --enable-linux-desktop
           flutter config --enable-macos-desktop
 
+      - name: Apply windows7-runtime sync patch（仅 Windows x64）
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          $src = Join-Path (rustc +nightly --print sysroot) 'lib\rustlib\src\rust\library\std\src\sys\sync'
+          if (-not (Test-Path (Join-Path $src 'mutex\windows7.rs'))) { throw "rust-src missing: $src" }
+          Copy-Item 'native\patches\windows7-runtime\mutex_windows7.rs' (Join-Path $src 'mutex\windows7.rs') -Force
+          Copy-Item 'native\patches\windows7-runtime\condvar_windows7.rs' (Join-Path $src 'condvar\windows7.rs') -Force
+          Write-Host "std sync patch applied: $src"
+
+      - name: Build Rust core（Windows x64 为双路径 build-std）
+        if: matrix.platform == 'windows'
+        working-directory: native
+        run: cargo +nightly build --release --locked --target x86_64-pc-windows-msvc -Z build-std=std,panic_abort
+
+      - name: Verify patched runtime imports（Windows x64）
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          $dumpbin = Get-ChildItem "${env:ProgramFiles}\Microsoft Visual Studio" -Recurse -Filter dumpbin.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $dumpbin) { throw 'dumpbin.exe not found' }
+          $badPattern = 'AcquireSRWLock|ReleaseSRWLock|TryAcquireSRWLock|SleepConditionVariable|WakeConditionVariable|WakeAllConditionVariable|InitializeConditionVariable'
+          foreach ($name in @('toolkit_native.dll', 'qw_setup.exe')) {
+            $exe = Join-Path 'native\target\x86_64-pc-windows-msvc\release' $name
+            if (-not (Test-Path $exe)) { throw "missing $exe" }
+            $bad = & $dumpbin.FullName /imports $exe | Select-String -Pattern $badPattern
+            if ($bad) { $bad; throw "static SRW/CondVar import found in $name" }
+            Write-Host "import check passed: $name"
+          }
+
       - name: Build Rust core
+        if: matrix.platform != 'windows'
         working-directory: native
         run: cargo build --release --locked
 
@@ -99,6 +143,19 @@ jobs:
             [ -f native/target/release/qw_mcp ] && cp native/target/release/qw_mcp "$APP/Contents/MacOS/" || true
           fi
           ls -la app/build || true
+
+      - name: Stage Windows x64 native libs into bundle
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          $rel = "app\build\windows\x64\runner\Release"
+          if (-not (Test-Path $rel)) { throw "Windows Release dir missing: $rel" }
+          $rustRel = "native\target\x86_64-pc-windows-msvc\release"
+          Copy-Item "$rustRel\toolkit_native.dll" $rel -Force
+          if (Test-Path "$rustRel\qw_mcp.exe") { Copy-Item "$rustRel\qw_mcp.exe" $rel -Force }
+          Copy-Item "installer\detect-render.ps1" $rel -Force
+          if (Test-Path "vendor\runtime") { Copy-Item "vendor\runtime" -Destination (Join-Path $rel "runtime") -Recurse -Force }
+          Get-ChildItem $rel | Select-Object Name, Length
 
       - name: Package Linux (tar.gz + deb)
         if: matrix.platform == 'linux'
@@ -132,3 +189,4 @@ jobs:
           path: |
             app/build
             native/target/release
+            native/target/x86_64-pc-windows-msvc/release

@@ -3,6 +3,7 @@ name: Build Linux GTK4 shell
 on:
   push:
     branches:
+      - main
       - feat/rust-flutter-multiplatform
     paths:
       - "shells/linux-gtk4/**"

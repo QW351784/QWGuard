@@ -3,8 +3,13 @@ name: Build Linux ARM64
 on:
   push:
     branches:
+      - main
       - feat/rust-flutter-multiplatform
     paths:
+      - "app/**"
+      - "native/**"
+      - "installer/linux/**"
+      - "vendor/**"
       - ".github/workflows/build-linux-arm64.yml"
   workflow_dispatch:
 

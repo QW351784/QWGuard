@@ -3,8 +3,14 @@ name: Build Windows ARM64
 on:
   push:
     branches:
+      - main
       - feat/rust-flutter-multiplatform
     paths:
+      - "app/**"
+      - "native/src/**"
+      - "native/Cargo.toml"
+      - "installer/**"
+      - "vendor/**"
       - ".github/workflows/build-windows-arm64.yml"
   workflow_dispatch:
 
