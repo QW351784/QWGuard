@@ -1,12 +1,25 @@
 # QWGuard 多平台构建矩阵
 
-更新时间：2026-12-19（版本 1.4.0）
+更新时间：2026-12-20（版本 1.4.0，最新验证 commit `4b5ab2e`）
 
-## 1.4.0 状态（由 1.3.0 升级，基线 commit 4d0abbd）
+## 1.4.0 最新验收（2026-12-20，commit `4b5ab2e`）
+
+- 多平台工作流已改为 main 分支相关路径自动触发；推送后 8 路构建全部成功：
+  - `50636395341` Build Rust + Flutter multi-platform（Windows x64、Linux x64、macOS x64/ARM64）
+  - `50636395277` Build Windows ARM64
+  - `50636395241` Build Linux ARM64
+  - `50636395294` Build Windows WinUI3 shell（x64/ARM64）
+  - `50636395315` Build Linux GTK4 shell（x64/ARM64）
+  - `50636395209` Build macOS SwiftUI shell（x64/ARM64）
+  - `50636395369` Build Windows；`50636395271` Build Windows task4 installer
+- 修复 `qw_setup.rs` 渲染探测未加 `cfg(windows)` 导致 Linux/macOS 无法编译的问题；`build-multiplatform.yml` 的 Windows x64 已接入 Rust std 双路径补丁并校验导入表。
+- Flutter 日韩首页 26 个缺失词条已补齐；WinUI3、SwiftUI 首次启动改为按系统区域自动选语言，Flutter 未知区域回落英文。
+
+## 1.4.0 基础状态（由 1.3.0 升级，基线 commit 4d0abbd）
 
 - 六平台矩阵（Windows x64/ARM64、Linux x64/ARM64、macOS x64/ARM64）四路构建全部成功；XP x64 纯 Rust 核心构建成功。
 - 源码备份：标签 `backup/1.3.0-src-20261219`、分支 `backup/1.3.0-src` 均指向 `4d0abbd`。
-- Rust std 双路径补丁只接入 Windows x64 的 `build-windows.yml` / `build-windows-task4.yml` / `build-windows-runtime.yml`；Windows ARM64、Linux、macOS 工作流不应用补丁，保留无补丁版标准库。
+- Rust std 双路径补丁只接入 Windows x64 的 `build-windows.yml` / `build-windows-task4.yml` / `build-windows-runtime.yml` / `build-multiplatform.yml`；Windows ARM64、Linux、macOS 工作流不应用补丁，保留无补丁版标准库。
 - 交付：3 个直出 exe + 5 个 7z（`-mx=9` 固实压缩），已取消 zip 交付。
 
 ## 1.2.0 构建记录
