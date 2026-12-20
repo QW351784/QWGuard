@@ -110,10 +110,8 @@ pub extern "C" fn single_instance(buf: *mut u8, len: usize) -> i32 {
 }
 
 
-/// 主窗口的圆角由 runner 用 SetWindowRgn 裁成连续曲率 squircle；
-/// 这里只负责把 Win11 的 DWM 正圆角关掉，避免它盖在自定义形状上。
-/// 不再写 DWMWA_BORDER_COLOR：边框由 Flutter 的 squircle 描边负责，
-/// DWM 那条边在部分驱动上会时有时无。
+/// 主窗口圆角交给 Win11 原生 DWM 圆角（DWMWCP_ROUND）。
+/// 不再调用 SetWindowRgn：真机验收发现它会让 Impeller D3D12 只绘制左侧一部分。
 #[no_mangle]
 pub extern "C" fn set_window_corners(title: *const c_char, buf: *mut u8, len: usize) -> i32 {
     crate::ffi_guard!(buf, len, {
@@ -140,8 +138,8 @@ pub extern "C" fn set_window_corners(title: *const c_char, buf: *mut u8, len: us
             let hwnd = unsafe { FindWindowW(PCWSTR::null(), PCWSTR(title_w.as_ptr())) };
             match hwnd {
                 Ok(h) => {
-                    // DWMWCP_DONOTROUND：不要让 DWM 再套一层正圆角。
-                    let pref: i32 = 1;
+                    // DWMWCP_ROUND：使用 DWM 原生圆角，避免 SetWindowRgn 裁剪。
+                    let pref: i32 = 2;
                     let _ = unsafe {
                         DwmSetWindowAttribute(
                             h.0 as isize,

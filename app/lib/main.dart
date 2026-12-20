@@ -502,17 +502,9 @@ class _ShellState extends State<Shell>
   Timer? _tickerTimer;
   int _tickCount = 0;
   Timer? _idleTimer;
-  Timer? _freezeTimer;
   Timer? _usbWatch;
   Set<String> _usbSeen = {};
   bool _idle = false;
-
-  /// 静止后是否已经把引擎的帧回调摘掉。
-  /// 只摘 onBeginFrame/onDrawFrame，不动渲染表面和窗口本身：唤醒时把原回调
-  /// 挂回去、请求一帧就能继续出画，不用重建窗口。这是空闲 GPU 落到 0 的硬手段。
-  bool _framesOff = false;
-  void Function(Duration)? _savedBeginFrame;
-  void Function()? _savedDrawFrame;
 
   /// OOBE 交棒给主界面的那一段，照 HyperCeiler 的 provision 动画抄的参数：
   /// enter_home_anim：缩放 1.3 → 1.0、619ms、spring(damping 0.65, response 0.55s)；
@@ -617,12 +609,6 @@ class _ShellState extends State<Shell>
     _clock.stop();
     _tickerTimer?.cancel();
     _idleTimer?.cancel();
-    _freezeTimer?.cancel();
-    // 冻结状态下退出：必须把帧回调挂回去，否则引擎会带着空回调卸载。
-    if (_framesOff) {
-      _framesOff = false;
-      _restoreFrameCallbacks();
-    }
     _usbWatch?.cancel();
     for (final a in Ui.anims) {
       Ui.on(a.key).removeListener(_rebuild);
@@ -647,7 +633,6 @@ class _ShellState extends State<Shell>
   ///
   /// 用户刚操作过：恢复全局时钟，并把「静止」倒计时重置为 1.2 秒。
   void _wakeAnim() {
-    _unfreezeFrames();
     _idleTimer?.cancel();
     if (_idle) {
       _idle = false;
@@ -664,51 +649,13 @@ class _ShellState extends State<Shell>
       _syncTicker();
       if (mounted) setState(() {});
       _applyMaterial();
-      _freezeFramesSoon();
     });
   }
 
-  /// 静止后再等 300ms：让「落纯色」这一帧真正呈现，再把引擎帧回调摘掉。
-  /// 不这么做的话最后一帧会被吞掉，用户会看到半透明残影。
-  ///
-  /// 只摘 onBeginFrame/onDrawFrame，不碰窗口和渲染表面：
-  /// 引擎没有 begin-frame 就不会按刷新率 raster，空闲 GPU 才能真降到 0；
-  /// 唤醒时原样挂回，紧接着 scheduleFrame 就能继续画。
-  void _freezeFramesSoon() {
-    _freezeTimer?.cancel();
-    _freezeTimer = Timer(const Duration(milliseconds: 300), () {
-      if (!mounted || !_idle || _framesOff) return;
-      final dispatcher = PlatformDispatcher.instance;
-      _savedBeginFrame = dispatcher.onBeginFrame;
-      _savedDrawFrame = dispatcher.onDrawFrame;
-      if (_savedBeginFrame == null) return;
-      _framesOff = true;
-      dispatcher.onBeginFrame = null;
-      dispatcher.onDrawFrame = null;
-    });
-  }
-
-  void _restoreFrameCallbacks() {
-    final dispatcher = PlatformDispatcher.instance;
-    // 期间系统 lifecycle 可能已经把回调重挂回去，这里只在真的空着时补。
-    if (_savedBeginFrame != null) {
-      dispatcher.onBeginFrame ??= _savedBeginFrame;
-      dispatcher.onDrawFrame ??= _savedDrawFrame;
-    }
-    _savedBeginFrame = null;
-    _savedDrawFrame = null;
-    SchedulerBinding.instance.scheduleFrame();
-  }
-
-  void _unfreezeFrames() {
-    _freezeTimer?.cancel();
-    if (!_framesOff) return;
-    _framesOff = false;
-    _restoreFrameCallbacks();
-    SchedulerBinding.instance.ensureVisualUpdate();
-  }
-
-  /// 最小化/失焦：不等 600ms，立刻进静止并停帧。
+  /// 静止时只停全局装饰时钟并隐藏动态层，不摘引擎帧回调。
+  /// 之前摘 onBeginFrame/onDrawFrame 会让 OOBE 转场和 _reveal 白光停在半路：
+  /// 真机表现为 OOBE 圆环不动、进入主界面后白蒙层一直不消失。
+  /// 最小化/失焦：不等 600ms，立刻进静止并停全局装饰时钟。
   void _enterIdleNow() {
     _idleTimer?.cancel();
     if (!_idle) {
@@ -717,7 +664,6 @@ class _ShellState extends State<Shell>
       _syncTicker();
       if (mounted) setState(() {});
     }
-    _freezeFramesSoon();
   }
 
   void _syncTicker() {
