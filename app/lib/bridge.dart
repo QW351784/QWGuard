@@ -139,6 +139,12 @@ class Native {
       Isolate.run(() => _callBuf('kernel_clear', cap: 2048) ?? <String, dynamic>{});
   static Future<Map<String, dynamic>> kernelSetRulesAsync(String names) =>
       Isolate.run(() => _str1('kernel_set_rules', names, cap: 8192));
+  static Future<Map<String, dynamic>> fsHipsStatusAsync() =>
+      Isolate.run(() => _callBuf('fs_hips_status', cap: 131072) ?? <String, dynamic>{});
+  static Future<Map<String, dynamic>> fsHipsConfigAsync(String req) =>
+      Isolate.run(() => _str1('fs_hips_config', req, cap: 131072));
+  static Future<Map<String, dynamic>> fsHipsDriverAsync(String action) =>
+      Isolate.run(() => _str1('fs_hips_driver', jsonEncode({'action': action}), cap: 131072));
   static Future<Map<String, dynamic>> kernelProtectSelfAsync() =>
       Isolate.run(() => _callBuf('kernel_protect_self', cap: 8192) ?? <String, dynamic>{});
   static Future<Map<String, dynamic>> realtimeSetBlockAsync(bool on) =>

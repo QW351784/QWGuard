@@ -1479,6 +1479,7 @@ class _ScanPageState extends State<ScanPage> {
   Future<void> _protectionCenter(BuildContext context) async {
     final rt0 = await Native.realtimeStatusAsync();
     final ks0 = await Native.kernelStatusAsync();
+    final fs0 = await Native.fsHipsStatusAsync();
     final sec0 = Api.securitySettings();
     if (!context.mounted) return;
     var rtOn = ((rt0['data'] as Map?)?['enabled']) == true;
@@ -1486,6 +1487,9 @@ class _ScanPageState extends State<ScanPage> {
     var kOn = ((ks0['data'] as Map?)?['available']) == true;
     var kVer = ((ks0['data'] as Map?)?['version'])?.toString() ?? '-';
     var kHips = ((ks0['data'] as Map?)?['hips_enabled']) == true;
+    var fsOn = ((fs0['data'] as Map?)?['available']) == true && ((fs0['data'] as Map?)?['enabled']) == true;
+    var fsOnline = ((fs0['data'] as Map?)?['available']) == true;
+    var fsRules = (((fs0['data'] as Map?)?['rules'] as List?) ?? const []).map((e) => e.toString()).toList();
     final sd0 = (sec0['success'] == true && sec0['data'] is Map) ? (sec0['data'] as Map).cast<String, dynamic>() : <String, dynamic>{};
     var cloudOn = sd0['cloud_enabled'] == true;
     var netOn = sd0['scan_network_drives'] == true;
@@ -1567,6 +1571,37 @@ class _ScanPageState extends State<ScanPage> {
                       final r = await Native.kernelSetHipsAsync(v);
                       kHips = (r['success'] == true) ? v : kHips;
                       note = r['message']?.toString() ?? (kHips ? '已开启内核注册表防护' : '已关闭内核注册表防护');
+                      if (ctx.mounted) setS(() => busy = false);
+                    },
+                  ),
+                  SwitchListTile(
+                    dense: true, contentPadding: EdgeInsets.zero,
+                    title: Text('文件级 HIPS（Minifilter 驱动${fsOnline ? ' 1.0.0' : ''}）', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                    subtitle: const Text('拦截对文档/桌面/图片等受保护目录的写入、删除、重命名和覆盖；关闭仅停用规则不卸载驱动', style: TextStyle(fontSize: 11)),
+                    value: fsOn,
+                    onChanged: busy ? null : (v) async {
+                      setS(() => busy = true);
+                      if (v) {
+                        if (!fsOnline) {
+                          final r = await Native.fsHipsDriverAsync('install');
+                          final dd = (r['data'] as Map?)?.cast<String, dynamic>() ?? {};
+                          fsOnline = dd['online'] == true;
+                          if (dd['rules'] is List) fsRules = (dd['rules'] as List).map((e) => e.toString()).toList();
+                          note = r['message']?.toString() ?? '';
+                        } else {
+                          final r = await Native.fsHipsConfigAsync(jsonEncode({'rules': fsRules, 'defaults': fsRules.isEmpty, 'enabled': true}));
+                          note = r['message']?.toString() ?? '';
+                        }
+                        final st = await Native.fsHipsStatusAsync();
+                        final sd = (st['data'] as Map?)?.cast<String, dynamic>() ?? {};
+                        fsOnline = sd['available'] == true;
+                        fsOn = fsOnline && sd['enabled'] == true;
+                        if (sd['rules'] is List) fsRules = (sd['rules'] as List).map((e) => e.toString()).toList();
+                      } else {
+                        final r = await Native.fsHipsConfigAsync(jsonEncode({'rules': fsRules, 'enabled': false}));
+                        note = r['success'] == true ? '已关闭文件级 HIPS 规则（驱动保持加载）' : (r['message']?.toString() ?? '关闭失败');
+                        fsOn = r['success'] == true ? false : fsOn;
+                      }
                       if (ctx.mounted) setS(() => busy = false);
                     },
                   ),
@@ -3480,6 +3515,7 @@ class _ToolsPageState extends State<ToolsPage> {
     ('文档快照恢复', Icons.restore_rounded, '从最新一次文档防勒索备份还原到原路径', '磁盘与文件'),
     ('U 盘 autorun 清理', Icons.usb_rounded, '扫描/清理可移动盘 autorun.inf，清理前备份内容', '网络与安全'),
     ('网络访问拦截（WFP）', Icons.security_rounded, '用 Windows 防火墙/WFP 拦截指定程序或 IP 的出站访问', '网络与安全'),
+    ('文件保护（内核 HIPS）', Icons.folder_special_rounded, 'Minifilter 驱动拦截文档目录的写入/删除/重命名', '网络与安全'),
     ('注册表清理', Icons.settings_rounded, '清无效项，动手前先备份', '磁盘与文件'),
     ('网络诊断', Icons.wifi_rounded, '测连通性、看端口占用', '网络与安全'),
     ('去除快捷方式小箭头', Icons.shortcut_rounded, '可逆，再点一次恢复', '外观与维护'),
@@ -3609,6 +3645,9 @@ class _ToolsPageState extends State<ToolsPage> {
         break;
       case '网络访问拦截（WFP）':
         await _netBlock(context);
+        break;
+      case '文件保护（内核 HIPS）':
+        await _fsHipsPanel(context);
         break;
       case '环境自检':
         final r = Api.envCheck();
@@ -5123,6 +5162,47 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     }
     b.writeln(d['note'] ?? '');
     _toolsAlert(context, Icons.usb_rounded, 'U 盘 autorun 防护', b.toString());
+  }
+
+  Future<void> _fsHipsPanel(BuildContext context) async {
+    final st = await Native.fsHipsStatusAsync();
+    if (!context.mounted) return;
+    final d = (st['data'] as Map?)?.cast<String, dynamic>() ?? {};
+    final rules = ((d['rules'] as List?) ?? const []).map((e) => e.toString()).toList();
+    final online = d['available'] == true;
+    final act = await showDialog<String>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('文件保护（内核 HIPS）', style: TextStyle(fontSize: 16)),
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
+            child: Text(online
+                ? '驱动在线｜规则${d['enabled'] == true ? '已启用' : '已停用'}｜已拦截 ${d['total_blocked'] ?? 0} 次\n受保护目录：${rules.isEmpty ? '（空）' : rules.join('；')}'
+                : '驱动未加载。安装为测试自签名微过滤驱动，需管理员权限与测试签名模式；默认保护 文档/桌面/图片/公共文档（只读打开不受影响）。',
+                style: TextStyle(fontSize: 12, color: Theme.of(ctx).hintColor)),
+          ),
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'install'), child: const Text('安装并启用（默认文档目录）')),
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'enable'), child: const Text('启用已保存规则')),
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'disable'), child: const Text('关闭规则（驱动保持加载）')),
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'uninstall'), child: const Text('卸载驱动')),
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'cancel'), child: const Text('取消')),
+        ],
+      ),
+    );
+    if (act == null || act == 'cancel' || !context.mounted) return;
+    Map<String, dynamic> r;
+    if (act == 'install') {
+      r = await Native.fsHipsDriverAsync('install');
+    } else if (act == 'uninstall') {
+      r = await Native.fsHipsDriverAsync('uninstall');
+    } else if (act == 'enable') {
+      r = await Native.fsHipsConfigAsync(jsonEncode({'rules': rules, 'defaults': rules.isEmpty, 'enabled': true}));
+    } else {
+      r = await Native.fsHipsConfigAsync(jsonEncode({'rules': rules, 'enabled': false}));
+    }
+    if (!context.mounted) return;
+    _toolsAlert(context, Icons.folder_special_rounded, '文件保护（内核 HIPS）', r['message']?.toString() ?? '操作完成');
   }
 
   Future<void> _netBlock(BuildContext context) async {

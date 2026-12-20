@@ -4163,6 +4163,238 @@ try {{
     })
 }
 
+// ================= 文件级 HIPS（\\.\QWGuardFs Minifilter） =================
+const QW_FS_IOCTL_GET_STATS: u32 = 0x0022_6080;
+const QW_FS_IOCTL_SET_RULES: u32 = 0x0022_A084;
+const QW_FS_IOCTL_SET_ENABLED: u32 = 0x0022_A088;
+const QW_FS_IOCTL_CLEAR: u32 = 0x0022_A08C;
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct QwFsStats {
+    total_blocked: u64,
+    rule_count: u32,
+    enabled: u32,
+    driver_version: u32,
+    reserved: u32,
+}
+
+#[repr(C)]
+struct QwFsRules {
+    count: u32,
+    reserved: u32,
+    paths: [[u16; 260]; 32],
+}
+
+fn qw_fs_driver_path() -> String {
+    let sys = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into());
+    format!("{}\\System32\\drivers\\qwguard_fs.sys", sys)
+}
+
+fn fs_hips_cfg_path() -> PathBuf {
+    crate::ext::cfg_dir().join("fs_hips.json")
+}
+
+fn fs_hips_saved_rules() -> Vec<String> {
+    fs::read_to_string(fs_hips_cfg_path())
+        .ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .and_then(|v| v.get("rules").and_then(|x| x.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect()))
+        .unwrap_or_default()
+}
+
+fn fs_hips_save_rules(rules: &[String], enabled: bool) {
+    let _ = fs::write(fs_hips_cfg_path(), serde_json::json!({"rules": rules, "enabled": enabled}).to_string());
+}
+
+fn fs_hips_apply(rules: &[String], enabled: bool) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        let h = kdrv::open_named("QWGuardFs")?;
+        let mut buf = Box::new(QwFsRules { count: 0, reserved: 0, paths: [[0u16; 260]; 32] });
+        let n = rules.len().min(32);
+        for (i, r) in rules.iter().take(n).enumerate() {
+            let nt = kdrv::dos_to_nt(r);
+            let w: Vec<u16> = nt.encode_utf16().take(259).collect();
+            buf.paths[i][..w.len()].copy_from_slice(&w);
+        }
+        buf.count = n as u32;
+        let r1 = unsafe {
+            kdrv::ioctl(h, QW_FS_IOCTL_SET_RULES, &mut *buf as *mut QwFsRules as *mut core::ffi::c_void, std::mem::size_of::<QwFsRules>() as u32, std::ptr::null_mut(), 0)
+        };
+        let mut en: u32 = if enabled && n > 0 { 1 } else { 0 };
+        let r2 = unsafe {
+            kdrv::ioctl(h, QW_FS_IOCTL_SET_ENABLED, &mut en as *mut u32 as *mut core::ffi::c_void, 4, std::ptr::null_mut(), 0)
+        };
+        kdrv::close(h);
+        r1.map_err(|e| format!("下发保护规则失败：{e}"))?;
+        r2.map_err(|e| format!("设置开关失败：{e}"))?;
+        fs_hips_save_rules(rules, enabled);
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (rules, enabled);
+        Err("仅支持 Windows".into())
+    }
+}
+
+fn fs_hips_default_rules() -> Vec<String> {
+    let mut out = Vec::new();
+    let home = std::env::var("USERPROFILE").unwrap_or_default();
+    if !home.is_empty() {
+        for sub in ["Documents", "Desktop", "Pictures", "OneDrive\\Documents"] {
+            let p = format!("{home}\\{sub}");
+            if Path::new(&p).exists() {
+                out.push(p);
+            }
+        }
+    }
+    let pubdoc = std::env::var("PUBLIC").map(|p| format!("{p}\\Documents")).unwrap_or_default();
+    if !pubdoc.is_empty() && Path::new(&pubdoc).exists() {
+        out.push(pubdoc);
+    }
+    out
+}
+
+#[no_mangle]
+pub extern "C" fn fs_hips_status(buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        let file = qw_fs_driver_path();
+        let saved = fs_hips_saved_rules();
+        #[cfg(windows)]
+        {
+            match kdrv::open_named("QWGuardFs") {
+                Ok(h) => {
+                    let mut st = QwFsStats { total_blocked: 0, rule_count: 0, enabled: 0, driver_version: 0, reserved: 0 };
+                    let r = unsafe {
+                        kdrv::ioctl(h, QW_FS_IOCTL_GET_STATS, std::ptr::null_mut(), 0, &mut st as *mut QwFsStats as *mut core::ffi::c_void, std::mem::size_of::<QwFsStats>() as u32)
+                    };
+                    kdrv::close(h);
+                    return match r {
+                        Ok(_) => ok(buf, len, "文件级 HIPS 驱动在线", serde_json::json!({
+                            "available": true, "driver_file": file, "enabled": st.enabled != 0,
+                            "rule_count": st.rule_count, "total_blocked": st.total_blocked,
+                            "driver_version": format!("{}.{}.0", st.driver_version >> 16, (st.driver_version >> 8) & 0xFF),
+                            "rules": saved
+                        })),
+                        Err(e) => fail(buf, len, -3, &format!("读取文件级 HIPS 状态失败：{e}")),
+                    };
+                }
+                Err(_) => {}
+            }
+        }
+        ok(buf, len, "文件级 HIPS 驱动未加载", serde_json::json!({
+            "available": false, "driver_file": file, "enabled": false,
+            "rule_count": 0, "total_blocked": 0, "driver_version": "", "rules": saved
+        }))
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn fs_hips_config(req: *const c_char, buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        let raw = cstr(req).unwrap_or_default();
+        let v: Value = serde_json::from_str(&raw).unwrap_or_else(|_| serde_json::json!({}));
+        let mut rules: Vec<String> = v.get("rules").and_then(|x| x.as_array()).map(|a| {
+            let mut out = Vec::new();
+            for x in a {
+                if let Some(s) = x.as_str() {
+                    let t = s.trim().trim_end_matches('\\').to_string();
+                    if !t.is_empty() && !out.contains(&t) { out.push(t); }
+                }
+            }
+            out
+        }).unwrap_or_default();
+        if v.get("defaults").and_then(|x| x.as_bool()).unwrap_or(false) {
+            for d in fs_hips_default_rules() { if !rules.contains(&d) { rules.push(d); } }
+        }
+        rules.truncate(32);
+        let enabled = v.get("enabled").and_then(|x| x.as_bool()).unwrap_or(true);
+        for r in &rules {
+            if r.len() < 4 || r.contains('*') || r.contains('?') || r.contains('"') {
+                return fail(buf, len, -1, &format!("无效的保护路径：{r}"));
+            }
+        }
+        match fs_hips_apply(&rules, enabled) {
+            Ok(_) => ok(buf, len, if enabled && !rules.is_empty() { "文件级 HIPS 规则已生效" } else { "文件级 HIPS 已保存（当前未启用）" }, serde_json::json!({
+                "configured": true, "enabled": enabled && !rules.is_empty(), "rules": rules
+            })),
+            Err(e) => fail(buf, len, -3, &e),
+        }
+    })
+}
+
+/// req: {"action":"install|uninstall|apply"}；install 后自动应用已保存规则（无规则则使用默认文档目录）
+#[no_mangle]
+pub extern "C" fn fs_hips_driver(req: *const c_char, buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        let raw = cstr(req).unwrap_or_default();
+        let v: Value = serde_json::from_str(&raw).unwrap_or_else(|_| serde_json::json!({}));
+        let action = v.get("action").and_then(|x| x.as_str()).unwrap_or("status").to_ascii_lowercase();
+        if !cfg!(windows) {
+            return fail(buf, len, -3, "仅支持 Windows");
+        }
+        #[cfg(windows)]
+        {
+            let mut steps: Vec<Value> = Vec::new();
+            if action == "install" {
+                let file = qw_fs_driver_path();
+                let bytes: &[u8] = include_bytes!("../kernel/qwguard_fs.sys");
+                let w = fs::write(&file, bytes).is_ok();
+                steps.push(serde_json::json!({"name":"写入驱动文件","ok":w,"detail":file}));
+                if !w { return fail(buf, len, -3, "写入 qwguard_fs.sys 失败（需要管理员权限）"); }
+                let _ = crate::proc::cmd("fltmc").args(["unload", "QWGuardFs"]).output();
+                let _ = crate::proc::cmd("sc").args(["stop", "QWGuardFs"]).output();
+                let out = crate::proc::cmd("sc").args(["create", "QWGuardFs", "type=", "filesys", "start=", "system", "group=", "FSFilter Activity Monitor", "binPath=", &file]).output();
+                let text = out.as_ref().map(|o| String::from_utf8_lossy(&o.stdout).to_string() + &String::from_utf8_lossy(&o.stderr)).unwrap_or_default();
+                let exists = text.contains("1073") || text.contains("已存在") || text.contains("already exists");
+                let ok_create = out.as_ref().map(|o| o.status.success()).unwrap_or(false) || exists;
+                steps.push(serde_json::json!({"name":"创建微过滤服务","ok":ok_create,"detail":text.trim()}));
+                if exists {
+                    let _ = crate::proc::cmd("sc").args(["config", "QWGuardFs", "type=", "filesys", "start=", "system", "group=", "FSFilter Activity Monitor", "binPath=", &file]).output();
+                }
+                for (key, val, typ) in [
+                    (r"HKLM\SYSTEM\CurrentControlSet\Services\QWGuardFs\Instances", "DefaultInstance", "QWGuardFs Instance"),
+                    (r"HKLM\SYSTEM\CurrentControlSet\Services\QWGuardFs\Instances\QWGuardFs Instance", "Altitude", "328000"),
+                    (r"HKLM\SYSTEM\CurrentControlSet\Services\QWGuardFs\Instances\QWGuardFs Instance", "Flags", "0"),
+                ] {
+                    let t = if key.ends_with("Flags") { "REG_DWORD" } else { "REG_SZ" };
+                    let _ = crate::proc::cmd("reg").args(["add", key, "/v", val, "/t", "REG_SZ", "/d", typ, "/f"]).output();
+                    if t == "REG_DWORD" {
+                        let _ = crate::proc::cmd("reg").args(["add", key, "/v", val, "/t", "REG_DWORD", "/d", typ, "/f"]).output();
+                    }
+                }
+                let out2 = crate::proc::cmd("fltmc").args(["load", "QWGuardFs"]).output();
+                let text2 = out2.as_ref().map(|o| String::from_utf8_lossy(&o.stdout).to_string() + &String::from_utf8_lossy(&o.stderr)).unwrap_or_default();
+                let ok_load = out2.as_ref().map(|o| o.status.success()).unwrap_or(false);
+                let online = kdrv::open_named("QWGuardFs").is_ok();
+                steps.push(serde_json::json!({"name":"加载微过滤驱动","ok": ok_load || online, "detail": text2.trim()}));
+                if !online {
+                    return ok(buf, len, "文件级 HIPS 驱动加载失败（可能未开启测试签名或被安全策略拦截）", serde_json::json!({"installed": false, "online": false, "steps": steps}));
+                }
+                let mut rules = fs_hips_saved_rules();
+                if rules.is_empty() { rules = fs_hips_default_rules(); }
+                let enabled = v.get("enabled").and_then(|x| x.as_bool()).unwrap_or(true);
+                let applied = fs_hips_apply(&rules, enabled);
+                steps.push(serde_json::json!({"name":"应用文件保护规则","ok":applied.is_ok(),"detail":applied.as_ref().err().cloned().unwrap_or_else(|_| format!("{} 个受保护目录", rules.len()))}));
+                return ok(buf, len, "文件级 HIPS 驱动已安装并加载", serde_json::json!({"installed": true, "online": true, "rules": rules, "steps": steps}));
+            } else if action == "uninstall" {
+                let _ = crate::proc::cmd("fltmc").args(["unload", "QWGuardFs"]).output();
+                let _ = crate::proc::cmd("sc").args(["stop", "QWGuardFs"]).output();
+                let out = crate::proc::cmd("sc").args(["delete", "QWGuardFs"]).output();
+                let text = out.as_ref().map(|o| String::from_utf8_lossy(&o.stdout).to_string() + &String::from_utf8_lossy(&o.stderr)).unwrap_or_default();
+                let _ = fs::remove_file(qw_fs_driver_path());
+                steps.push(serde_json::json!({"name":"卸载微过滤驱动","ok":out.as_ref().map(|o| o.status.success()).unwrap_or(false),"detail":text.trim()}));
+                return ok(buf, len, "文件级 HIPS 驱动已卸载", serde_json::json!({"installed": false, "steps": steps}));
+            }
+            fail(buf, len, -1, "未知操作")
+        }
+        #[cfg(not(windows))]
+        { let _ = action; fail(buf, len, -3, "仅支持 Windows") }
+    })
+}
+
 // ================= 内核防护（\\.\QWGuardKernel） =================
 // 与 kernel/qwguard_kernel.c 配套的 IOCTL 定义与结构体（x64 自然对齐）
 // CTL_CODE(0x22, 0x810..0x814, METHOD_BUFFERED, FILE_READ/WRITE_DATA)
@@ -4227,10 +4459,16 @@ mod kdrv {
             lpoverlapped: *mut core::ffi::c_void,
         ) -> i32;
         fn CloseHandle(hobject: *mut core::ffi::c_void) -> i32;
+        fn QueryDosDeviceW(lpdevicename: *const u16, lptargetpath: *mut u16, ucchmax: u32) -> u32;
     }
 
     pub fn open() -> Result<*mut core::ffi::c_void, String> {
-        let wide: Vec<u16> = "\\\\.\\QWGuardKernel"
+        open_named("QWGuardKernel")
+    }
+
+    pub fn open_named(name: &str) -> Result<*mut core::ffi::c_void, String> {
+        let path = format!("\\\\.\\{name}");
+        let wide: Vec<u16> = path
             .encode_utf16()
             .chain(std::iter::once(0))
             .collect();
@@ -4246,10 +4484,28 @@ mod kdrv {
             )
         };
         if h.is_null() || h as isize == -1 {
-            Err("打开 \\\\.\\QWGuardKernel 失败（驱动未安装或未启动，或未开启测试签名）".into())
+            Err(format!("打开 \\\\.\\{name} 失败（驱动未安装或未启动，或未开启测试签名）"))
         } else {
             Ok(h)
         }
+    }
+
+    pub fn dos_to_nt(path: &str) -> String {
+        let p = path.trim().trim_end_matches('\\');
+        let b = p.as_bytes();
+        if b.len() >= 2 && b[1] == b':' && b[0].is_ascii_alphabetic() {
+            let drive = format!("{}:", (b[0] as char).to_ascii_uppercase());
+            let dw: Vec<u16> = drive.encode_utf16().chain(std::iter::once(0)).collect();
+            let mut buf = [0u16; 1024];
+            let n = unsafe { QueryDosDeviceW(dw.as_ptr(), buf.as_mut_ptr(), buf.len() as u32) };
+            if n > 0 {
+                let end = buf.iter().position(|&c| c == 0).unwrap_or(n as usize);
+                let nt = String::from_utf16_lossy(&buf[..end]);
+                let nt = nt.strip_prefix("\\??\\").unwrap_or(&nt).trim_end_matches('\\');
+                return format!("{nt}{}", &p[2..]);
+            }
+        }
+        p.to_string()
     }
 
     pub fn close(h: *mut core::ffi::c_void) {

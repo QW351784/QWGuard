@@ -64,14 +64,21 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'cl failed' }
           link /nologo /DRIVER /SUBSYSTEM:NATIVE /ENTRY:DriverEntry /INTEGRITYCHECK /LIBPATH:"$lib" /OUT:kernel\out\qwguard_kernel.sys /VERSION:10.0 kernel\out\qwguard_kernel.obj ntoskrnl.lib hal.lib BufferOverflowK.lib
           if ($LASTEXITCODE -ne 0) { throw 'link failed' }
+          cl /nologo /c /GS- /W3 /O2 /D_AMD64_ /DAMD64 /D_WIN64 /D_KERNEL_MODE=1 /DNTDDI_VERSION=0x0A00000C /D_WIN32_WINNT=0x0A00 /I "$inc\km" /I "$inc\shared" /Fo:kernel\out\ kernel\qwguard_fs.c
+          if ($LASTEXITCODE -ne 0) { throw 'cl fs failed' }
+          link /nologo /DRIVER /SUBSYSTEM:NATIVE /ENTRY:DriverEntry /INTEGRITYCHECK /LIBPATH:"$lib" /OUT:kernel\out\qwguard_fs.sys /VERSION:10.0 kernel\out\qwguard_fs.obj ntoskrnl.lib hal.lib BufferOverflowK.lib FltMgr.lib
+          if ($LASTEXITCODE -ne 0) { throw 'link fs failed' }
           $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=QWGuard Test Driver' -KeyUsage DigitalSignature -CertStoreLocation Cert:\CurrentUser\My -NotAfter (Get-Date).AddYears(3)
           $pwd = ConvertTo-SecureString -String 'qwguard' -Force -AsPlainText
           Export-PfxCertificate -Cert $cert -FilePath kernel\out\qwguard_test.pfx -Password $pwd | Out-Null
           $signtool = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe' | Sort-Object FullName | Select-Object -Last 1
           & $signtool.FullName sign /fd sha256 /f kernel\out\qwguard_test.pfx /p qwguard kernel\out\qwguard_kernel.sys
           if ($LASTEXITCODE -ne 0) { throw 'signtool failed' }
+          & $signtool.FullName sign /fd sha256 /f kernel\out\qwguard_test.pfx /p qwguard kernel\out\qwguard_fs.sys
+          if ($LASTEXITCODE -ne 0) { throw 'signtool fs failed' }
           Copy-Item kernel\out\qwguard_kernel.sys native\kernel\qwguard_kernel.sys -Force
-          Get-Item native\kernel\qwguard_kernel.sys | Select-Object Name, Length
+          Copy-Item kernel\out\qwguard_fs.sys native\kernel\qwguard_fs.sys -Force
+          Get-Item native\kernel\qwguard_kernel.sys, native\kernel\qwguard_fs.sys | Select-Object Name, Length
 
       - name: Apply windows7-runtime sync patch（仅 Windows x64）
         shell: pwsh
@@ -126,6 +133,7 @@ jobs:
           Copy-Item native\target\x86_64-win7-windows-msvc\release\toolkit_native.dll $rel -Force
           Copy-Item native\target\x86_64-win7-windows-msvc\release\qw_mcp.exe $rel -Force
           Copy-Item native\kernel\qwguard_kernel.sys (Join-Path $rel 'qwguard_kernel.sys') -Force
+          Copy-Item native\kernel\qwguard_fs.sys (Join-Path $rel 'qwguard_fs.sys') -Force
           # Flutter 的工程名是 system_toolbox，产出的 exe 也叫 system_toolbox.exe。
           # 安装器/快捷方式/自启动都按 QWGuard.exe 找，名字不改就“点立即启动直接消失”。
           if (Test-Path "$rel\system_toolbox.exe") {
