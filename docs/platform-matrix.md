@@ -68,6 +68,13 @@ macOS：`app/macos/Runner/Info.plist` 增加 `FLTEnableImpeller=true`。
 
 本轮已把补丁接进 `build-windows-task4.yml` 的正式 x64 构建：nightly + rust-src + `-Z build-std=std,panic_abort`，并在构建后检查 `toolkit_native.dll`、`qw_setup.exe` 导入表，禁止出现静态 SRW/CondVar 导入。
 
+## 卸载器修复与自清理验证
+
+- 卸载流程改到后台 isolate，界面不再因同步删除卡死无响应；`--silent --uninstall` 自动执行。
+- 卸载进程先写临时 `.ps1` 清理脚本（带 UTF-8 BOM），再以 `CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP` 异步启动 `powershell.exe -File`，避免多层引号转义。
+- 清理脚本记录 `qwguard_cleanup.log`，等待 2 秒后循环删除被锁的 `QWGuard.exe`、DLL 与安装目录，并保留 RunOnce 兜底。
+- 最新 `cc334c2`：`build-windows-task4` run `50657205441` 成功；`test-installer-task4` run `50659381549` 成功，卸载后目录与注册表均已清空，日志确认 `spawned pid`、`start`、`exists=False`。
+
 ## 下一步
 
 1. 第 4 项：真实 Windows 10/11 GPU 机器验证 `render-backend.txt=d3d12`、Impeller D3D12 窗口可创建、应用存活。
