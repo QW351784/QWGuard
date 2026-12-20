@@ -99,6 +99,24 @@ final class AppModel: ObservableObject {
     @Published var runtime = ""
     @Published var darkMode: Bool? = nil
 
+    init() {
+        lang = Self.detectLanguage()
+    }
+
+    private static func detectLanguage() -> String {
+        let code = (Locale.preferredLanguages.first ?? "").lowercased()
+        if code.hasPrefix("ja") { return "ja" }
+        if code.hasPrefix("ko") { return "ko" }
+        if code.hasPrefix("zh") {
+            if code.contains("hant") || code.contains("-tw") || code.contains("-hk") || code.contains("-mo") {
+                return "hant"
+            }
+            return "zh"
+        }
+        if code.hasPrefix("en") { return "en" }
+        return "zh"
+    }
+
     let tools: [ToolItem] = [
         .init(id: "activity", titleZh: "活动监视器", titleEn: "Activity Monitor", desc: "进程、CPU 与内存占用"),
         .init(id: "disk", titleZh: "磁盘工具", titleEn: "Disk Utility", desc: "磁盘、宗卷与急救"),

@@ -53,8 +53,27 @@ public sealed partial class MainWindow : Window
         LoadLanguage();
         BuildNav();
         BuildLanguageBox();
-        SelectLanguage("zh");
+        SelectLanguage(DetectLanguage());
         ShowPage("hardware");
+    }
+
+    private static string DetectLanguage()
+    {
+        try
+        {
+            var name = System.Globalization.CultureInfo.CurrentUICulture.Name.ToLowerInvariant();
+            if (name.StartsWith("ja")) return "ja";
+            if (name.StartsWith("ko")) return "ko";
+            if (name.StartsWith("zh"))
+            {
+                if (name.Contains("hant") || name.Contains("-tw") || name.Contains("-hk") || name.Contains("-mo"))
+                    return "hant";
+                return "zh";
+            }
+            if (name.StartsWith("en")) return "en";
+        }
+        catch { }
+        return "zh";
     }
 
     private void LoadLanguage()

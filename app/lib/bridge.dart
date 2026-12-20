@@ -653,7 +653,7 @@ class AppSettings {
       return 'zh';
     }
     if (locale.startsWith('en')) return 'en';
-    return 'zh';
+    return 'en';
   }
 
   static Future<void> saveLang(String v) async {
