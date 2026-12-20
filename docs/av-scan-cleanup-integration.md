@@ -97,3 +97,4 @@
 - 实时防护增强：每 60 秒执行反注入扫描并把新增的可疑模块/AppCertDlls/用户级 AppInit 写入实时事件（分类「注入」）；同时对新进程命令行做行为启发式（编码 PowerShell、FromBase64String、mshta、scrobj、certutil 下载、删除卷影等），命中记「行为」事件，不主动结束进程。
 - 实时行为拦截：新增 `realtime_set_block`（`RT_BLOCK` 开关，默认关）；开启后实时防护对评分≥6的新进程调用 `taskkill /F /PID` 结束并记录「拦截」事件；防护开关中心新增对应开关与说明（可能误伤，需管理员）。
 - 网络访问拦截：新增 `net_block` 工具，通过 Windows 防火墙（WFP）按 exe 路径或远程 IP 添加/解除出站阻止规则（规则名 `QWGuard-Block-<hash>`），需管理员权限；属于用户态防火墙规则，不是内核 WFP callout 驱动。
+- U 盘插入自动快速查杀：新增 `usb_autoscan` 工具（PowerShell 枚举可移动盘 exe/dll/scr/bat/cmd/vbs/js/ps1/lnk/hta，Rust 内启发式+YARA 扫描，单次最多 60 个），并接入实时防护：检测到新可移动盘插入时自动扫描 30 个文件并写入「U盘」事件（只读，不自动删除）；U 盘 autorun 弹窗增加「U 盘快速查杀」入口。

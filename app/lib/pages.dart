@@ -5082,13 +5082,30 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
             child: Text('扫描所有可移动磁盘的 autorun.inf；清理前会把内容备份到配置目录 usb_backup/。',
                 style: TextStyle(fontSize: 12, color: Theme.of(ctx).hintColor)),
           ),
-          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'scan'), child: const Text('仅扫描')),
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'scan'), child: const Text('仅扫描 autorun.inf')),
           SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'clean'), child: const Text('扫描并清理 autorun.inf（先备份）')),
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'autoscan'), child: const Text('U 盘快速查杀（扫描可执行/脚本文件）')),
           SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'cancel'), child: const Text('取消')),
         ],
       ),
     );
     if (act == null || act == 'cancel' || !context.mounted) return;
+    if (act == 'autoscan') {
+      final r = await Native.usbAutoscanAsync();
+      if (!context.mounted) return;
+      final d = (r['data'] as Map?)?.cast<String, dynamic>() ?? {};
+      final hits = ((d['hits'] as List?) ?? const []).cast<dynamic>();
+      final b = StringBuffer()
+        ..writeln('可移动磁盘：${((d['drives'] as List?) ?? const []).join('、')}')
+        ..writeln('已扫描 ${d['scanned'] ?? 0} 个文件，发现 ${hits.length} 个可疑文件');
+      for (final h in hits.take(10)) {
+        final m = (h as Map?)?.cast<String, dynamic>() ?? {};
+        b.writeln('· ${m['file']}  ${((m['threats'] as List?) ?? const []).join('; ')}');
+      }
+      b.writeln(d['note'] ?? '');
+      _toolsAlert(context, Icons.usb_rounded, 'U 盘快速查杀', b.toString());
+      return;
+    }
     final r = await Native.usbGuardAsync(act);
     if (!context.mounted) return;
     final d = (r['data'] as Map?)?.cast<String, dynamic>() ?? {};

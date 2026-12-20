@@ -169,6 +169,8 @@ class Native {
       Isolate.run(() => _str1('doc_restore', '', cap: 131072));
   static Future<Map<String, dynamic>> usbGuardAsync(String mode) =>
       Isolate.run(() => _str1('usb_guard', mode, cap: 65536));
+  static Future<Map<String, dynamic>> usbAutoscanAsync() =>
+      Isolate.run(() => _str1('usb_autoscan', '', cap: 262144));
   static Future<Map<String, dynamic>> netBlockAsync(String req) =>
       Isolate.run(() => _str1('net_block', req, cap: 65536));
 

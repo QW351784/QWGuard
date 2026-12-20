@@ -1420,6 +1420,57 @@ pub extern "C" fn usb_guard(mode: *const c_char, buf: *mut u8, len: usize) -> i3
     })
 }
 
+// ================= U 盘快速查杀 =================
+
+/// 扫描可移动磁盘上的可执行/脚本文件（启发式 + YARA），max_files 限制数量。
+pub fn usb_autoscan_value(max_files: usize) -> Result<serde_json::Value, String> {
+    if !cfg!(windows) {
+        return Err("仅支持 Windows".into());
+    }
+    let script = format!(r#"
+$ErrorActionPreference='SilentlyContinue'
+$drives=@(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=2' | ForEach-Object {{ [string]$_.DeviceID }})
+$files=@()
+foreach($d in $drives){{
+  $root=$d + '\'
+  $files += @(Get-ChildItem -LiteralPath $root -Recurse -File -ErrorAction SilentlyContinue | Where-Object {{ $_.Extension -match '^\.(exe|dll|scr|com|bat|cmd|vbs|js|ps1|lnk|hta)$' -and $_.Length -le 20971520 }} | Select-Object -First {max_files} | ForEach-Object {{ [string]$_.FullName }})
+}}
+@{{ drives=@($drives); files=@($files | Select-Object -Unique) }} | ConvertTo-Json -Depth 3 -Compress
+"#);
+    let v = crate::proc::ps_json(&script)?;
+    let drives: Vec<String> = v.get("drives").and_then(|x| x.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect()).unwrap_or_default();
+    let files: Vec<String> = v.get("files").and_then(|x| x.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect()).unwrap_or_default();
+    let mut hits = Vec::new();
+    let mut scanned = 0usize;
+    for f in files {
+        if !Path::new(&f).exists() { continue; }
+        if crate::ext::is_whitelisted(&f) { continue; }
+        scanned += 1;
+        let (h1, t1, score) = crate::engines::heuristic_scan_scored(&f);
+        let (h2, t2) = crate::engines::yara_scan(&f);
+        if h1 || h2 {
+            let mut th = t1; th.extend(t2);
+            hits.push(json!({"file": f, "score": score, "threats": th}));
+        }
+    }
+    Ok(json!({"drives": drives, "scanned": scanned, "hits": hits, "note": "只读查杀，未自动删除；如命中需人工确认后处理"}))
+}
+
+#[no_mangle]
+pub extern "C" fn usb_autoscan(buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        match usb_autoscan_value(60) {
+            Ok(v) => {
+                let n = v.get("hits").and_then(|x| x.as_array()).map(|a| a.len()).unwrap_or(0);
+                let msg = if n == 0 { format!("扫描 {} 个文件，未发现威胁", v.get("scanned").and_then(|x| x.as_u64()).unwrap_or(0)) }
+                    else { format!("发现 {} 个可疑文件", n) };
+                ok(buf, len, &msg, v)
+            }
+            Err(e) => fail(buf, len, -3, &e),
+        }
+    })
+}
+
 // ================= 网络访问拦截（Windows 防火墙 / WFP 规则） =================
 
 fn fnv64(s: &str) -> u64 {

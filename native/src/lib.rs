@@ -3059,6 +3059,7 @@ struct RtState {
     run_snap: std::collections::HashSet<String>,
     drv_snap: std::collections::HashSet<String>,
     usb_snap: std::collections::HashSet<String>,
+    usb_drives: std::collections::HashSet<String>,
     inj_snap: std::collections::HashSet<String>,
     cam_snap: String,
     mic_snap: String,
@@ -3074,6 +3075,7 @@ fn rt_state() -> &'static Mutex<RtState> {
             run_snap: std::collections::HashSet::new(),
             drv_snap: std::collections::HashSet::new(),
             usb_snap: std::collections::HashSet::new(),
+            usb_drives: std::collections::HashSet::new(),
             inj_snap: std::collections::HashSet::new(),
             cam_snap: String::new(),
             mic_snap: String::new(),
@@ -3246,8 +3248,14 @@ fn rt_loop() {
             let checks_now = rt_state().lock().unwrap_or_else(|e| e.into_inner()).checks;
             if checks_now % 20 == 0 && cfg!(windows) {
                 let mut st = rt_state().lock().unwrap_or_else(|e| e.into_inner());
+                let mut new_drive = false;
                 let usb_ev: Vec<String> = match crate::tools::usb_scan_value(false) {
-                    Ok(v) => v.get("hits").and_then(|x| x.as_array()).map(|a| a.iter().filter_map(|h| h.get("file").and_then(|x| x.as_str()).map(|s| s.to_string())).collect()).unwrap_or_default(),
+                    Ok(v) => {
+                        let drives: std::collections::HashSet<String> = v.get("drives").and_then(|x| x.as_array()).map(|a| a.iter().filter_map(|h| h.as_str().map(|s| s.to_string())).collect()).unwrap_or_default();
+                        new_drive = !st.usb_drives.is_empty() && drives.difference(&st.usb_drives).next().is_some();
+                        st.usb_drives = drives;
+                        v.get("hits").and_then(|x| x.as_array()).map(|a| a.iter().filter_map(|h| h.get("file").and_then(|x| x.as_str()).map(|s| s.to_string())).collect()).unwrap_or_default()
+                    }
                     Err(_) => Vec::new(),
                 };
                 let now_usb: std::collections::HashSet<String> = usb_ev.iter().cloned().collect();
@@ -3259,6 +3267,22 @@ fn rt_loop() {
                     }
                 }
                 st.usb_snap = now_usb;
+                if new_drive {
+                    if let Ok(sv) = crate::tools::usb_autoscan_value(30) {
+                        let hs = sv.get("hits").and_then(|x| x.as_array()).cloned().unwrap_or_default();
+                        let cnt = hs.len();
+                        for h in hs.into_iter().take(5) {
+                            let f = h.get("file").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                            let th = h.get("threats").and_then(|x| x.as_array()).map(|a| a.iter().filter_map(|x| x.as_str()).collect::<Vec<_>>().join("; ")).unwrap_or_default();
+                            if st.events.len() >= 200 { st.events.pop_front(); }
+                            st.events.push_back((now, "U盘插入自动查杀".to_string(), format!("{f}  {th}"), 9, "U盘".to_string()));
+                        }
+                        if cnt == 0 {
+                            if st.events.len() >= 200 { st.events.pop_front(); }
+                            st.events.push_back((now, "U盘插入自动查杀".to_string(), format!("扫描 {} 个文件，未发现可疑", sv.get("scanned").and_then(|x| x.as_u64()).unwrap_or(0)), 2, "U盘".to_string()));
+                        }
+                    }
+                }
                 for (label, key, field) in [("摄像头", "webcam", 0u8), ("麦克风", "microphone", 1u8)] {
                     let out = crate::proc::cmd("reg").args(["query", &format!(r"HKCU\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\{key}"), "/v", "LastUsedTimeStart"]).output();
                     let mut val = String::new();
