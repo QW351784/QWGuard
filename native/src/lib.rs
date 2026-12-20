@@ -3058,6 +3058,7 @@ struct RtState {
     run_snap: std::collections::HashSet<String>,
     drv_snap: std::collections::HashSet<String>,
     usb_snap: std::collections::HashSet<String>,
+    inj_snap: std::collections::HashSet<String>,
     cam_snap: String,
     mic_snap: String,
     last_doc_alert: u64,
@@ -3072,6 +3073,7 @@ fn rt_state() -> &'static Mutex<RtState> {
             run_snap: std::collections::HashSet::new(),
             drv_snap: std::collections::HashSet::new(),
             usb_snap: std::collections::HashSet::new(),
+            inj_snap: std::collections::HashSet::new(),
             cam_snap: String::new(),
             mic_snap: String::new(),
             last_doc_alert: 0,
@@ -3094,7 +3096,7 @@ fn rt_loop() {
             sysinfo::ProcessRefreshKind::new().with_exe(sysinfo::UpdateKind::OnlyIfNotSet),
         );
         let now = crate::util::now_millis();
-        let mut fresh: Vec<(String, String)> = Vec::new();
+        let mut fresh: Vec<(String, String, String)> = Vec::new();
         {
             let mut st = rt_state().lock().unwrap_or_else(|e| e.into_inner());
             st.checks += 1;
@@ -3113,15 +3115,18 @@ fn rt_loop() {
                     continue;
                 }
                 let name = p.name().to_string();
-                fresh.push((name, exe));
+                let cmdline = p.cmd().iter().map(|x| x.to_string()).collect::<Vec<_>>().join(" ");
+                fresh.push((name, exe, cmdline));
             }
             // 进程退出要清理，不然 seen 会一直涨
             let alive: std::collections::HashSet<u32> =
                 sys.processes().keys().map(|p| p.as_u32()).collect();
             st_ptr.seen.retain(|k, _| alive.contains(k));
         }
-        for (name, exe) in fresh {
+        for (name, exe, cmdline) in fresh {
             let mut score = 0u32;
+            let mut category = "进程".to_string();
+            let mut detail = exe.clone();
             if crate::engines::name_hit(&name).is_some() {
                 score += 6;
             }
@@ -3133,12 +3138,32 @@ fn rt_loop() {
             if low.contains("\\appdata\\local\\temp\\") {
                 score += 2;
             }
+            // 行为启发式（用户态探测常见无文件/脚本执行链，不拦截只记事件）
+            let cl = cmdline.to_ascii_lowercase();
+            if !cl.is_empty() {
+                let pats = [
+                    ("-enc", 4u32), ("-encodedcommand", 4), ("frombase64string", 5),
+                    ("downloadstring", 5), ("invoke-expression", 4), ("mshta", 4),
+                    ("regsvr32", 3), ("scrobj.dll", 5), ("wmic process call create", 4),
+                    ("certutil -urlcache", 4), ("bitsadmin /transfer", 4),
+                    ("vssadmin delete shadows", 6), ("wbadmin delete catalog", 6),
+                    ("bcdedit /set", 3), ("schtasks /create", 3), ("rundll32 javascript:", 5),
+                ];
+                for (pat, pts) in pats {
+                    if cl.contains(pat) {
+                        score += pts;
+                        category = "行为".to_string();
+                        detail = format!("{exe} | 命令行命中 {pat}");
+                        break;
+                    }
+                }
+            }
             if score > 0 {
                 let mut st = rt_state().lock().unwrap_or_else(|e| e.into_inner());
                 if st.events.len() >= 200 {
                     st.events.pop_front();
                 }
-                st.events.push_back((now, name, exe, score, "进程".to_string()));
+                st.events.push_back((now, name, detail, score, category));
             }
         }
         // 启动项：每两轮（约 6 秒）对比一次 Run 键
@@ -3240,6 +3265,31 @@ fn rt_loop() {
                     }
                     if !val.is_empty() { if field == 0 { st.cam_snap = val; } else { st.mic_snap = val; } }
                 }
+                let inj_hits: Vec<String> = match crate::tools::injection_scan_value() {
+                    Ok(v) => {
+                        let mut out: Vec<String> = Vec::new();
+                        if let Some(a) = v.get("suspicious_modules").and_then(|x| x.as_array()) {
+                            for h in a {
+                                if let Some(m) = h.get("module").and_then(|x| x.as_str()) {
+                                    out.push(format!("进程 {}[{}] 加载 {}", h.get("process").and_then(|x| x.as_str()).unwrap_or("?"), h.get("pid").and_then(|x| x.as_u64()).unwrap_or(0), m));
+                                }
+                            }
+                        }
+                        if let Some(a) = v.get("appcert_dlls").and_then(|x| x.as_array()) {
+                            for h in a.iter().filter_map(|x| x.as_str()).take(5) { out.push(format!("AppCertDlls={h}")); }
+                        }
+                        if let Some(u) = v.get("user_appinit").and_then(|x| x.as_str()) { if !u.trim().is_empty() { out.push(format!("用户级 AppInit_DLLs={u}")); } }
+                        out
+                    }
+                    Err(_) => Vec::new(),
+                };
+                let now_inj: std::collections::HashSet<String> = inj_hits.iter().cloned().collect();
+                let added_inj: Vec<String> = now_inj.difference(&st.inj_snap).take(5).cloned().collect();
+                for item in added_inj {
+                    if st.events.len() >= 200 { st.events.pop_front(); }
+                    st.events.push_back((now, "疑似注入".to_string(), item, 6, "注入".to_string()));
+                }
+                st.inj_snap = now_inj;
                 let recent = doc_recent_burst();
                 if recent >= 10 && now.saturating_sub(st.last_doc_alert) > 300_000 {
                     st.last_doc_alert = now;

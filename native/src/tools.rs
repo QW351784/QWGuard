@@ -1129,15 +1129,12 @@ pub extern "C" fn infection_repair(req: *const c_char, buf: *mut u8, len: usize)
 
 // ================= 反注入扫描 =================
 
-/// 用户态反注入体检：扫描进程已加载模块是否来自临时/下载目录，并检查 AppCertDlls、
-/// 用户级 AppInit_DLLs 等注入持久化点。只读，不卸载模块，不修改注册表。
-#[no_mangle]
-pub extern "C" fn injection_scan(buf: *mut u8, len: usize) -> i32 {
-    crate::ffi_guard!(buf, len, {
-        if !cfg!(windows) {
-            return fail(buf, len, -3, "仅支持 Windows");
-        }
-        let script = r#"
+/// 反注入底层扫描：返回 { scanned_processes, suspicious_modules, appcert_dlls, user_appinit }。
+pub fn injection_scan_value() -> Result<serde_json::Value, String> {
+    if !cfg!(windows) {
+        return Err("仅支持 Windows".into());
+    }
+    let script = r#"
 $ErrorActionPreference='SilentlyContinue'
 $procs=0; $hits=@()
 foreach($p in @(Get-Process)){
@@ -1167,7 +1164,15 @@ try { $uapp=[string](Get-ItemProperty 'HKCU:\Software\Microsoft\Windows NT\Curre
   user_appinit=$uapp
 } | ConvertTo-Json -Depth 4 -Compress
 "#;
-        match crate::proc::ps_json(script) {
+    crate::proc::ps_json(script)
+}
+
+/// 用户态反注入体检：扫描进程已加载模块是否来自临时/下载目录，并检查 AppCertDlls、
+/// 用户级 AppInit_DLLs 等注入持久化点。只读，不卸载模块，不修改注册表。
+#[no_mangle]
+pub extern "C" fn injection_scan(buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        match injection_scan_value() {
             Ok(v) => {
                 let sus = v.get("suspicious_modules").and_then(|x| x.as_array()).cloned().unwrap_or_default();
                 let appcert = v.get("appcert_dlls").and_then(|x| x.as_array()).cloned().unwrap_or_default();
