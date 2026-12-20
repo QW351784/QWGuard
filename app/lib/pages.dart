@@ -1123,6 +1123,7 @@ class _ScanPageState extends State<ScanPage> {
     var vtSet = d['cloud_vt_key_set'] == true;
     var pyasSet = d['cloud_pyas_key_set'] == true;
     var genericSet = d['cloud_generic_key_set'] == true;
+    var privateSecretSet = d['cloud_private_secret_set'] == true;
     var msg = '只发送 SHA-256 哈希，不发文件名、路径和文件内容；多源模式会分别发往已配置的服务商，结果缓存 24 小时。';
     final epCtrl = TextEditingController(text: d['cloud_endpoint']?.toString() ?? '');
     final keyCtrl = TextEditingController();
@@ -1130,6 +1131,7 @@ class _ScanPageState extends State<ScanPage> {
     final pyasCtrl = TextEditingController();
     final gEpCtrl = TextEditingController(text: d['cloud_generic_endpoint']?.toString() ?? '');
     final gKeyCtrl = TextEditingController();
+    final privSecretCtrl = TextEditingController();
     final maxCtrl = TextEditingController(text: '${d['cloud_max_files'] ?? 40}');
     final toCtrl = TextEditingController(text: '${d['cloud_timeout_secs'] ?? 8}');
     if (!mounted) return;
@@ -1157,6 +1159,7 @@ class _ScanPageState extends State<ScanPage> {
                     DropdownMenuItem(value: 'virustotal', child: Text('VirusTotal v3（/files/{sha256}）', style: TextStyle(fontSize: 12))),
                     DropdownMenuItem(value: 'pyas', child: Text('PYAS 云查杀（/api/report/{sha256}）', style: TextStyle(fontSize: 12))),
                     DropdownMenuItem(value: 'generic', child: Text('通用 HTTP 接口（{endpoint}/{sha256}）', style: TextStyle(fontSize: 12))),
+                    DropdownMenuItem(value: 'private', child: Text('私有云协议（POST /api/v1/query + HMAC-SHA256）', style: TextStyle(fontSize: 12))),
                   ],
                   onChanged: (v) async {
                     if (v == null) return;
@@ -1168,7 +1171,7 @@ class _ScanPageState extends State<ScanPage> {
                   dense: true,
                   contentPadding: EdgeInsets.zero,
                   title: const Text('统一云查杀（多源聚合）', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-                  subtitle: const Text('合并 PYAS + VirusTotal + 通用接口；多源一致才直接判毒，分歧降为可疑。360/火绒/腾讯的私有云协议不直接接入。', style: TextStyle(fontSize: 10.5, height: 1.25)),
+                  subtitle: const Text('合并 PYAS + VirusTotal + 通用接口 + 私有云；多源一致才直接判毒，分歧降为可疑。私有云支持自建/兼容网关的 HMAC-SHA256 协议。', style: TextStyle(fontSize: 10.5, height: 1.25)),
                   value: multi,
                   onChanged: (v) async {
                     setS(() => multi = v);
@@ -1200,6 +1203,15 @@ class _ScanPageState extends State<ScanPage> {
                     controller: gKeyCtrl,
                     obscureText: true,
                     decoration: InputDecoration(labelText: genericSet ? '通用接口 Key（已设置，留空不变）' : '通用接口 Key（可选）', isDense: true),
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  const SizedBox(height: 6),
+                ],
+                if (provider == 'private') ...[
+                  TextField(
+                    controller: privSecretCtrl,
+                    obscureText: true,
+                    decoration: InputDecoration(labelText: privateSecretSet ? 'HMAC 签名密钥（已设置，留空不变）' : 'HMAC 签名密钥（留空用 API Key）', isDense: true),
                     style: const TextStyle(fontSize: 12),
                   ),
                   const SizedBox(height: 6),
@@ -1300,6 +1312,10 @@ class _ScanPageState extends State<ScanPage> {
                 if (gKeyCtrl.text.trim().isNotEmpty) {
                   await save('cloud_generic_key', gKeyCtrl.text.trim());
                   genericSet = true;
+                }
+                if (privSecretCtrl.text.trim().isNotEmpty) {
+                  await save('cloud_private_secret', privSecretCtrl.text.trim());
+                  privateSecretSet = true;
                 }
                 await save('cloud_max_files', int.tryParse(maxCtrl.text.trim()) ?? 40);
                 await save('cloud_timeout_secs', int.tryParse(toCtrl.text.trim()) ?? 8);
@@ -3318,6 +3334,12 @@ class _ToolsPageState extends State<ToolsPage> {
     ('弹窗拦截', Icons.block_rounded, '识别广告弹窗，一键关闭', '网络与安全'),
     ('断网修复', Icons.wifi_off_rounded, '重置 Winsock / TCP-IP / DNS / 代理', '网络与安全'),
     ('漏洞扫描', Icons.bug_report_rounded, '检查补丁 / 防火墙 / UAC / SMBv1 等风险', '网络与安全'),
+    ('感染型病毒专杀', Icons.healing_rounded, '检测 PE 附加覆盖层并备份修复', '网络与安全'),
+    ('DNS 优化', Icons.dns_rounded, '切换自动 / 阿里 / DNSPod / 114 DNS，刷新缓存', '网络与安全'),
+    ('自动垃圾清理', Icons.auto_delete_rounded, '一键统计并清理临时文件、缓存和错误报告', '磁盘与文件'),
+    ('MBR 备份/修复', Icons.save_rounded, '备份主引导记录，bootrec 修复 MBR 引导代码', '系统优化'),
+    ('文件关联修复', Icons.link_rounded, '恢复 .exe/.lnk/.txt/.zip/.bat 等系统默认关联', '系统优化'),
+    ('图标与壁纸修复', Icons.wallpaper_rounded, '清理异常 Shell Icons 与壁纸路径，刷新桌面', '外观与维护'),
     ('注册表清理', Icons.settings_rounded, '清无效项，动手前先备份', '磁盘与文件'),
     ('网络诊断', Icons.wifi_rounded, '测连通性、看端口占用', '网络与安全'),
     ('去除快捷方式小箭头', Icons.shortcut_rounded, '可逆，再点一次恢复', '外观与维护'),
@@ -3414,6 +3436,24 @@ class _ToolsPageState extends State<ToolsPage> {
         break;
       case '漏洞扫描':
         await _vulnScan(context);
+        break;
+      case '感染型病毒专杀':
+        await _infectionRepair(context);
+        break;
+      case 'DNS 优化':
+        await _dnsOptimize(context);
+        break;
+      case '自动垃圾清理':
+        await _autoJunk(context);
+        break;
+      case 'MBR 备份/修复':
+        await _mbrPanel(context);
+        break;
+      case '文件关联修复':
+        await _fileAssocRepair(context);
+        break;
+      case '图标与壁纸修复':
+        await _visualRepair(context);
         break;
       case '环境自检':
         final r = Api.envCheck();
@@ -4473,6 +4513,8 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
             ..writeln('内核拦截次数：${d['total_blocked'] ?? 0}')
             ..writeln('待读事件：${d['queue_count'] ?? 0}')
             ..writeln('拦截规则数：${d['block_rule_count'] ?? 0}')
+            ..writeln('自我保护回调：${d['self_protect_ready'] == true ? '已就绪' : '不可用'}')
+            ..writeln('受保护进程 PID：${d['protected_pid'] ?? 0}')
             ..writeln('驱动文件：${d['driver_file'] ?? '-'}');
         } else {
           b
@@ -4506,7 +4548,9 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
         builder: (_) => QDialog(
           icon: Icons.security_rounded,
           title: '内核驱动安装进度',
-          body: dd['installed'] == true ? '安装成功，内核防护已上线。' : '未能加载，请查看每一步的结果。',
+          body: dd['installed'] == true
+              ? (dd['self_protected'] == true ? '安装成功，内核防护与进程自我保护已上线。' : '驱动已上线，但自我保护回调未启用，请看步骤详情。')
+              : '未能加载，请查看每一步的结果。',
           okText: '知道了',
           child: SelectableText(b.toString(), style: const TextStyle(fontSize: 12, height: 1.6)),
         ),
@@ -4536,6 +4580,227 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
         ),
       );
     }
+  }
+
+  Future<void> _mbrPanel(BuildContext context) async {
+    final act = await showDialog<String>(
+      context: context,
+      builder: (_) => QDialog(
+        icon: Icons.save_rounded,
+        title: 'MBR 备份 / 修复',
+        body: '先备份物理磁盘 0 的前 512 字节主引导记录；修复使用 bootrec /fixmbr，只重写引导代码，不修改分区表。\n'
+            '修复前会自动再备份一次，操作需要管理员权限。',
+        okText: '仅备份',
+        cancelText: '取消',
+        child: const SizedBox.shrink(),
+      ),
+    );
+    if (act == null || !context.mounted) return;
+    // QDialog 返回 true 表示 okText，这里再给修复入口
+    final repair = await showDialog<bool>(
+      context: context,
+      builder: (_) => QDialog(
+        icon: Icons.build_circle_rounded,
+        title: '是否同时修复 MBR？',
+        body: '选择「仅备份」不会改磁盘；选择「备份并修复」会调用 bootrec /fixmbr。',
+        okText: '备份并修复',
+        cancelText: '仅备份',
+      ),
+    );
+    if (!context.mounted) return;
+    final r = await Native.mbrBackupAsync();
+    if (!context.mounted) return;
+    if (r['success'] != true) {
+      _toolsAlert(context, Icons.save_rounded, 'MBR 备份', r['message']?.toString() ?? '备份失败');
+      return;
+    }
+    final d = (r['data'] as Map?)?.cast<String, dynamic>() ?? {};
+    var body = '已备份到：${d['backup'] ?? '-'}\n512 字节 SHA-256：${d['sha256'] ?? '-'}\n引导签名 0x55AA：${d['boot_signature_valid'] == true ? '正常' : '异常（可能不是标准 MBR）'}';
+    if (repair == true) {
+      final rr = await Native.mbrRepairAsync();
+      if (!context.mounted) return;
+      final rd = (rr['data'] as Map?)?.cast<String, dynamic>() ?? {};
+      body += '\n\n修复结果：${rd['repaired'] == true ? '成功' : '失败'}\n${rd['detail'] ?? ''}\n${rd['note'] ?? ''}';
+    }
+    _toolsAlert(context, Icons.save_rounded, 'MBR 备份 / 修复结果', body);
+  }
+
+  Future<void> _fileAssocRepair(BuildContext context) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => QDialog(
+        icon: Icons.link_rounded,
+        title: '修复文件关联',
+        body: '将 .exe/.lnk/.txt/.zip/.bat/.cmd/.reg 等关联恢复为 Windows 默认，并把原注册表项导出备份到配置目录。',
+        okText: '开始修复',
+        cancelText: '取消',
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    final r = await Native.fileAssocRepairAsync();
+    if (!context.mounted) return;
+    final d = (r['data'] as Map?)?.cast<String, dynamic>() ?? {};
+    _toolsAlert(
+      context,
+      Icons.link_rounded,
+      '文件关联修复',
+      r['success'] == true
+          ? '成功 ${d['ok_count'] ?? 0}/${d['total'] ?? 0} 项\n备份目录：${d['backup'] ?? '-'}'
+          : (r['message']?.toString() ?? '修复失败'),
+    );
+  }
+
+  Future<void> _visualRepair(BuildContext context) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => QDialog(
+        icon: Icons.wallpaper_rounded,
+        title: '图标与壁纸修复',
+        body: '将备份并清除 Shell Icons 覆盖项、重置异常壁纸路径，然后刷新资源管理器。',
+        okText: '开始修复',
+        cancelText: '取消',
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    final r = await Native.visualRepairAsync();
+    if (!context.mounted) return;
+    final d = (r['data'] as Map?)?.cast<String, dynamic>() ?? {};
+    _toolsAlert(
+      context,
+      Icons.wallpaper_rounded,
+      '图标与壁纸修复',
+      r['success'] == true
+          ? '已移除 ${d['removed_icon_values'] ?? 0} 个图标覆盖项\n壁纸已重置：${d['wallpaper_reset'] == true ? '是' : '否'}\n备份：${d['backup'] ?? '-'}'
+          : (r['message']?.toString() ?? '修复失败'),
+    );
+  }
+
+  Future<void> _autoJunk(BuildContext context) async {
+    final sr = await Native.autoJunkCleanAsync('scan');
+    if (!context.mounted) return;
+    if (sr['success'] != true) {
+      _toast(context, sr['message']?.toString() ?? '扫描失败');
+      return;
+    }
+    final sd = (sr['data'] as Map?)?.cast<String, dynamic>() ?? {};
+    final items = ((sd['items'] as List?) ?? const []).map((e) => (e as Map).cast<String, dynamic>()).toList();
+    final lines = items.take(8).map((e) => '· ${e['category']}  ${_size((e['bytes'] as num?) ?? 0)}').join('\n');
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => QDialog(
+        icon: Icons.auto_delete_rounded,
+        title: '自动垃圾清理',
+        body: '发现 ${sd['total_files'] ?? 0} 个可清理文件，共 ${_size((sd['total_bytes'] as num?) ?? 0)}。\n\n$lines\n\n将清理临时文件、错误报告、缩略图、浏览器与着色器缓存（不碰最近使用记录和 Prefetch）。',
+        okText: '确认清理',
+        cancelText: '取消',
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    final cr = await Native.autoJunkCleanAsync('clean');
+    if (!context.mounted) return;
+    final cd = (cr['data'] as Map?)?.cast<String, dynamic>() ?? {};
+    _toolsAlert(
+      context,
+      Icons.auto_delete_rounded,
+      '自动垃圾清理完成',
+      cr['success'] == true
+          ? '删除 ${cd['deleted_files'] ?? 0} 个文件，释放 ${_size((cd['freed_bytes'] as num?) ?? 0)}\n跳过/失败 ${cd['failed_count'] ?? 0} 项'
+          : (cr['message']?.toString() ?? '清理失败'),
+    );
+  }
+
+  Future<void> _dnsOptimize(BuildContext context) async {
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('DNS 优化', style: TextStyle(fontSize: 16)),
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
+            child: Text('修改前会备份当前 DNS。选择要切换的 DNS 服务器：', style: TextStyle(fontSize: 12, color: Theme.of(ctx).hintColor)),
+          ),
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'auto'), child: const Text('自动获取（运营商/DHCP）')),
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'ali'), child: const Text('阿里 DNS  223.5.5.5 / 223.6.6.6')),
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'dnspod'), child: const Text('腾讯 DNSPod  119.29.29.29 / 182.254.116.116')),
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, '114'), child: const Text('114 DNS  114.114.114.114 / 114.114.115.115')),
+        ],
+      ),
+    );
+    if (choice == null || !context.mounted) return;
+    final r = await Native.dnsOptimizeAsync(choice);
+    if (!context.mounted) return;
+    final d = (r['data'] as Map?)?.cast<String, dynamic>() ?? {};
+    final applied = ((d['applied_interfaces'] as List?) ?? const []).join('、');
+    _toolsAlert(
+      context,
+      Icons.dns_rounded,
+      'DNS 优化结果',
+      r['success'] == true
+          ? '已应用网卡：${applied.isEmpty ? '无' : applied}\nDNS：${d['auto'] == true ? '自动获取' : '${d['servers'] ?? ''}'}\n已刷新 DNS 缓存\n备份：${d['backup'] ?? '-'}'
+          : (r['message']?.toString() ?? 'DNS 优化失败'),
+    );
+  }
+
+  Future<void> _infectionRepair(BuildContext context) async {
+    final ctrl = TextEditingController();
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => QDialog(
+        icon: Icons.healing_rounded,
+        title: '感染型病毒专杀',
+        body: '输入要检查的文件或目录（一行一个），检测 PE 文件末尾是否被追加了隐藏可执行体。\n先扫描，确认后再备份原文件并截断异常覆盖层。',
+        okText: '开始扫描',
+        cancelText: '取消',
+        child: Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: TextField(
+            controller: ctrl,
+            maxLines: 4,
+            decoration: const InputDecoration(hintText: r'例如 C:\Users\Public\Downloads', isDense: true),
+          ),
+        ),
+        onOk: () => Navigator.of(ctx).pop(true),
+      ),
+    );
+    final paths = ctrl.text.split('\n').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+    ctrl.dispose();
+    if (go != true || paths.isEmpty || !context.mounted) return;
+    final req = jsonEncode({'paths': paths, 'apply': false});
+    final sr = await Native.infectionRepairAsync(req);
+    if (!context.mounted) return;
+    if (sr['success'] != true) {
+      _toast(context, sr['message']?.toString() ?? '扫描失败');
+      return;
+    }
+    final sd = (sr['data'] as Map?)?.cast<String, dynamic>() ?? {};
+    final items = ((sd['items'] as List?) ?? const []).map((e) => (e as Map).cast<String, dynamic>()).toList();
+    if (items.isEmpty) {
+      _toolsAlert(context, Icons.healing_rounded, '感染型病毒专杀', '扫描 ${sd['scanned'] ?? 0} 个 PE 文件，未发现 PE 附加覆盖层感染。');
+      return;
+    }
+    final lines = items.take(10).map((e) => '· ${e['path']}\n  覆盖层 ${e['overlay_size']} 字节，含嵌入 PE').join('\n');
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => QDialog(
+        icon: Icons.warning_amber_rounded,
+        title: '发现 ${items.length} 个疑似文件',
+        body: '$lines\n\n修复会先把原文件完整备份到配置目录，再截断附加覆盖层；原始节区被改写型感染无法靠此修复。',
+        okText: '备份并修复',
+        cancelText: '暂不修复',
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    final ar = await Native.infectionRepairAsync(jsonEncode({'paths': paths, 'apply': true}));
+    if (!context.mounted) return;
+    final ad = (ar['data'] as Map?)?.cast<String, dynamic>() ?? {};
+    _toolsAlert(
+      context,
+      Icons.healing_rounded,
+      '感染型病毒修复结果',
+      ar['success'] == true
+          ? '发现 ${ad['findings'] ?? 0} 个，已修复 ${ad['repaired'] ?? 0} 个\n备份目录：${ad['backup_dir'] ?? '-'}\n${ad['note'] ?? ''}'
+          : (ar['message']?.toString() ?? '修复失败'),
+    );
   }
 
   /// 动态资源最大级压缩

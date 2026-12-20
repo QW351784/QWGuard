@@ -17,10 +17,8 @@
 // 内核头不引入用户态 winnt.h 的进程权限位，这里按 WDK 定义手写。
 #define QW_PROCESS_TERMINATE 0x0001UL
 #define QW_PROCESS_VM_WRITE  0x0020UL
-#ifndef NTKERNELAPI
-#define NTKERNELAPI DECLSPEC_IMPORT
-#endif
-NTKERNELAPI VOID ObUnregisterCallbacks(_In_ PVOID RegistrationHandle);
+// 部分 WDK 头只声明了 ObRegisterCallbacks，这里补上成对的反注册函数声明。
+VOID ObUnregisterCallbacks(_In_ PVOID RegistrationHandle);
 
 #define QW_DEVICE_NAME L"\\Device\\QWGuardKernel"
 #define QW_DOS_NAME    L"\\DosDevices\\QWGuardKernel"

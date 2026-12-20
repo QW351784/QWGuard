@@ -139,6 +139,24 @@ class Native {
       Isolate.run(() => _callBuf('kernel_clear', cap: 2048) ?? <String, dynamic>{});
   static Future<Map<String, dynamic>> kernelSetRulesAsync(String names) =>
       Isolate.run(() => _str1('kernel_set_rules', names, cap: 8192));
+  static Future<Map<String, dynamic>> kernelProtectSelfAsync() =>
+      Isolate.run(() => _callBuf('kernel_protect_self', cap: 8192) ?? <String, dynamic>{});
+
+  /// 1.4.0 系统修复与工具箱扩展：MBR / 文件关联 / 图标壁纸 / 自动垃圾 / DNS 优化 / 感染修复
+  static Future<Map<String, dynamic>> mbrBackupAsync() =>
+      Isolate.run(() => _callBuf('mbr_backup', cap: 16384) ?? <String, dynamic>{});
+  static Future<Map<String, dynamic>> mbrRepairAsync() =>
+      Isolate.run(() => _callBuf('mbr_repair', cap: 16384) ?? <String, dynamic>{});
+  static Future<Map<String, dynamic>> fileAssocRepairAsync() =>
+      Isolate.run(() => _callBuf('file_assoc_repair', cap: 32768) ?? <String, dynamic>{});
+  static Future<Map<String, dynamic>> visualRepairAsync() =>
+      Isolate.run(() => _callBuf('visual_repair', cap: 16384) ?? <String, dynamic>{});
+  static Future<Map<String, dynamic>> autoJunkCleanAsync(String mode) =>
+      Isolate.run(() => _str1('auto_junk_clean', mode, cap: 65536));
+  static Future<Map<String, dynamic>> dnsOptimizeAsync(String choice) =>
+      Isolate.run(() => _str1('dns_optimize', choice, cap: 32768));
+  static Future<Map<String, dynamic>> infectionRepairAsync(String req) =>
+      Isolate.run(() => _str1('infection_repair', req, cap: 131072));
 
   /// 第 4 项：GPU 加速查杀 / 烤机压力测试 / 内存 SPD / 硬件报告导出
   static Future<Map<String, dynamic>> gpuScanAccelAsync(String path) =>

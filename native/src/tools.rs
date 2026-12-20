@@ -1064,8 +1064,8 @@ pub extern "C" fn infection_repair(req: *const c_char, buf: *mut u8, len: usize)
         let backup_dir = cfg_dir().join("infection_backup").join(ts.to_string());
         let mut findings = 0u32;
         let mut repaired = 0u32;
-        for f in files {
-            let Ok(data) = fs::read(&f) else { continue };
+        for f in &files {
+            let Ok(data) = fs::read(f) else { continue };
             let Some(end) = pe_image_end(&data) else { continue };
             if end == 0 || data.len() <= end + 64 {
                 continue;
@@ -1092,7 +1092,7 @@ pub extern "C" fn infection_repair(req: *const c_char, buf: *mut u8, len: usize)
                 let bak = backup_dir.join(format!("{}_{}.bak", safe, findings));
                 if fs::write(&bak, &data).is_ok() {
                     match fs::OpenOptions::new().write(true).open(&f) {
-                        Ok(mut fh) => match fh.set_len(end as u64) {
+                        Ok(fh) => match fh.set_len(end as u64) {
                             Ok(_) => { repaired += 1; rec["repaired"] = json!(true); rec["backup"] = json!(bak.to_string_lossy()); }
                             Err(e) => { rec["error"] = json!(format!("截断失败: {e}")); }
                         },
