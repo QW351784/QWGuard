@@ -11,11 +11,11 @@
 // 开启测试签名（bcdedit /set testsigning on）后用 sc start QWGuardWfp 加载。
 
 #define NDIS630 1
+#include <initguid.h>
 #include <ntddk.h>
 #include <ndis.h>
 #include <fwpsk.h>
 #include <fwpmk.h>
-#include <initguid.h>
 
 #define QW_WFP_DEVICE_NAME L"\\Device\\QWGuardWfp"
 #define QW_WFP_DOS_NAME    L"\\DosDevices\\QWGuardWfp"
