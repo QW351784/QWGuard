@@ -1,0 +1,39 @@
+; QWGuard ELAM 早期启动反恶意软件驱动安装信息
+; 注意：正式加载必须由微软 ELAM 证书签名并完成 ELAM 审核；此 INF 仅用于测试环境登记 boot 服务。
+[Version]
+Signature="$WINDOWS NT$"
+Class=System
+ClassGuid={4D36E97D-E325-11CE-BFC1-08002BE10318}
+Provider=%ProviderName%
+DriverVer=12/20/2026,1.0.0.0
+
+[DestinationDirs]
+DefaultDestDir = 12
+
+[Manufacturer]
+%ProviderName%=QWGuard,NTamd64
+
+[QWGuard.NTamd64]
+%ServiceName%=QWGuardElam_Inst, QWGuardElam
+
+[QWGuardElam_Inst.NTamd64]
+CopyFiles = @qwguard_elam.sys
+AddReg = QWGuardElam_Inst_AddReg
+
+[QWGuardElam_Inst_AddReg]
+HKR,,"Start",0x00010001,0
+
+[QWGuardElam_Inst.NTamd64.Services]
+AddService = QWGuardElam, 0x00000002, QWGuardElam_ServiceInstall
+
+[QWGuardElam_ServiceInstall]
+DisplayName = %ServiceName%
+ServiceType = 1
+StartType = 0
+ErrorControl = 1
+Group = "Early-Launch"
+ServiceBinary = %12%\qwguard_elam.sys
+
+[Strings]
+ProviderName="QWGuard"
+ServiceName="QWGuard ELAM Early Launch"

@@ -3619,6 +3619,7 @@ class _ToolsPageState extends State<ToolsPage> {
     ('网络访问拦截（WFP）', Icons.security_rounded, '用 Windows 防火墙/WFP 拦截指定程序或 IP 的出站访问', '网络与安全'),
     ('文件保护（内核 HIPS）', Icons.folder_special_rounded, 'Minifilter 驱动拦截文档目录的写入/删除/重命名', '网络与安全'),
     ('内核 WFP 拦截驱动', Icons.lan_rounded, '内核 WFP 呼出驱动按 IPv4 黑名单拦截出站连接', '网络与安全'),
+    ('ELAM 早期启动防护', Icons.verified_user_rounded, 'boot 阶段回调分类启动驱动，标记临时目录镜像', '网络与安全'),
     ('注册表清理', Icons.settings_rounded, '清无效项，动手前先备份', '磁盘与文件'),
     ('网络诊断', Icons.wifi_rounded, '测连通性、看端口占用', '网络与安全'),
     ('去除快捷方式小箭头', Icons.shortcut_rounded, '可逆，再点一次恢复', '外观与维护'),
@@ -3754,6 +3755,9 @@ class _ToolsPageState extends State<ToolsPage> {
         break;
       case '内核 WFP 拦截驱动':
         await _wfpPanel(context);
+        break;
+      case 'ELAM 早期启动防护':
+        await _elamPanel(context);
         break;
       case '环境自检':
         final r = Api.envCheck();
@@ -5508,6 +5512,38 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     }
     if (!context.mounted) return;
     _toolsAlert(context, Icons.lan_rounded, '内核 WFP 网络拦截', r['message']?.toString() ?? '操作完成');
+  }
+
+  Future<void> _elamPanel(BuildContext context) async {
+    final st = await Native.elamStatusAsync();
+    if (!context.mounted) return;
+    final d = (st['data'] as Map?)?.cast<String, dynamic>() ?? {};
+    final online = d['available'] == true;
+    final installed = d['file_installed'] == true;
+    final act = await showDialog<String>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('ELAM 早期启动防护', style: TextStyle(fontSize: 16)),
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
+            child: Text(
+              online
+                  ? 'ELAM 驱动在线 ${d['driver_version'] ?? ''}｜已检查 ${d['total_images'] ?? 0} 个启动镜像｜标恶意 ${d['suspicious'] ?? 0} 个'
+                  : '${installed ? 'ELAM 驱动文件已登记，等待下次启动加载。' : 'ELAM 驱动未安装。'}\n${d['note'] ?? ''}',
+              style: TextStyle(fontSize: 12, color: Theme.of(ctx).hintColor),
+            ),
+          ),
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'install'), child: const Text('安装为 boot 启动驱动（重启生效）')),
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'uninstall'), child: const Text('卸载 ELAM 驱动')),
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'cancel'), child: const Text('取消')),
+        ],
+      ),
+    );
+    if (act == null || act == 'cancel' || !context.mounted) return;
+    final r = await Native.elamDriverAsync(act);
+    if (!context.mounted) return;
+    _toolsAlert(context, Icons.verified_user_rounded, 'ELAM 早期启动防护', r['message']?.toString() ?? '操作完成');
   }
 
   Future<void> _netBlock(BuildContext context) async {

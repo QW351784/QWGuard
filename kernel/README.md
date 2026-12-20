@@ -48,3 +48,8 @@ bcdedit /set testsigning off
 - 内核 WFP 呼出驱动：在 ALE_AUTH_CONNECT_V4 层按用户态下发的 IPv4 黑名单阻止出站连接。
 - 控制设备 `\\.\QWGuardWfp`；IOCTL：GET_STATS `0x002260C0`（结构 QW_WFP_STATS 24 字节）、SET_IPS `0x0022A0C4`（结构 QW_WFP_IPS：Count+Reserved+64×ULONG）。
 - 服务名 `QWGuardWfp`（kernel 类型，按需启动）；仅测试自签名，需测试签名模式 + 管理员权限。
+
+## qwguard_elam.sys（1.0.0，2026-12-20）
+- ELAM 早期启动驱动：boot 阶段注册 `IoRegisterBootDriverCallback`，将临时/下载/公共/回收站路径的启动驱动镜像标记为 `BdCbClassificationKnownBadImage`。
+- 控制设备 `\\.\QWGuardElam`；IOCTL GET_STATS `0x00226100`（QW_ELAM_STATS：TotalImages u64 + Suspicious u64 + DriverVersion u32 + CallbackActive u32）。
+- 服务名 `QWGuardElam`（boot 启动，Early-Launch 组）；正式加载必须由微软 ELAM 证书签名并通过审核。

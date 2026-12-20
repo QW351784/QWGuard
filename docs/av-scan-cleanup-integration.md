@@ -115,3 +115,7 @@
 - 新增 `kernel/qwguard_wfp.c`：在 `FWPM_LAYER_ALE_AUTH_CONNECT_V4` 注册 WFP callout 与终止过滤规则，命中最多 64 个 IPv4 黑名单时返回 `FWP_ACTION_BLOCK`；控制设备 `\\.\QWGuardWfp` 提供统计/设置 IP 列表 IOCTL。
 - Build Kernel Driver 已成功编译、自签名并上传 `qwguard_wfp.sys`；两个 Windows 构建工作流同步编译/打包该驱动。
 - 主程序新增 `wfp_status` / `wfp_set_block` / `wfp_driver` FFI 与工具「内核 WFP 拦截驱动」，支持安装加载、卸载和编辑 IPv4 黑名单（离线可先保存，加载后自动下发）。
+
+## 2026-12-20：ELAM 早期启动驱动（qwguard_elam 1.0.0）
+- 新增 `kernel/qwguard_elam.c`：`IoRegisterBootDriverCallback` 注册 boot 回调，在 `BdCbInitializeImage` 阶段把来自 Temp/Downloads/Users\Public/AppData\Local\Temp/回收站的启动驱动标为 `BdCbClassificationKnownBadImage`，控制设备 `\\.\QWGuardElam` 提供统计 IOCTL；`kernel/qwguard_elam.inf` 登记 boot 服务。
+- Build Kernel Driver 已成功编译/自签名；Windows 构建工作流打包 `qwguard_elam.sys`；主程序新增 `elam_status` / `elam_driver` FFI 与工具「ELAM 早期启动防护」（安装为 boot 驱动、卸载、状态说明）。正式加载仍需微软 ELAM 证书签名与审核。

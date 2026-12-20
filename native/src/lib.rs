@@ -4657,6 +4657,98 @@ pub extern "C" fn wfp_driver(req: *const c_char, buf: *mut u8, len: usize) -> i3
     })
 }
 
+// ================= ELAM 早期启动驱动（\\.\QWGuardElam） =================
+const QW_ELAM_IOCTL_GET_STATS: u32 = 0x0022_6100;
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct QwElamStats {
+    total_images: u64,
+    suspicious: u64,
+    driver_version: u32,
+    callback_active: u32,
+}
+
+fn qw_elam_driver_path() -> String {
+    let sys = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into());
+    format!("{}\\System32\\drivers\\qwguard_elam.sys", sys)
+}
+
+#[no_mangle]
+pub extern "C" fn elam_status(buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        let file = qw_elam_driver_path();
+        let installed = Path::new(&file).exists();
+        #[cfg(windows)]
+        {
+            if let Ok(h) = kdrv::open_named("QWGuardElam") {
+                let mut st = QwElamStats { total_images: 0, suspicious: 0, driver_version: 0, callback_active: 0 };
+                let r = unsafe {
+                    kdrv::ioctl(h, QW_ELAM_IOCTL_GET_STATS, std::ptr::null_mut(), 0, &mut st as *mut QwElamStats as *mut core::ffi::c_void, std::mem::size_of::<QwElamStats>() as u32)
+                };
+                kdrv::close(h);
+                return match r {
+                    Ok(_) => ok(buf, len, "ELAM 驱动在线", serde_json::json!({
+                        "available": true, "file_installed": true, "driver_file": file,
+                        "total_images": st.total_images, "suspicious": st.suspicious,
+                        "callback_active": st.callback_active != 0,
+                        "driver_version": format!("{}.{}.0", st.driver_version >> 16, (st.driver_version >> 8) & 0xFF),
+                        "note": "正式加载需要微软 ELAM 证书签名与启动审核；测试自签名仅在开启测试签名的测试环境有效"
+                    })),
+                    Err(e) => fail(buf, len, -3, &format!("读取 ELAM 驱动状态失败：{e}")),
+                };
+            }
+        }
+        ok(buf, len, if installed { "ELAM 驱动文件已安装，重启后由启动管理器尝试加载" } else { "ELAM 驱动未安装" }, serde_json::json!({
+            "available": false, "file_installed": installed, "driver_file": file,
+            "total_images": 0, "suspicious": 0, "callback_active": false, "driver_version": "",
+            "note": "ELAM 必须在 boot 阶段加载，正式版需微软 ELAM 证书签名；未签名/仅测试签名时系统可能拒绝加载"
+        }))
+    })
+}
+
+/// req: {"action":"install|uninstall"}；install 只登记 boot 服务，重启后生效
+#[no_mangle]
+pub extern "C" fn elam_driver(req: *const c_char, buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        let raw = cstr(req).unwrap_or_default();
+        let v: serde_json::Value = serde_json::from_str(&raw).unwrap_or_else(|_| serde_json::json!({}));
+        let action = v.get("action").and_then(|x| x.as_str()).unwrap_or("status").to_ascii_lowercase();
+        if !cfg!(windows) { return fail(buf, len, -3, "仅支持 Windows"); }
+        #[cfg(windows)]
+        {
+            let file = qw_elam_driver_path();
+            if action == "install" {
+                let bytes: &[u8] = include_bytes!("../kernel/qwguard_elam.sys");
+                if fs::write(&file, bytes).is_err() {
+                    return fail(buf, len, -3, "写入 qwguard_elam.sys 失败（需要管理员权限）");
+                }
+                let _ = crate::proc::cmd("sc").args(["stop", "QWGuardElam"]).output();
+                let out = crate::proc::cmd("sc").args(["create", "QWGuardElam", "type=", "kernel", "start=", "boot", "group=", "Early-Launch", "binPath=", &file]).output();
+                let text = out.as_ref().map(|o| String::from_utf8_lossy(&o.stdout).to_string() + &String::from_utf8_lossy(&o.stderr)).unwrap_or_default();
+                let exists = text.contains("1073") || text.contains("已存在") || text.contains("already exists");
+                if exists {
+                    let _ = crate::proc::cmd("sc").args(["config", "QWGuardElam", "type=", "kernel", "start=", "boot", "group=", "Early-Launch", "binPath=", &file]).output();
+                }
+                let ok = out.as_ref().map(|o| o.status.success()).unwrap_or(false) || exists;
+                return if ok {
+                    ok(buf, len, "ELAM 驱动已登记为 boot 服务，重启后生效（需 ELAM 签名或测试签名环境）", serde_json::json!({"installed": true, "reboot_required": true, "driver_file": file}))
+                } else {
+                    fail(buf, len, -3, &format!("登记 ELAM 服务失败：{}", text.trim()))
+                };
+            } else if action == "uninstall" {
+                let _ = crate::proc::cmd("sc").args(["stop", "QWGuardElam"]).output();
+                let _ = crate::proc::cmd("sc").args(["delete", "QWGuardElam"]).output();
+                let _ = fs::remove_file(&file);
+                return ok(buf, len, "ELAM 驱动已卸载（重启后不再加载）", serde_json::json!({"installed": false, "reboot_required": true}));
+            }
+            fail(buf, len, -1, "未知操作")
+        }
+        #[cfg(not(windows))]
+        { let _ = action; fail(buf, len, -3, "仅支持 Windows") }
+    })
+}
+
 // ================= 内核防护（\\.\QWGuardKernel） =================
 // 与 kernel/qwguard_kernel.c 配套的 IOCTL 定义与结构体（x64 自然对齐）
 // CTL_CODE(0x22, 0x810..0x814, METHOD_BUFFERED, FILE_READ/WRITE_DATA)

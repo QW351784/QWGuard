@@ -151,6 +151,10 @@ class Native {
       Isolate.run(() => _str1('wfp_set_block', req, cap: 65536));
   static Future<Map<String, dynamic>> wfpDriverAsync(String action) =>
       Isolate.run(() => _str1('wfp_driver', jsonEncode({'action': action}), cap: 65536));
+  static Future<Map<String, dynamic>> elamStatusAsync() =>
+      Isolate.run(() => _callBuf('elam_status', cap: 16384) ?? <String, dynamic>{});
+  static Future<Map<String, dynamic>> elamDriverAsync(String action) =>
+      Isolate.run(() => _str1('elam_driver', jsonEncode({'action': action}), cap: 16384));
   static Future<Map<String, dynamic>> kernelProtectSelfAsync() =>
       Isolate.run(() => _callBuf('kernel_protect_self', cap: 8192) ?? <String, dynamic>{});
   static Future<Map<String, dynamic>> realtimeSetBlockAsync(bool on) =>
