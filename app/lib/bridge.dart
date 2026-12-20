@@ -157,6 +157,10 @@ class Native {
       Isolate.run(() => _str1('dns_optimize', choice, cap: 32768));
   static Future<Map<String, dynamic>> infectionRepairAsync(String req) =>
       Isolate.run(() => _str1('infection_repair', req, cap: 131072));
+  static Future<Map<String, dynamic>> injectionScanAsync() =>
+      Isolate.run(() => _callBuf('injection_scan', cap: 131072) ?? <String, dynamic>{});
+  static Future<Map<String, dynamic>> docBackupAsync() =>
+      Isolate.run(() => _callBuf('doc_backup', cap: 131072) ?? <String, dynamic>{});
 
   /// 第 4 项：GPU 加速查杀 / 烤机压力测试 / 内存 SPD / 硬件报告导出
   static Future<Map<String, dynamic>> gpuScanAccelAsync(String path) =>

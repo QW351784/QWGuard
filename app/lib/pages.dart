@@ -3340,6 +3340,8 @@ class _ToolsPageState extends State<ToolsPage> {
     ('MBR 备份/修复', Icons.save_rounded, '备份主引导记录，bootrec 修复 MBR 引导代码', '系统优化'),
     ('文件关联修复', Icons.link_rounded, '恢复 .exe/.lnk/.txt/.zip/.bat 等系统默认关联', '系统优化'),
     ('图标与壁纸修复', Icons.wallpaper_rounded, '清理异常 Shell Icons 与壁纸路径，刷新桌面', '外观与维护'),
+    ('反注入扫描', Icons.shield_rounded, '检查进程临时目录模块与 AppCertDlls 注入点', '网络与安全'),
+    ('文档防勒索备份', Icons.backup_rounded, '一键备份桌面/文档/图片中的办公文档，防勒索加密', '磁盘与文件'),
     ('注册表清理', Icons.settings_rounded, '清无效项，动手前先备份', '磁盘与文件'),
     ('网络诊断', Icons.wifi_rounded, '测连通性、看端口占用', '网络与安全'),
     ('去除快捷方式小箭头', Icons.shortcut_rounded, '可逆，再点一次恢复', '外观与维护'),
@@ -3454,6 +3456,12 @@ class _ToolsPageState extends State<ToolsPage> {
         break;
       case '图标与壁纸修复':
         await _visualRepair(context);
+        break;
+      case '反注入扫描':
+        await _injectionScan(context);
+        break;
+      case '文档防勒索备份':
+        await _docBackup(context);
         break;
       case '环境自检':
         final r = Api.envCheck();
@@ -4805,6 +4813,61 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       ar['success'] == true
           ? '发现 ${ad['findings'] ?? 0} 个，已修复 ${ad['repaired'] ?? 0} 个\n备份目录：${ad['backup_dir'] ?? '-'}\n${ad['note'] ?? ''}'
           : (ar['message']?.toString() ?? '修复失败'),
+    );
+  }
+
+  Future<void> _injectionScan(BuildContext context) async {
+    _toast(context, '正在扫描进程模块与注入点…');
+    final r = await Native.injectionScanAsync();
+    if (!context.mounted) return;
+    if (r['success'] != true) {
+      _toolsAlert(context, Icons.shield_rounded, '反注入扫描', r['message']?.toString() ?? '扫描失败');
+      return;
+    }
+    final d = (r['data'] as Map?)?.cast<String, dynamic>() ?? {};
+    final sus = ((d['suspicious_modules'] as List?) ?? const []).cast<dynamic>();
+    final appcert = ((d['appcert_dlls'] as List?) ?? const []).cast<dynamic>();
+    final buf = StringBuffer()
+      ..writeln('扫描进程：${d['scanned_processes'] ?? 0} 个')
+      ..writeln('可疑临时目录模块：${sus.length} 个')
+      ..writeln('AppCertDlls 注入项：${appcert.length} 个')
+      ..writeln('用户级 AppInit_DLLs：${(d['user_appinit']?.toString() ?? '').isEmpty ? '无' : d['user_appinit']}');
+    for (final e in sus.take(12)) {
+      final m = (e as Map?)?.cast<String, dynamic>() ?? {};
+      buf.writeln('· [${m['pid']}] ${m['process']} → ${m['module']}');
+    }
+    for (final e in appcert.take(8)) {
+      buf.writeln('· AppCertDlls：$e');
+    }
+    buf.writeln('\n${d['note'] ?? ''}');
+    _toolsAlert(context, Icons.shield_rounded, '反注入扫描', buf.toString());
+  }
+
+  Future<void> _docBackup(BuildContext context) async {
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => QDialog(
+        icon: Icons.backup_rounded,
+        title: '文档防勒索备份',
+        body: '将把桌面、文档、图片中的常见办公文档和照片复制到配置目录的快照分区，单个文件≤20MB、总量≤512MB。\n\n只复制不删除原文件，适合在查杀或怀疑勒索时先留一份干净备份。继续吗？',
+        okText: '开始备份',
+        cancelText: '取消',
+        onOk: () => Navigator.of(ctx).pop(true),
+      ),
+    );
+    if (go != true || !context.mounted) return;
+    _toast(context, '正在备份文档…');
+    final r = await Native.docBackupAsync();
+    if (!context.mounted) return;
+    final d = (r['data'] as Map?)?.cast<String, dynamic>() ?? {};
+    final mb = ((d['bytes'] as num?)?.toDouble() ?? 0) / 1048576;
+    _toolsAlert(
+      context,
+      Icons.backup_rounded,
+      '文档防勒索备份',
+      r['success'] == true
+          ? '已备份 ${d['files'] ?? 0} 个文件（${mb.toStringAsFixed(2)} MB），跳过 ${d['skipped'] ?? 0} 个\n备份目录：${d['backup_dir'] ?? '-'}\n${d['note'] ?? ''}'
+          : (r['message']?.toString() ?? '备份失败'),
     );
   }
 

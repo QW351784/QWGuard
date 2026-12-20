@@ -1127,6 +1127,170 @@ pub extern "C" fn infection_repair(req: *const c_char, buf: *mut u8, len: usize)
     })
 }
 
+// ================= 反注入扫描 =================
+
+/// 用户态反注入体检：扫描进程已加载模块是否来自临时/下载目录，并检查 AppCertDlls、
+/// 用户级 AppInit_DLLs 等注入持久化点。只读，不卸载模块，不修改注册表。
+#[no_mangle]
+pub extern "C" fn injection_scan(buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        if !cfg!(windows) {
+            return fail(buf, len, -3, "仅支持 Windows");
+        }
+        let script = r#"
+$ErrorActionPreference='SilentlyContinue'
+$procs=0; $hits=@()
+foreach($p in @(Get-Process)){
+  $procs++
+  try {
+    foreach($m in @($p.Modules)){
+      $f=[string]$m.FileName; $low=$f.ToLowerInvariant()
+      if($low -match '\\temp\\' -or $low -match '\\downloads\\' -or $low -match '\\users\\public\\' -or $low -match '\\appdata\\local\\temp\\'){
+        $hits += [pscustomobject]@{pid=[int]$p.Id; process=[string]$p.ProcessName; module=[string]$f}
+      }
+    }
+  } catch {}
+}
+$appcert=@()
+foreach($rk in @('HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Windows\AppCertDlls','HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows NT\CurrentVersion\Windows\AppCertDlls')){
+  try {
+    $k=Get-Item -LiteralPath $rk -ErrorAction Stop
+    foreach($n in @($k.GetValueNames())){ if($n){ $appcert += ($n + '=' + [string]$k.GetValue($n)) } }
+  } catch {}
+}
+$uapp=''
+try { $uapp=[string](Get-ItemProperty 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Windows' -Name AppInit_DLLs -ErrorAction Stop).AppInit_DLLs } catch {}
+@{
+  scanned_processes=$procs
+  suspicious_modules=@($hits | Select-Object -Unique -First 40)
+  appcert_dlls=@($appcert | Select-Object -Unique -First 20)
+  user_appinit=$uapp
+} | ConvertTo-Json -Depth 4 -Compress
+"#;
+        match crate::proc::ps_json(script) {
+            Ok(v) => {
+                let sus = v.get("suspicious_modules").and_then(|x| x.as_array()).cloned().unwrap_or_default();
+                let appcert = v.get("appcert_dlls").and_then(|x| x.as_array()).cloned().unwrap_or_default();
+                let uapp = v.get("user_appinit").and_then(|x| x.as_str()).unwrap_or("").trim().to_string();
+                let risk = !sus.is_empty() || !appcert.is_empty() || !uapp.is_empty();
+                let msg = if risk {
+                    format!("反注入扫描：发现 {} 个可疑注入线索，请查看明细", sus.len() + appcert.len() + usize::from(!uapp.is_empty()))
+                } else {
+                    "反注入扫描：未发现临时目录模块或 AppCertDlls/用户级 AppInit 注入".into()
+                };
+                ok(
+                    buf,
+                    len,
+                    &msg,
+                    json!({
+                        "platform": "windows",
+                        "scanned_processes": v.get("scanned_processes").and_then(|x| x.as_u64()).unwrap_or(0),
+                        "suspicious_modules": sus,
+                        "appcert_dlls": appcert,
+                        "user_appinit": uapp,
+                        "risk": risk,
+                        "note": "只读扫描：命中项可能来自便携软件或安装残留，请核对路径来源后处理"
+                    }),
+                )
+            }
+            Err(e) => fail(buf, len, -3, &e),
+        }
+    })
+}
+
+// ================= 文档防勒索备份 =================
+
+fn collect_doc_files(dir: &Path, exts: &[&str], out: &mut Vec<PathBuf>, depth: usize) {
+    if depth > 6 || out.len() >= 800 { return; }
+    let Ok(rd) = fs::read_dir(dir) else { return; };
+    for e in rd.flatten() {
+        if out.len() >= 800 { break; }
+        let p = e.path();
+        let meta = match e.metadata() { Ok(m) => m, Err(_) => continue };
+        if meta.file_type().is_symlink() { continue; }
+        if meta.is_dir() {
+            let nm = e.file_name().to_string_lossy().to_ascii_lowercase();
+            if nm == "node_modules" || nm == ".git" || nm == "$recycle.bin" { continue; }
+            collect_doc_files(&p, exts, out, depth + 1);
+        } else if meta.is_file() {
+            let ext = p.extension().and_then(|x| x.to_str()).unwrap_or("").to_ascii_lowercase();
+            if exts.contains(&ext.as_str()) && meta.len() <= 20 * 1024 * 1024 {
+                out.push(p);
+            }
+        }
+    }
+}
+
+/// 文档防勒索备份：把桌面/文档/图片中的常见办公文档与照片复制到配置目录
+/// ransom_backup/<时间戳>/，用于勒索软件加密前的干净快照。只复制，不删除原文件。
+#[no_mangle]
+pub extern "C" fn doc_backup(buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        if !cfg!(windows) {
+            return fail(buf, len, -3, "仅支持 Windows");
+        }
+        let home = std::env::var("USERPROFILE").unwrap_or_default();
+        if home.trim().is_empty() {
+            return fail(buf, len, -3, "无法获取用户目录");
+        }
+        let h = PathBuf::from(&home);
+        let mut roots = vec![
+            h.join("Documents"), h.join("Desktop"), h.join("Pictures"),
+            h.join("OneDrive").join("Documents"), h.join("OneDrive").join("Desktop"), h.join("OneDrive").join("Pictures"),
+        ];
+        roots.dedup();
+        let exts = ["doc","docx","xls","xlsx","ppt","pptx","pdf","wps","et","dps","rtf","txt","csv","jpg","jpeg","png","heic","ofd"];
+        let mut files = Vec::new();
+        for r in &roots {
+            if r.is_dir() { collect_doc_files(r, &exts, &mut files, 0); }
+        }
+        let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        let dir = cfg_dir().join("ransom_backup").join(ts.to_string());
+        if let Err(e) = fs::create_dir_all(&dir) {
+            return fail(buf, len, -3, &format!("创建备份目录失败：{e}"));
+        }
+        let mut copied = 0usize;
+        let mut skipped = 0usize;
+        let mut bytes = 0u64;
+        let mut items = Vec::new();
+        for p in files {
+            let meta = match fs::metadata(&p) { Ok(m) => m, Err(_) => { skipped += 1; continue; } };
+            if bytes + meta.len() > 512 * 1024 * 1024 { skipped += 1; continue; }
+            let name = p.file_name().and_then(|x| x.to_str()).unwrap_or("file");
+            let key = {
+                use std::hash::{Hash, Hasher};
+                let mut hsh = std::collections::hash_map::DefaultHasher::new();
+                p.to_string_lossy().hash(&mut hsh);
+                format!("{:016x}", hsh.finish())
+            };
+            let dst = dir.join(format!("{key}_{name}"));
+            match fs::copy(&p, &dst) {
+                Ok(n) => {
+                    copied += 1;
+                    bytes += n;
+                    if items.len() < 60 {
+                        items.push(json!({"name": name, "source": p.to_string_lossy(), "backup": dst.to_string_lossy(), "bytes": n}));
+                    }
+                }
+                Err(_) => skipped += 1,
+            }
+        }
+        ok(
+            buf,
+            len,
+            &format!("文档防勒索备份完成：{copied} 个文件，{} MB", bytes / 1024 / 1024),
+            json!({
+                "backup_dir": dir.to_string_lossy(),
+                "files": copied,
+                "bytes": bytes,
+                "skipped": skipped,
+                "items": items,
+                "note": "已备份桌面/文档/图片中的常见文档，单个≤20MB、总量≤512MB；恢复时从备份目录按原文件名取回"
+            }),
+        )
+    })
+}
+
 // ================= 环境自检 =================
 
 /// 启动时调用：确认自己在安装目录里、依赖齐全

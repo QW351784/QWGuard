@@ -83,3 +83,11 @@
 - **感染型病毒专杀**：PE 节区边界解析，检测覆盖层中嵌入的第二个 PE，先扫描确认；修复前完整备份原文件再截断异常覆盖层（写入型感染仍建议重装/从干净源恢复）。
 - **自动垃圾清理 / 痕迹清理 / DNS 优化**：一键扫描并清理临时文件、错误报告、缓存；清理规则新增跳转列表、PowerShell 历史、Office 最近文档（默认不勾选）；DNS 支持自动/阿里/DNSPod/114 切换并备份原配置、刷新缓存。
 - **私有云查杀协议**：新增 `private` 服务商，`POST {endpoint}/api/v1/query`，JSON 仅含 `sha256/client/version/ts`，请求头 `X-QW-Timestamp` 与 `X-QW-Signature = HMAC-SHA256(secret, "ts.sha256")`，兼容自建/企业网关。
+
+## 第六轮补齐（1.4.0，2026-12-20）
+
+- **系统体检一键修复扩展**：新增 LSP（备份 WinSock2 参数后 `netsh winsock reset catalog`，重启生效）、IE 扩展/工具栏、Chrome/Edge 策略主页与启动页、异常打印机映射、用户级右键菜单 ContextMenuHandlers、U 盘自动运行策略（`NoDriveTypeAutoRun=0xFF`）、摄像头/麦克风隐私授权（ConsentStore 改 Deny）；全部先导出注册表备份，高风险 IFEO/WMI/Winlogon/BootExecute 仍不自动改。
+- **新增体检项**：U 盘自动运行策略检查、摄像头/麦克风隐私授权检查；右键菜单改为区分用户级注入与系统/软件安装的扩展。
+- **反注入扫描**：`injection_scan` 只读扫描进程已加载模块（临时/下载/公共/AppData Temp 路径）并检查 AppCertDlls、用户级 AppInit_DLLs 注入持久化点。
+- **文档防勒索备份**：`doc_backup` 一键复制桌面/文档/图片常见办公文档与照片到 `ransom_backup/<时间戳>/`（单文件≤20MB、总量≤512MB、只复制不删除），供勒索或查杀前留干净快照。
+- 工具箱新增「反注入扫描」「文档防勒索备份」入口。
