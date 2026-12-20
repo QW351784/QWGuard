@@ -3057,6 +3057,10 @@ struct RtState {
     checks: u64,
     run_snap: std::collections::HashSet<String>,
     drv_snap: std::collections::HashSet<String>,
+    usb_snap: std::collections::HashSet<String>,
+    cam_snap: String,
+    mic_snap: String,
+    last_doc_alert: u64,
 }
 
 fn rt_state() -> &'static Mutex<RtState> {
@@ -3067,6 +3071,10 @@ fn rt_state() -> &'static Mutex<RtState> {
             checks: 0,
             run_snap: std::collections::HashSet::new(),
             drv_snap: std::collections::HashSet::new(),
+            usb_snap: std::collections::HashSet::new(),
+            cam_snap: String::new(),
+            mic_snap: String::new(),
+            last_doc_alert: 0,
         })
     })
 }
@@ -3198,8 +3206,82 @@ fn rt_loop() {
                 st.drv_snap = now_set;
             }
         }
+            // U 盘 autorun.inf / 摄像头麦克风使用记录 / 文档批量改写：每 20 轮（约 60 秒）
+            let checks_now = rt_state().lock().unwrap_or_else(|e| e.into_inner()).checks;
+            if checks_now % 20 == 0 && cfg!(windows) {
+                let mut st = rt_state().lock().unwrap_or_else(|e| e.into_inner());
+                let usb_ev: Vec<String> = match crate::tools::usb_scan_value(false) {
+                    Ok(v) => v.get("hits").and_then(|x| x.as_array()).map(|a| a.iter().filter_map(|h| h.get("file").and_then(|x| x.as_str()).map(|s| s.to_string())).collect()).unwrap_or_default(),
+                    Err(_) => Vec::new(),
+                };
+                let now_usb: std::collections::HashSet<String> = usb_ev.iter().cloned().collect();
+                let added_usb: Vec<String> = now_usb.difference(&st.usb_snap).take(5).cloned().collect();
+                if !st.usb_snap.is_empty() || !now_usb.is_empty() {
+                    for f in added_usb {
+                        if st.events.len() >= 200 { st.events.pop_front(); }
+                        st.events.push_back((now, "autorun.inf".to_string(), f, 8, "U盘".to_string()));
+                    }
+                }
+                st.usb_snap = now_usb;
+                for (label, key, field) in [("摄像头", "webcam", 0u8), ("麦克风", "microphone", 1u8)] {
+                    let out = crate::proc::cmd("reg").args(["query", &format!(r"HKCU\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\{key}"), "/v", "LastUsedTimeStart"]).output();
+                    let mut val = String::new();
+                    if let Ok(o) = out {
+                        for line in String::from_utf8_lossy(&o.stdout).lines() {
+                            if line.contains("LastUsedTimeStart") {
+                                val = line.split_whitespace().last().unwrap_or("").to_string();
+                            }
+                        }
+                    }
+                    let prev = if field == 0 { st.cam_snap.clone() } else { st.mic_snap.clone() };
+                    if !val.is_empty() && !prev.is_empty() && prev != val {
+                        if st.events.len() >= 200 { st.events.pop_front(); }
+                        st.events.push_back((now, format!("{label}访问"), format!("LastUsedTimeStart={val}"), 4, "隐私".to_string()));
+                    }
+                    if !val.is_empty() { if field == 0 { st.cam_snap = val; } else { st.mic_snap = val; } }
+                }
+                let recent = doc_recent_burst();
+                if recent >= 10 && now.saturating_sub(st.last_doc_alert) > 300_000 {
+                    st.last_doc_alert = now;
+                    if st.events.len() >= 200 { st.events.pop_front(); }
+                    st.events.push_back((now, "疑似勒索批量改写".to_string(), format!("60 秒内 {recent} 个文档被修改"), 8, "文档".to_string()));
+                }
+            }
         std::thread::sleep(std::time::Duration::from_secs(3));
     }
+}
+
+/// 统计桌面/文档/图片目录近 60 秒被修改的常见文档数量（最多遍历 600 个文件）。
+fn doc_recent_burst() -> u32 {
+    fn walk(dir: &std::path::Path, cutoff: std::time::SystemTime, seen: &mut u32, hits: &mut u32, depth: usize) {
+        if depth > 4 || *seen >= 600 { return; }
+        let Ok(rd) = std::fs::read_dir(dir) else { return; };
+        for e in rd.flatten() {
+            if *seen >= 600 { break; }
+            let p = e.path();
+            let Ok(m) = e.metadata() else { continue };
+            if m.is_dir() {
+                walk(&p, cutoff, seen, hits, depth + 1);
+            } else if m.is_file() {
+                *seen += 1;
+                let ext = p.extension().and_then(|x| x.to_str()).unwrap_or("").to_ascii_lowercase();
+                if matches!(ext.as_str(), "doc"|"docx"|"xls"|"xlsx"|"ppt"|"pptx"|"pdf"|"wps"|"et"|"dps"|"jpg"|"jpeg"|"png"|"txt"|"rtf"|"csv") {
+                    if let Ok(mt) = m.modified() {
+                        if mt.duration_since(cutoff).is_ok() { *hits += 1; }
+                    }
+                }
+            }
+        }
+    }
+    let home = std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")).unwrap_or_default();
+    if home.is_empty() { return 0; }
+    let cutoff = std::time::SystemTime::now().checked_sub(std::time::Duration::from_secs(60)).unwrap_or(std::time::UNIX_EPOCH);
+    let h = std::path::PathBuf::from(home);
+    let mut seen = 0u32; let mut hits = 0u32;
+    for d in [h.join("Documents"), h.join("Desktop"), h.join("Pictures")] {
+        if d.is_dir() { walk(&d, cutoff, &mut seen, &mut hits, 0); }
+    }
+    hits
 }
 
 /// 打开实时进程防护（默认开启，可关）
