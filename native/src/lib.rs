@@ -4730,8 +4730,8 @@ pub extern "C" fn elam_driver(req: *const c_char, buf: *mut u8, len: usize) -> i
                 if exists {
                     let _ = crate::proc::cmd("sc").args(["config", "QWGuardElam", "type=", "kernel", "start=", "boot", "group=", "Early-Launch", "binPath=", &file]).output();
                 }
-                let ok = out.as_ref().map(|o| o.status.success()).unwrap_or(false) || exists;
-                return if ok {
+                let ok_service = out.as_ref().map(|o| o.status.success()).unwrap_or(false) || exists;
+                return if ok_service {
                     ok(buf, len, "ELAM 驱动已登记为 boot 服务，重启后生效（需 ELAM 签名或测试签名环境）", serde_json::json!({"installed": true, "reboot_required": true, "driver_file": file}))
                 } else {
                     fail(buf, len, -3, &format!("登记 ELAM 服务失败：{}", text.trim()))
