@@ -129,6 +129,13 @@ jobs:
           }
           if (Test-Path (Join-Path $dir "QWGuard.exe")) {
             Get-ChildItem $dir -Force | Select-Object Name, Length | Format-Table | Out-String | Write-Host
+            "TEMP=$env:TEMP TMP=$env:TMP"
+            Get-ChildItem $env:TEMP -Filter "*qwguard*" -Force -ErrorAction SilentlyContinue | Select-Object FullName, Length | Format-Table | Out-String | Write-Host
+            foreach ($cand in @((Join-Path $env:TEMP "qwguard_cleanup.log"), (Join-Path $env:LOCALAPPDATA "Temp\qwguard_cleanup.log"))) {
+              if (Test-Path $cand) { "cleanup-log[$cand]: $(Get-Content $cand -Raw)" }
+            }
+            Get-Process | Where-Object { $_.ProcessName -match 'powershell|pwsh|cmd' } |
+              Select-Object ProcessName, Id, StartTime | Format-Table | Out-String | Write-Host
             throw "installed app still exists after uninstall"
           }
           if (Test-Path $uninstKey) { throw "uninstall registry key still exists after uninstall" }
