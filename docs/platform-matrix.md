@@ -70,6 +70,8 @@ macOS：`app/macos/Runner/Info.plist` 增加 `FLTEnableImpeller=true`。
 
 ## 卸载器修复与自清理验证
 
+- 复验（main `cf7cea6`）：`Build Rust + Flutter multi-platform` run `50660507270` 四路（Windows x64 / Linux x64 / macOS x64 / macOS ARM64）全部成功；`Validate platform profiles` run `50660510852` 成功。
+
 - 卸载流程改到后台 isolate，界面不再因同步删除卡死无响应；`--silent --uninstall` 自动执行。
 - 卸载进程先写临时 `.ps1` 清理脚本（带 UTF-8 BOM），再以 `CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP` 异步启动 `powershell.exe -File`，避免多层引号转义。
 - 清理脚本记录 `qwguard_cleanup.log`，等待 2 秒后循环删除被锁的 `QWGuard.exe`、DLL 与安装目录，并保留 RunOnce 兜底。
