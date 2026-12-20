@@ -149,6 +149,8 @@ class Native {
       Isolate.run(() => _callBuf('kernel_protect_self', cap: 8192) ?? <String, dynamic>{});
   static Future<Map<String, dynamic>> realtimeSetBlockAsync(bool on) =>
       Isolate.run(() => _str1('realtime_set_block', on ? 'on' : 'off', cap: 4096));
+  static Future<Map<String, dynamic>> realtimeSetAutobackupAsync(bool on) =>
+      Isolate.run(() => _str1('realtime_set_autobackup', on ? 'on' : 'off', cap: 4096));
   static Future<Map<String, dynamic>> kernelSetHipsAsync(bool on) =>
       Isolate.run(() => _str1('kernel_set_hips', on ? 'on' : 'off', cap: 8192));
 
@@ -169,6 +171,8 @@ class Native {
       Isolate.run(() => _str1('infection_repair', req, cap: 131072));
   static Future<Map<String, dynamic>> injectionScanAsync() =>
       Isolate.run(() => _callBuf('injection_scan', cap: 131072) ?? <String, dynamic>{});
+  static Future<Map<String, dynamic>> injectionKillAsync(String req) =>
+      Isolate.run(() => _str1('injection_kill', req, cap: 65536));
   static Future<Map<String, dynamic>> docBackupAsync() =>
       Isolate.run(() => _callBuf('doc_backup', cap: 131072) ?? <String, dynamic>{});
   static Future<Map<String, dynamic>> docRestoreAsync() =>

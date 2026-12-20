@@ -1484,6 +1484,7 @@ class _ScanPageState extends State<ScanPage> {
     if (!context.mounted) return;
     var rtOn = ((rt0['data'] as Map?)?['enabled']) == true;
     var rtBlock = ((rt0['data'] as Map?)?['block_enabled']) == true;
+    var rtAutoBackup = ((rt0['data'] as Map?)?['auto_backup_enabled']) == true;
     var kOn = ((ks0['data'] as Map?)?['available']) == true;
     var kVer = ((ks0['data'] as Map?)?['version'])?.toString() ?? '-';
     var kHips = ((ks0['data'] as Map?)?['hips_enabled']) == true;
@@ -1552,6 +1553,19 @@ class _ScanPageState extends State<ScanPage> {
                       setS(() => busy = true);
                       final r = await Native.realtimeSetBlockAsync(v);
                       rtBlock = (r['success'] == true) ? v : rtBlock;
+                      if (ctx.mounted) setS(() => busy = false);
+                    },
+                  ),
+                  SwitchListTile(
+                    dense: true, contentPadding: EdgeInsets.zero,
+                    title: const Text('文档自动快照（每 6 小时）', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                    subtitle: const Text('开启后，实时防护在最近 6 小时无备份时自动备份桌面/文档/图片中的常见文档到本地快照区', style: TextStyle(fontSize: 11)),
+                    value: rtAutoBackup,
+                    onChanged: busy ? null : (v) async {
+                      setS(() => busy = true);
+                      final r = await Native.realtimeSetAutobackupAsync(v);
+                      rtAutoBackup = (r['success'] == true) ? v : rtAutoBackup;
+                      note = r['message']?.toString() ?? note;
                       if (ctx.mounted) setS(() => busy = false);
                     },
                   ),
@@ -5142,7 +5156,32 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       buf.writeln('· AppCertDlls：$e');
     }
     buf.writeln('\n${d['note'] ?? ''}');
-    _toolsAlert(context, Icons.shield_rounded, '反注入扫描', buf.toString());
+    final pids = <int>{};
+    for (final e in sus) {
+      final m = (e as Map?)?.cast<String, dynamic>() ?? {};
+      final pid = (m['pid'] as num?)?.toInt() ?? 0;
+      if (pid > 4) pids.add(pid);
+    }
+    if (pids.isEmpty) {
+      _toolsAlert(context, Icons.shield_rounded, '反注入扫描', buf.toString());
+      return;
+    }
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (_) => QDialog(
+        icon: Icons.warning_amber_rounded,
+        title: '发现 ${pids.length} 个可疑注入进程',
+        body: '$buf\n将强制结束 PID：${pids.join('、')}。\n可能误伤正常便携软件，未保存的工作会丢失，继续吗？',
+        okText: '结束可疑进程',
+        cancelText: '暂不处理',
+      ),
+    );
+    if (go != true || !context.mounted) return;
+    final kr = await Native.injectionKillAsync(jsonEncode({'pids': pids.toList()}));
+    if (!context.mounted) return;
+    final kd = (kr['data'] as Map?)?.cast<String, dynamic>() ?? {};
+    _toolsAlert(context, Icons.shield_rounded, '反注入处置结果',
+        kr['success'] == true ? '${kr['message'] ?? ''}\n${kd['note'] ?? ''}' : (kr['message']?.toString() ?? '处置失败'));
   }
 
   Future<void> _docBackup(BuildContext context) async {

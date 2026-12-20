@@ -3050,6 +3050,7 @@ pub extern "C" fn ai_search(path: *const c_char, buf: *mut u8, len: usize) -> i3
 // 不主动杀进程（误杀成本太高）。线程 3 秒一轮，本身几乎不吃 CPU。
 static RT_ON: AtomicBool = AtomicBool::new(false);
 static RT_BLOCK: AtomicBool = AtomicBool::new(false);
+static RT_AUTOBACKUP: AtomicBool = AtomicBool::new(false);
 static RT_STATE: OnceLock<Mutex<RtState>> = OnceLock::new();
 
 struct RtState {
@@ -3064,6 +3065,22 @@ struct RtState {
     cam_snap: String,
     mic_snap: String,
     last_doc_alert: u64,
+    last_auto_backup_ms: u64,
+}
+
+fn rt_cfg_path() -> PathBuf { crate::ext::cfg_dir().join("realtime.json") }
+fn rt_cfg_get(key: &str) -> Option<bool> {
+    let t = fs::read_to_string(rt_cfg_path()).ok()?;
+    let v: Value = serde_json::from_str(&t).ok()?;
+    v.get(key).and_then(|x| x.as_bool())
+}
+fn rt_cfg_set(key: &str, on: bool) {
+    let mut v: Value = fs::read_to_string(rt_cfg_path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_else(|| serde_json::json!({}));
+    if let Some(o) = v.as_object_mut() { o.insert(key.to_string(), serde_json::json!(on)); }
+    let _ = fs::write(rt_cfg_path(), v.to_string());
+}
+fn latest_doc_backup_secs() -> u64 {
+    fs::read_dir(crate::ext::cfg_dir().join("ransom_backup")).ok().map(|rd| rd.flatten().filter_map(|e| e.file_name().to_string_lossy().parse::<u64>().ok()).max().unwrap_or(0)).unwrap_or(0)
 }
 
 fn rt_state() -> &'static Mutex<RtState> {
@@ -3080,6 +3097,7 @@ fn rt_state() -> &'static Mutex<RtState> {
             cam_snap: String::new(),
             mic_snap: String::new(),
             last_doc_alert: 0,
+            last_auto_backup_ms: 0,
         })
     })
 }
@@ -3331,6 +3349,25 @@ fn rt_loop() {
                     if st.events.len() >= 200 { st.events.pop_front(); }
                     st.events.push_back((now, "疑似勒索批量改写".to_string(), format!("60 秒内 {recent} 个文档被修改"), 8, "文档".to_string()));
                 }
+                if RT_AUTOBACKUP.load(Ordering::Relaxed) && now.saturating_sub(st.last_auto_backup_ms) > 600_000 {
+                    let latest = latest_doc_backup_secs();
+                    let stale = latest == 0 || now / 1000 > latest.saturating_add(6 * 3600);
+                    if stale {
+                        st.last_auto_backup_ms = now;
+                        std::thread::spawn(|| {
+                            let mut b = vec![0u8; 16384];
+                            let rc = crate::tools::doc_backup(b.as_mut_ptr(), b.len());
+                            let raw = String::from_utf8_lossy(&b);
+                            let text = raw.trim_matches(' ').trim();
+                            let msg = serde_json::from_str::<Value>(text).ok().and_then(|v| v.get("message").and_then(|x| x.as_str()).map(|s| s.to_string())).unwrap_or_else(|| if rc >= 0 { "自动文档快照完成".into() } else { "自动文档快照失败".into() });
+                            let st2 = rt_state();
+                            let mut g = st2.lock().unwrap_or_else(|e| e.into_inner());
+                            let now2 = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+                            if g.events.len() >= 200 { g.events.pop_front(); }
+                            g.events.push_back((now2, "自动文档快照".to_string(), msg, 2, "文档".to_string()));
+                        });
+                    }
+                }
             }
         std::thread::sleep(std::time::Duration::from_secs(3));
     }
@@ -3374,14 +3411,9 @@ fn doc_recent_burst() -> u32 {
 pub extern "C" fn realtime_start(buf: *mut u8, len: usize) -> i32 {
     crate::ffi_guard!(buf, len, {
         let first = !RT_ON.swap(true, Ordering::Relaxed);
-        // 读取已持久化的实时行为拦截开关，重启后保持用户选择
-        if let Ok(t) = fs::read_to_string(crate::ext::cfg_dir().join("realtime.json")) {
-            if let Ok(v) = serde_json::from_str::<Value>(&t) {
-                if let Some(b) = v.get("block_enabled").and_then(|x| x.as_bool()) {
-                    RT_BLOCK.store(b, Ordering::Relaxed);
-                }
-            }
-        }
+        // 读取已持久化的实时行为拦截 / 文档自动快照开关，重启后保持用户选择
+        if let Some(b) = rt_cfg_get("block_enabled") { RT_BLOCK.store(b, Ordering::Relaxed); }
+        if let Some(b) = rt_cfg_get("auto_backup_enabled") { RT_AUTOBACKUP.store(b, Ordering::Relaxed); }
         if first {
             std::thread::Builder::new()
                 .name("qw-realtime".into())
@@ -3417,8 +3449,20 @@ pub extern "C" fn realtime_set_block(arg: *const c_char, buf: *mut u8, len: usiz
         let raw = cstr(arg).unwrap_or_default().trim().to_ascii_lowercase();
         let on = matches!(raw.as_str(), "on" | "1" | "true" | "enable");
         RT_BLOCK.store(on, Ordering::Relaxed);
-        let _ = fs::write(crate::ext::cfg_dir().join("realtime.json"), serde_json::json!({ "block_enabled": on }).to_string());
+        rt_cfg_set("block_enabled", on);
         ok(buf, len, if on { "实时行为拦截已开启" } else { "实时行为拦截已关闭" }, serde_json::json!({ "block_enabled": on }))
+    })
+}
+
+/// 设置文档自动快照：开启后实时防护在最近 6 小时无备份时自动做一次文档防勒索备份。
+#[no_mangle]
+pub extern "C" fn realtime_set_autobackup(arg: *const c_char, buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        let raw = cstr(arg).unwrap_or_default().trim().to_ascii_lowercase();
+        let on = matches!(raw.as_str(), "on" | "1" | "true" | "enable");
+        RT_AUTOBACKUP.store(on, Ordering::Relaxed);
+        rt_cfg_set("auto_backup_enabled", on);
+        ok(buf, len, if on { "文档自动快照已开启（每 6 小时最多一次）" } else { "文档自动快照已关闭" }, serde_json::json!({ "auto_backup_enabled": on }))
     })
 }
 
@@ -3443,6 +3487,7 @@ pub extern "C" fn realtime_status(buf: *mut u8, len: usize) -> i32 {
             serde_json::json!({
                 "enabled": RT_ON.load(Ordering::Relaxed),
                 "block_enabled": RT_BLOCK.load(Ordering::Relaxed),
+                "auto_backup_enabled": RT_AUTOBACKUP.load(Ordering::Relaxed),
                 "checks": st.checks,
                 "watched": st.seen.len(),
                 "events": events,

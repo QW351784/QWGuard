@@ -1203,6 +1203,46 @@ pub extern "C" fn injection_scan(buf: *mut u8, len: usize) -> i32 {
     })
 }
 
+/// 结束携带可疑注入模块的进程（需用户确认；跳过 PID<=4 与自身进程）。
+/// req: {"pids":[1234,5678]}
+#[no_mangle]
+pub extern "C" fn injection_kill(req: *const c_char, buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        if !cfg!(windows) {
+            return fail(buf, len, -3, "仅支持 Windows");
+        }
+        let raw = cstr(req).unwrap_or_default();
+        let v: serde_json::Value = serde_json::from_str(&raw).unwrap_or_else(|_| json!({}));
+        let mut pids: Vec<u32> = Vec::new();
+        if let Some(a) = v.get("pids").and_then(|x| x.as_array()) {
+            for x in a {
+                if let Some(n) = x.as_u64() {
+                    if n > 4 && n <= u32::MAX as u64 {
+                        let pid = n as u32;
+                        if pid != std::process::id() && !pids.contains(&pid) { pids.push(pid); }
+                    }
+                }
+            }
+        }
+        pids.truncate(16);
+        if pids.is_empty() { return fail(buf, len, -1, "没有可结束的进程（已跳过系统进程与自身）"); }
+        let mut items = Vec::new();
+        let mut killed = 0u32;
+        let mut failed = 0u32;
+        for pid in pids {
+            let out = crate::proc::cmd("taskkill").args(["/F", "/PID", &pid.to_string()]).output();
+            let ok = out.as_ref().map(|o| o.status.success()).unwrap_or(false);
+            let detail = out.as_ref().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string() + " " + String::from_utf8_lossy(&o.stderr).trim()).unwrap_or_default();
+            if ok { killed += 1; } else { failed += 1; }
+            items.push(json!({"pid": pid, "ok": ok, "detail": detail.trim()}));
+        }
+        ok(buf, len, &format!("已结束 {killed} 个可疑进程，失败 {failed} 个"), json!({
+            "killed": killed, "failed": failed, "items": items,
+            "note": "仅强制结束了含临时/下载目录模块的进程；如为正常便携软件请重新打开，反复注入请全盘查杀"
+        }))
+    })
+}
+
 // ================= 文档防勒索备份 =================
 
 fn collect_doc_files(dir: &Path, exts: &[&str], out: &mut Vec<PathBuf>, depth: usize) {
