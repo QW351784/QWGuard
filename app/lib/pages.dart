@@ -1605,6 +1605,33 @@ class _ScanPageState extends State<ScanPage> {
                       if (ctx.mounted) setS(() => busy = false);
                     },
                   ),
+                  ListTile(
+                    dense: true, contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.folder_copy_rounded, size: 20),
+                    title: const Text('自定义受保护目录', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                    subtitle: Text(fsRules.isEmpty ? '尚未配置；开启文件级 HIPS 时默认保护文档/桌面/图片/公共文档' : fsRules.join('；'), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11)),
+                    trailing: OutlinedButton(
+                      onPressed: busy ? null : () async {
+                        final edited = await _fsHipsRulesDialog(ctx, fsRules);
+                        if (edited == null || !ctx.mounted) return;
+                        setS(() => busy = true);
+                        final r = await Native.fsHipsConfigAsync(jsonEncode({'rules': edited, 'enabled': fsOn}));
+                        if (r['success'] == true) {
+                          fsRules = edited;
+                          note = r['message']?.toString() ?? '保护目录已保存';
+                          final st = await Native.fsHipsStatusAsync();
+                          final sd = (st['data'] as Map?)?.cast<String, dynamic>() ?? {};
+                          fsOnline = sd['available'] == true;
+                          fsOn = fsOnline && sd['enabled'] == true;
+                          if (sd['rules'] is List) fsRules = (sd['rules'] as List).map((e) => e.toString()).toList();
+                        } else {
+                          note = r['message']?.toString() ?? '保存保护目录失败';
+                        }
+                        if (ctx.mounted) setS(() => busy = false);
+                      },
+                      child: const Text('编辑', style: TextStyle(fontSize: 12)),
+                    ),
+                  ),
                   SwitchListTile(
                     dense: true, contentPadding: EdgeInsets.zero,
                     title: const Text('云查杀', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
@@ -1637,6 +1664,67 @@ class _ScanPageState extends State<ScanPage> {
         );
       }),
     );
+  }
+
+  /// 编辑文件级 HIPS 受保护目录（最多 32 条，需为盘符开头的绝对路径）
+  Future<List<String>?> _fsHipsRulesDialog(BuildContext context, List<String> initial) async {
+    final ctrl = TextEditingController();
+    final items = List<String>.from(initial);
+    String err = '';
+    return showDialog<List<String>>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setS) {
+        void add() {
+          var t = ctrl.text.trim();
+          while (t.endsWith('\\')) { t = t.substring(0, t.length - 1); }
+          if (t.length < 4 || !RegExp(r'^[A-Za-z]:\\').hasMatch(t) || t.contains('*') || t.contains('?') || t.contains('"')) {
+            setS(() => err = '请输入盘符开头的绝对目录，例如 D:\\Work，不支持通配符');
+            return;
+          }
+          if (items.contains(t)) { setS(() => err = '该目录已在列表中'); return; }
+          if (items.length >= 32) { setS(() => err = '最多 32 个受保护目录'); return; }
+          setS(() { items.add(t); ctrl.clear(); err = ''; });
+        }
+        return AlertDialog(
+          title: const Text('自定义受保护目录', style: TextStyle(fontSize: 16)),
+          content: SizedBox(
+            width: 480,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('这些目录下的写入、删除、重命名、覆盖会被文件级 HIPS 拦截，只读打开不受影响。', style: TextStyle(fontSize: 12)),
+                const SizedBox(height: 8),
+                Row(children: [
+                  Expanded(child: TextField(controller: ctrl, decoration: const InputDecoration(hintText: r'D:\Work', isDense: true))),
+                  const SizedBox(width: 8),
+                  FilledButton(onPressed: add, child: const Text('添加')),
+                ]),
+                if (err.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text(err, style: const TextStyle(fontSize: 11, color: Colors.orange))),
+                const SizedBox(height: 8),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 200),
+                  child: items.isEmpty
+                      ? const Text('（暂无自定义目录）', style: TextStyle(fontSize: 12))
+                      : ListView(shrinkWrap: true, children: [
+                          for (final p in items)
+                            ListTile(
+                              dense: true, contentPadding: EdgeInsets.zero,
+                              title: Text(p, style: const TextStyle(fontSize: 12)),
+                              trailing: IconButton(icon: const Icon(Icons.delete_outline_rounded, size: 18), tooltip: '移除', onPressed: () => setS(() { items.remove(p); err = ''; })),
+                            ),
+                        ]),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, List<String>.from(items)), child: const Text('保存')),
+          ],
+        );
+      }),
+    ).whenComplete(ctrl.dispose);
   }
 
   Future<void> _scanQuick() =>
@@ -5164,6 +5252,67 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     _toolsAlert(context, Icons.usb_rounded, 'U 盘 autorun 防护', b.toString());
   }
 
+  /// 编辑文件级 HIPS 受保护目录（最多 32 条，需为盘符开头的绝对路径）
+  Future<List<String>?> _fsHipsRulesDialogTools(BuildContext context, List<String> initial) async {
+    final ctrl = TextEditingController();
+    final items = List<String>.from(initial);
+    String err = '';
+    return showDialog<List<String>>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setS) {
+        void add() {
+          var t = ctrl.text.trim();
+          while (t.endsWith('\\')) { t = t.substring(0, t.length - 1); }
+          if (t.length < 4 || !RegExp(r'^[A-Za-z]:\\').hasMatch(t) || t.contains('*') || t.contains('?') || t.contains('"')) {
+            setS(() => err = '请输入盘符开头的绝对目录，例如 D:\\Work，不支持通配符');
+            return;
+          }
+          if (items.contains(t)) { setS(() => err = '该目录已在列表中'); return; }
+          if (items.length >= 32) { setS(() => err = '最多 32 个受保护目录'); return; }
+          setS(() { items.add(t); ctrl.clear(); err = ''; });
+        }
+        return AlertDialog(
+          title: const Text('自定义受保护目录', style: TextStyle(fontSize: 16)),
+          content: SizedBox(
+            width: 480,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('这些目录下的写入、删除、重命名、覆盖会被文件级 HIPS 拦截，只读打开不受影响。', style: TextStyle(fontSize: 12)),
+                const SizedBox(height: 8),
+                Row(children: [
+                  Expanded(child: TextField(controller: ctrl, decoration: const InputDecoration(hintText: r'D:\Work', isDense: true))),
+                  const SizedBox(width: 8),
+                  FilledButton(onPressed: add, child: const Text('添加')),
+                ]),
+                if (err.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text(err, style: const TextStyle(fontSize: 11, color: Colors.orange))),
+                const SizedBox(height: 8),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 200),
+                  child: items.isEmpty
+                      ? const Text('（暂无自定义目录）', style: TextStyle(fontSize: 12))
+                      : ListView(shrinkWrap: true, children: [
+                          for (final p in items)
+                            ListTile(
+                              dense: true, contentPadding: EdgeInsets.zero,
+                              title: Text(p, style: const TextStyle(fontSize: 12)),
+                              trailing: IconButton(icon: const Icon(Icons.delete_outline_rounded, size: 18), tooltip: '移除', onPressed: () => setS(() { items.remove(p); err = ''; })),
+                            ),
+                        ]),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, List<String>.from(items)), child: const Text('保存')),
+          ],
+        );
+      }),
+    ).whenComplete(ctrl.dispose);
+  }
+
   Future<void> _fsHipsPanel(BuildContext context) async {
     final st = await Native.fsHipsStatusAsync();
     if (!context.mounted) return;
@@ -5182,6 +5331,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
                 : '驱动未加载。安装为测试自签名微过滤驱动，需管理员权限与测试签名模式；默认保护 文档/桌面/图片/公共文档（只读打开不受影响）。',
                 style: TextStyle(fontSize: 12, color: Theme.of(ctx).hintColor)),
           ),
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'rules'), child: const Text('编辑自定义受保护目录')),
           SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'install'), child: const Text('安装并启用（默认文档目录）')),
           SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'enable'), child: const Text('启用已保存规则')),
           SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'disable'), child: const Text('关闭规则（驱动保持加载）')),
@@ -5192,7 +5342,11 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     );
     if (act == null || act == 'cancel' || !context.mounted) return;
     Map<String, dynamic> r;
-    if (act == 'install') {
+    if (act == 'rules') {
+      final edited = await _fsHipsRulesDialogTools(context, rules);
+      if (edited == null || !context.mounted) return;
+      r = await Native.fsHipsConfigAsync(jsonEncode({'rules': edited, 'enabled': d['enabled'] == true}));
+    } else if (act == 'install') {
       r = await Native.fsHipsDriverAsync('install');
     } else if (act == 'uninstall') {
       r = await Native.fsHipsDriverAsync('uninstall');

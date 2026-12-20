@@ -3374,6 +3374,14 @@ fn doc_recent_burst() -> u32 {
 pub extern "C" fn realtime_start(buf: *mut u8, len: usize) -> i32 {
     crate::ffi_guard!(buf, len, {
         let first = !RT_ON.swap(true, Ordering::Relaxed);
+        // 读取已持久化的实时行为拦截开关，重启后保持用户选择
+        if let Ok(t) = fs::read_to_string(crate::ext::cfg_dir().join("realtime.json")) {
+            if let Ok(v) = serde_json::from_str::<Value>(&t) {
+                if let Some(b) = v.get("block_enabled").and_then(|x| x.as_bool()) {
+                    RT_BLOCK.store(b, Ordering::Relaxed);
+                }
+            }
+        }
         if first {
             std::thread::Builder::new()
                 .name("qw-realtime".into())
@@ -3409,6 +3417,7 @@ pub extern "C" fn realtime_set_block(arg: *const c_char, buf: *mut u8, len: usiz
         let raw = cstr(arg).unwrap_or_default().trim().to_ascii_lowercase();
         let on = matches!(raw.as_str(), "on" | "1" | "true" | "enable");
         RT_BLOCK.store(on, Ordering::Relaxed);
+        let _ = fs::write(crate::ext::cfg_dir().join("realtime.json"), serde_json::json!({ "block_enabled": on }).to_string());
         ok(buf, len, if on { "实时行为拦截已开启" } else { "实时行为拦截已关闭" }, serde_json::json!({ "block_enabled": on }))
     })
 }
@@ -4314,6 +4323,17 @@ pub extern "C" fn fs_hips_config(req: *const c_char, buf: *mut u8, len: usize) -
         for r in &rules {
             if r.len() < 4 || r.contains('*') || r.contains('?') || r.contains('"') {
                 return fail(buf, len, -1, &format!("无效的保护路径：{r}"));
+            }
+        }
+        #[cfg(windows)]
+        {
+            // 驱动未加载时仍允许保存规则（安装/开启驱动后自动应用）
+            let online = kdrv::open_named("QWGuardFs").is_ok();
+            if !online {
+                fs_hips_save_rules(&rules, enabled);
+                return ok(buf, len, "文件级 HIPS 规则已保存（驱动未加载，安装并开启驱动后生效）", serde_json::json!({
+                    "configured": true, "saved": true, "available": false, "enabled": false, "rules": rules
+                }));
             }
         }
         match fs_hips_apply(&rules, enabled) {

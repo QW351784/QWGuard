@@ -100,3 +100,8 @@
 - U 盘插入自动快速查杀：新增 `usb_autoscan` 工具（PowerShell 枚举可移动盘 exe/dll/scr/bat/cmd/vbs/js/ps1/lnk/hta，Rust 内启发式+YARA 扫描，单次最多 60 个），并接入实时防护：检测到新可移动盘插入时自动扫描 30 个文件并写入「U盘」事件（只读，不自动删除）；U 盘 autorun 弹窗增加「U 盘快速查杀」入口。
 
 - 文件级 HIPS（Minifilter）：新增 `kernel/qwguard_fs.c` 1.0.0（altitude 328000，PreCreate/PreWrite/PreSetInformation 拦截受保护目录写入/删除/重命名/覆盖），控制设备 `\\.\QWGuardFs`；Rust 新增 `fs_hips_status`/`fs_hips_config`/`fs_hips_driver`（写入驱动、创建并加载服务、默认保护文档/桌面/图片目录，规则保存到配置目录 fs_hips.json）；防护开关中心新增「文件级 HIPS（Minifilter 驱动）」开关；Windows 和 task4 工作流一并编译并打包 qwguard_fs.sys（测试自签名，需管理员）。
+
+## 2026-12-20：文件级 HIPS 自定义保护目录 + 实时行为拦截持久化
+- 文件级 HIPS：防护开关中心与工具页「文件保护（内核 HIPS）」新增自定义受保护目录编辑弹窗，支持添加/移除盘符绝对路径（最多 32 条、校验通配符与格式）；驱动未加载时也可保存 `fs_hips.json`，安装/开启驱动后自动应用。
+- 实时行为拦截开关写入 `cfg_dir/realtime.json`，`realtime_start` 启动时恢复上次开关状态（默认仍为关闭）。
+- 修复 `e725bf8` 的闭包编译错误后，`e73cc55` 的 Build Windows 与 Build Windows task4 installer 两个 Actions 均已构建成功。
