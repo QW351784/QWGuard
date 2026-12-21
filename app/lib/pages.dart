@@ -89,16 +89,16 @@ Future<bool> askPasswordFor(BuildContext context, String action) async {
     builder: (ctx) => StatefulBuilder(
       builder: (ctx, setS) => QDialog(
         icon: Icons.lock_rounded,
-        title: '需要验证身份',
-        body: '执行「$action」需要密码。${err.isEmpty ? '' : '\n$err'}',
-        okText: '验证',
-        cancelText: '取消',
+        title: I18n.t('mAuthTitle'),
+        body: I18n.ts('mAuthBody', {'action': action, 'err': err.isEmpty ? '' : '\n$err'}),
+        okText: I18n.t('mVerify'),
+        cancelText: I18n.t('mCancel'),
         child: TextField(
           controller: ctrl,
           obscureText: true,
           autofocus: true,
-          decoration: const InputDecoration(
-            hintText: '输入密码（至少 3 位）',
+          decoration: InputDecoration(
+            hintText: I18n.t('pAuthHintLong'),
             isDense: true,
           ),
         ),
@@ -107,7 +107,7 @@ Future<bool> askPasswordFor(BuildContext context, String action) async {
           if (r['success'] == true) {
             Navigator.of(ctx).pop(true);
           } else {
-            setS(() => err = r['message']?.toString() ?? '密码错误');
+            setS(() => err = r['message']?.toString() ?? I18n.t('mPwdWrong'));
           }
         },
       ),
@@ -138,14 +138,14 @@ Future<bool> strictAuth(BuildContext context, String action) async {
       if (!psOk) {
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('安全状态读取失败，已拒绝本次操作，请重启管家后重试')),
+            SnackBar(content: Text(I18n.t('pSecReadFail'))),
           );
         }
         return false;
       }
       return true;
     }
-    return askPasswordFor(context, '$action（安全配置异常，已按严格模式处理）');
+    return askPasswordFor(context, I18n.ts('pAuthStrict', {'action': action}));
   }
   final active = d['pwd_enabled'] == true && d['strict_mode'] != false;
   if (!active) return true;
@@ -201,7 +201,7 @@ class _HardwarePageState extends State<HardwarePage> {
       // 已有缓存就别用一片错误把数据盖掉，保留上一帧
       setState(() {
         _loading = false;
-        if (_data == null) _error = '读取硬件信息失败：$e';
+        if (_data == null) _error = I18n.ts('pHwFail', {'e': '$e'});
       });
       return;
     }
@@ -212,7 +212,7 @@ class _HardwarePageState extends State<HardwarePage> {
       if (res['success'] == true && res['data'] is Map) {
         _data = (res['data'] as Map).cast<String, dynamic>();
         if (_data!.isEmpty) {
-          _error = '没有读到硬件信息，稍后点「刷新」再试。';
+          _error = I18n.t('pHwEmpty');
         } else {
           cacheJson = jsonEncode(_data);
         }
@@ -220,7 +220,7 @@ class _HardwarePageState extends State<HardwarePage> {
         final msg = res['message']?.toString().trim() ?? '';
         if (_data == null) {
           _error = msg.isEmpty
-              ? '读取硬件信息失败（错误码 ${res['code'] ?? '-'}），点「刷新」重试。'
+              ? I18n.ts('pHwFailCode', {'code': '${res['code'] ?? '-'}'})
               : msg;
         }
       }
@@ -260,7 +260,7 @@ class _HardwarePageState extends State<HardwarePage> {
               ),
             );
         return AlertDialog(
-          title: const Text('关于 QW 安全电脑管家'),
+          title: Text(I18n.t('pHwAboutTitle')),
           content: SizedBox(
             width: 470,
             child: SingleChildScrollView(
@@ -268,52 +268,52 @@ class _HardwarePageState extends State<HardwarePage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Text(
-                    '版本 1.4.0 · Flutter + Impeller + Rust',
-                    style: TextStyle(fontSize: 12),
+                  Text(
+                    I18n.t('pHwVersion'),
+                    style: const TextStyle(fontSize: 12),
                   ),
                   const SizedBox(height: 16),
-                  const Text(
-                    '借鉴与致谢',
-                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+                  Text(
+                    I18n.t('pHwCredits'),
+                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
                   ),
                   const SizedBox(height: 10),
-                  credit('Windows Defender 查杀引擎', 'Microsoft', 'MpCmdRun 命令行'),
+                  credit(I18n.t('pHwCreditDefender'), 'Microsoft', I18n.t('pHwMpCmdRun')),
                   credit(
-                    'YARA 规则引擎（内置）',
+                    I18n.t('pHwYara'),
                     'VirusTotal',
                     'BSD-3-Clause · github.com/VirusTotal/yara',
                   ),
-                  credit('火绒安全 hrscan', '火绒安全', 'huorong.cn'),
-                  credit('PYAS 引擎', 'PYAS 项目', '外部集成，日志回传'),
+                  credit(I18n.t('pHwHuorong'), '火绒安全', 'huorong.cn'),
+                  credit(I18n.t('pHwPyas'), 'PYAS', I18n.t('pHwPyasNote')),
                   credit(
                     'VisualCppRedist AIO',
                     'abbodi1406',
                     'github.com/abbodi1406/vcredist',
                   ),
-                  credit('DirectX Repair 增强版', 'zysoftware', 'zysoftware.top'),
+                  credit(I18n.t('pHwDxRepair'), 'zysoftware', 'zysoftware.top'),
                   credit(
-                    '界面与底层框架',
+                    I18n.t('pHwFrameworks'),
                     'Flutter · Rust',
                     'flutter.dev / rust-lang.org',
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    '漏了谁、写错了谁，提 issue，我立刻补上。',
+                    I18n.t('pHwThanks'),
                     style: TextStyle(
                       fontSize: 11,
                       color: isDark ? Colors.white54 : Colors.black54,
                     ),
                   ),
                   const SizedBox(height: 18),
-                  const Text(
-                    '支持作者',
-                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+                  Text(
+                    I18n.t('pHwSupport'),
+                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
                   ),
                   const SizedBox(height: 8),
-                  const Text(
-                    '作者制作维护不容易，爱心捐款，一杯奶茶价钱，就是作者继续维护更新的动力。',
-                    style: TextStyle(fontSize: 12, height: 1.5),
+                  Text(
+                    I18n.t('pHwSupportNote'),
+                    style: const TextStyle(fontSize: 12, height: 1.5),
                   ),
                   const SizedBox(height: 12),
                   Center(
@@ -328,7 +328,7 @@ class _HardwarePageState extends State<HardwarePage> {
                   const SizedBox(height: 8),
                   Center(
                     child: Text(
-                      '酷安作者账号：QW123456780',
+                      I18n.t('pHwCoolapk'),
                       style: TextStyle(
                         fontSize: 11,
                         color: isDark ? Colors.white54 : Colors.black54,
@@ -342,7 +342,7 @@ class _HardwarePageState extends State<HardwarePage> {
           actions: [
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('好'),
+              child: Text(I18n.t('pHwOk')),
             ),
           ],
         );
@@ -374,10 +374,10 @@ class _HardwarePageState extends State<HardwarePage> {
                 color: Color(0xFF2F7BFF),
               ),
               const SizedBox(width: 9),
-              const Expanded(
+              Expanded(
                 child: Text(
-                  '关于 · 借鉴与致谢 · 支持作者',
-                  style: TextStyle(fontSize: 12),
+                  I18n.t('pHwAboutBar'),
+                  style: const TextStyle(fontSize: 12),
                 ),
               ),
               Icon(
@@ -481,9 +481,7 @@ class _HardwarePageState extends State<HardwarePage> {
         children: [
           PageTitle(
             title: I18n.t('hw'),
-            subtitle: I18n.lang == 'en'
-                ? 'Live CPU, memory and disk status'
-                : '实时读取处理器、内存与磁盘状态',
+            subtitle: I18n.t('pHwSub'),
             trailing: Row(
               children: [
                 LiquidButton(
@@ -625,10 +623,10 @@ class _CleanPageState extends State<CleanPage> {
   bool _scanning = false;
   bool _busy = false;
   String? _note;
-  String _stage = '正在扫描可清理项';
+  String _stage = I18n.t('pClScanStage');
   final TextEditingController _cleanPath = TextEditingController();
   final ValueNotifier<ScanFxData> _fx = ValueNotifier(
-    const ScanFxData(stage: '正在扫描可清理项'),
+    ScanFxData(stage: I18n.t('pClScanStage')),
   );
 
   @override
@@ -643,15 +641,15 @@ class _CleanPageState extends State<CleanPage> {
   /// 清理扫描统一执行器：三模式 + 后台 isolate + 文件名滚动
   Future<void> _cleanScan({String mode = 'quick', String path = ''}) async {
     if (_scanning) return;
-    if (!await strictAuth(context, '开始清理扫描')) return;
+    if (!await strictAuth(context, I18n.t('pClAuthScan'))) return;
     setState(() {
       _scanning = true;
       _note = null;
       _stage = mode == 'full'
-          ? '全盘清理扫描'
+          ? I18n.t('pClStageFull')
           : mode == 'custom'
-              ? '指定位置清理扫描'
-              : '快速清理扫描';
+              ? I18n.t('pClStageCustom')
+              : I18n.t('pClStageQuick');
     });
     _fx.value = ScanFxData(stage: _stage);
 
@@ -666,8 +664,8 @@ class _CleanPageState extends State<CleanPage> {
       // 每发现一类垃圾就先报出来，别让用户盯着「0」等整轮结束
       final cats = ((d['items'] as List?) ?? const []).length;
       final detail = cats > 0
-          ? '已发现 $cats 类可清理项 · 已扫 $files 个文件 · ${_size(bytes)}'
-          : '已扫 $files 个文件 · ${_size(bytes)}';
+          ? I18n.ts('pClFound', {'cats': '$cats', 'files': '$files', 'size': _size(bytes)})
+          : I18n.ts('pClScanned', {'files': '$files', 'size': _size(bytes)});
       // 只更新小部件，不 setState 重建整页
       _fx.value = ScanFxData(
         stage: _stage,
@@ -703,14 +701,23 @@ class _CleanPageState extends State<CleanPage> {
         if (acc is Map && acc['ok'] == true) {
           final zb = (acc['zero_bytes'] as num?)?.toInt() ?? 0;
           final db = (acc['duplicate_bytes'] as num?)?.toInt() ?? 0;
-          _note = '清理加速：${acc['backend'] ?? '-'} · 分析 ${acc['analyzed_files'] ?? 0} 个文件（${acc['analyzed_mb'] ?? 0} MB）'
-              ' · 全零空洞 ${_size(zb)} · 重复缓存 ${_size(db)} · ${acc['elapsed_ms'] ?? 0} ms';
+          _note = I18n.ts('pClAccel', {
+            'backend': '${acc['backend'] ?? '-'}',
+            'files': '${acc['analyzed_files'] ?? 0}',
+            'mb': '${acc['analyzed_mb'] ?? 0}',
+            'zb': _size(zb),
+            'db': _size(db),
+            'ms': '${acc['elapsed_ms'] ?? 0}',
+          });
         }
         final busy = ((data['busy_apps'] as List?) ?? const [])
             .map((e) => e.toString())
             .toList();
         if (busy.isNotEmpty) {
-          _note = '${_note ?? ''} · 正在运行可能占用缓存：${busy.join('、')}（关闭后清理更彻底）';
+          _note = I18n.ts('pClBusy', {
+            'prev': _note ?? '',
+            'apps': busy.join(I18n.lang == 'zh' || I18n.lang == 'hant' ? '、' : ', '),
+          });
         }
       } else {
         _note = res['message']?.toString();
@@ -719,19 +726,19 @@ class _CleanPageState extends State<CleanPage> {
   }
 
   Future<void> _importWinapp2() async {
-    if (!await strictAuth(context, '导入清理规则')) return;
+    if (!await strictAuth(context, I18n.t('pClAuthImport'))) return;
     final ctrl = TextEditingController();
     final path = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('导入 winapp2.ini 清理规则', style: TextStyle(fontSize: 16)),
+        title: Text(I18n.t('pClImportTitle'), style: const TextStyle(fontSize: 16)),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              '支持标准 winapp2.ini 的 [分区] + FileKeyN=路径|文件通配符|RECURSE；含 ExcludeKey 的分区会整条跳过，导入后重新扫描才生效。',
-              style: TextStyle(fontSize: 12),
+            Text(
+              I18n.t('pClImportDesc'),
+              style: const TextStyle(fontSize: 12),
             ),
             const SizedBox(height: 10),
             TextField(
@@ -741,10 +748,10 @@ class _CleanPageState extends State<CleanPage> {
           ],
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(I18n.t('mCancel'))),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
-            child: const Text('导入'),
+            child: Text(I18n.t('pClImportBtn')),
           ),
         ],
       ),
@@ -754,8 +761,8 @@ class _CleanPageState extends State<CleanPage> {
     if (!mounted) return;
     final d = r['data'] as Map?;
     final msg = r['success'] == true
-        ? '已导入 ${d?['sections'] ?? 0} 个分区 / ${d?['file_keys'] ?? 0} 条文件规则，重新扫描即可看到'
-        : (r['message']?.toString() ?? '导入失败');
+        ? I18n.ts('pClImported', {'s': '${d?['sections'] ?? 0}', 'n': '${d?['file_keys'] ?? 0}'})
+        : (r['message']?.toString() ?? I18n.t('pClImportFail'));
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
   }
 
@@ -766,20 +773,16 @@ class _CleanPageState extends State<CleanPage> {
       final ok = await showDialog<bool>(
         context: context,
         builder: (c) => AlertDialog(
-          title: Text(I18n.lang == 'en' ? 'Delete these files?' : '确认删除这些文件？'),
-          content: Text(
-            I18n.lang == 'en'
-                ? '${paths.length} items, cannot be undone.'
-                : '共 ${paths.length} 项，删除后不可恢复。',
-          ),
+          title: Text(I18n.t('pClDeleteTitle')),
+          content: Text(I18n.ts('pClDeleteBody', {'n': '${paths.length}'})),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(c, false),
-              child: Text(I18n.lang == 'en' ? 'Cancel' : '取消'),
+              child: Text(I18n.t('mCancel')),
             ),
             TextButton(
               onPressed: () => Navigator.pop(c, true),
-              child: Text(I18n.lang == 'en' ? 'Confirm' : '确认'),
+              child: Text(I18n.t('pClConfirm')),
             ),
           ],
         ),
@@ -787,7 +790,7 @@ class _CleanPageState extends State<CleanPage> {
       if (ok != true) return;
       // 密码框要放在最终确认之后：先验密、再让用户犹豫一分钟，
       // 原生层的一次性授权窗口只有 5 秒，删除会被拒绝。
-      if (!await strictAuth(context, '清理选中文件')) return;
+      if (!await strictAuth(context, I18n.t('pClAuthClean'))) return;
     }
 
     setState(() => _busy = true);
@@ -799,8 +802,10 @@ class _CleanPageState extends State<CleanPage> {
       final freed = data['freed_bytes'] ?? 0;
       final n = data['deleted_files'] ?? 0;
       setState(
-        () => _note =
-            '${dryRun ? 'Dry run' : 'Done'}: $n files / ${_size(freed as num)}',
+        () => _note = I18n.ts(dryRun ? 'pClDryRun' : 'pClDoneRun', {
+          'n': '$n',
+          'size': _size(freed as num),
+        }),
       );
       if (!dryRun) _scan();
     } else {
@@ -823,11 +828,9 @@ class _CleanPageState extends State<CleanPage> {
         children: [
           PageTitle(
             title: I18n.t('clean'),
-            subtitle: I18n.lang == 'en'
-                ? 'Scan → select → confirm, three steps before deletion'
-                : '扫描 → 勾选 → 二次确认，三步才删除',
+            subtitle: I18n.t('pClSub'),
             trailing: LiquidButton(
-              text: '快速清理',
+              text: I18n.t('pClQuick'),
               icon: Icons.bolt_rounded,
               primary: false,
               onTap: _scanning ? null : () => _cleanScan(mode: 'quick'),
@@ -837,7 +840,7 @@ class _CleanPageState extends State<CleanPage> {
           Row(
             children: [
               LiquidButton(
-                text: '全盘清理',
+                text: I18n.t('pClFull'),
                 icon: Icons.storage_rounded,
                 primary: false,
                 onTap: _scanning ? null : () => _cleanScan(mode: 'full'),
@@ -848,7 +851,7 @@ class _CleanPageState extends State<CleanPage> {
                   controller: _cleanPath,
                   style: const TextStyle(fontSize: 13),
                   decoration: InputDecoration(
-                    hintText: '要清理的目录，比如 D:\\Downloads',
+                    hintText: I18n.t('pClPathHint'),
                     isDense: true,
                     contentPadding: const EdgeInsets.symmetric(
                       horizontal: 12,
@@ -862,7 +865,7 @@ class _CleanPageState extends State<CleanPage> {
               ),
               const SizedBox(width: 8),
               LiquidButton(
-                text: '指定位置清理',
+                text: I18n.t('pClCustom'),
                 icon: Icons.folder_open_rounded,
                 primary: false,
                 onTap: _scanning
@@ -880,7 +883,7 @@ class _CleanPageState extends State<CleanPage> {
             child: TextButton.icon(
               onPressed: _scanning ? null : _importWinapp2,
               icon: const Icon(Icons.rule_folder_rounded, size: 16),
-              label: const Text('导入 winapp2.ini 清理规则', style: TextStyle(fontSize: 12)),
+              label: Text(I18n.t('pClImportLabel'), style: const TextStyle(fontSize: 12)),
             ),
           ),
           const SizedBox(height: 10),
@@ -2851,15 +2854,15 @@ class _WhitelistPageState extends State<WhitelistPage> {
   Future<void> _change(bool add, [String? preset]) async {
     final path = (preset ?? _ctrl.text).trim();
     if (path.isEmpty) {
-      _toast('先在输入框里填文件或目录路径');
+      _toast(I18n.t('pWlEmptyPath'));
       return;
     }
-    if (!await strictAuth(context, add ? '添加信任文件' : '移除信任文件')) return;
+    if (!await strictAuth(context, add ? I18n.t('pWlAuthAdd') : I18n.t('pWlAuthRemove'))) return;
     setState(() => _busy = true);
     final r = add ? Api.whitelistAdd(path) : Api.whitelistRemove(path);
     if (!mounted) return;
     setState(() => _busy = false);
-    _toast(r['message']?.toString() ?? (r['success'] == true ? '已完成' : '操作失败'));
+    _toast(r['message']?.toString() ?? (r['success'] == true ? I18n.t('pWlDone') : I18n.t('pWlFail')));
     if (r['success'] == true) {
       if (add) _ctrl.clear();
       _load();
@@ -2874,7 +2877,7 @@ class _WhitelistPageState extends State<WhitelistPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const PageTitle(title: '白名单', subtitle: '信任区里的文件和目录，查杀时会直接跳过'),
+          PageTitle(title: I18n.t('whitelist'), subtitle: I18n.t('pWlSub')),
           const SizedBox(height: 16),
           LiquidGlass(
             radius: 26,
@@ -2885,7 +2888,7 @@ class _WhitelistPageState extends State<WhitelistPage> {
                 TextField(
                   controller: _ctrl,
                   decoration: InputDecoration(
-                    hintText: r'例如 C:\Users\me\Downloads\tool.exe',
+                    hintText: I18n.t('pWlPathHint'),
                     isDense: true,
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
@@ -2898,7 +2901,7 @@ class _WhitelistPageState extends State<WhitelistPage> {
                   controller: _fkw,
                   onChanged: (v) => setState(() => _f = v),
                   decoration: InputDecoration(
-                    hintText: '搜索信任路径（支持拼音、简体、错字）',
+                    hintText: I18n.t('pWlSearchHint'),
                     prefixIcon: const Icon(Icons.search_rounded, size: 18),
                     isDense: true,
                     border: OutlineInputBorder(
@@ -2910,13 +2913,13 @@ class _WhitelistPageState extends State<WhitelistPage> {
                 Row(
                   children: [
                     LiquidButton(
-                      text: '添加信任',
+                      text: I18n.t('pWlAddBtn'),
                       icon: Icons.playlist_add_rounded,
                       onTap: _busy ? null : () => _change(true),
                     ),
                     const SizedBox(width: 8),
                     LiquidButton(
-                      text: '移除信任',
+                      text: I18n.t('pWlRemoveBtn'),
                       icon: Icons.playlist_remove_rounded,
                       primary: false,
                       onTap: _busy ? null : () => _change(false),
@@ -2924,8 +2927,8 @@ class _WhitelistPageState extends State<WhitelistPage> {
                     const Spacer(),
                     Text(
                       _f.trim().isEmpty
-                          ? '${_items.length} 项'
-                          : '${_view.length} / ${_items.length} 项',
+                          ? I18n.ts('pWlCount', {'n': '${_items.length}'})
+                          : I18n.ts('pWlCountFiltered', {'v': '${_view.length}', 'n': '${_items.length}'}),
                       style: TextStyle(
                         fontSize: 12,
                         color: isDark ? Colors.white54 : Colors.black45,
@@ -2941,7 +2944,7 @@ class _WhitelistPageState extends State<WhitelistPage> {
             child: _view.isEmpty
                 ? Center(
                     child: Text(
-                      '白名单还是空的',
+                      I18n.t('pWlEmpty'),
                       style: TextStyle(
                         fontSize: 13,
                         color: isDark ? Colors.white54 : Colors.black45,
@@ -2976,7 +2979,7 @@ class _WhitelistPageState extends State<WhitelistPage> {
                               ),
                             ),
                             IconButton(
-                              tooltip: '移出白名单',
+                              tooltip: I18n.t('pWlRemoveTip'),
                               icon: const Icon(Icons.close_rounded, size: 18),
                               onPressed:
                                   _busy ? null : () => _change(false, path),
@@ -6350,25 +6353,25 @@ class _QuarantinePageState extends State<QuarantinePage> {
   }
 
   Future<void> _restore(String id) async {
-    if (!await strictAuth(context, '从隔离库恢复文件')) return;
+    if (!await strictAuth(context, I18n.t('pQAuthRestore'))) return;
     final r = Api.quarantineRestore(id);
     await _load();
     if (mounted) {
       _toast(
         r['success'] == true
-            ? '已恢复：${r['data']['restored_to'] ?? ''}'
-            : (r['message']?.toString() ?? '恢复失败'),
+            ? I18n.ts('pQRestored', {'path': '${r['data']['restored_to'] ?? ''}'})
+            : (r['message']?.toString() ?? I18n.t('pQRestoreFail')),
       );
     }
   }
 
   Future<void> _delete(String id) async {
-    if (!await strictAuth(context, '彻底删除隔离文件')) return;
+    if (!await strictAuth(context, I18n.t('pQAuthDelete'))) return;
     final r = Api.quarantineDelete(id);
     await _load();
     if (mounted)
       _toast(
-        r['success'] == true ? '已彻底删除' : (r['message']?.toString() ?? '删除失败'),
+        r['success'] == true ? I18n.t('pQDeleted') : (r['message']?.toString() ?? I18n.t('pQDeleteFail')),
       );
   }
 
@@ -6378,18 +6381,17 @@ class _QuarantinePageState extends State<QuarantinePage> {
       context: context,
       builder: (_) => QDialog(
         icon: Icons.delete_sweep_rounded,
-        title: '清空隔离库',
-        body: '清空之后这些文件就彻底没了，专业数据恢复也捞不回来。\n\n'
-            '一共 ${_items.length} 项，${_size(_total)}。确定吗？',
-        okText: '清空',
-        cancelText: '取消',
+        title: I18n.t('pQClearTitle'),
+        body: I18n.ts('pQClearBody', {'n': '${_items.length}', 'size': _size(_total)}),
+        okText: I18n.t('pQClearOk'),
+        cancelText: I18n.t('mCancel'),
       ),
     );
     if (ok != true) return;
-    if (!await strictAuth(context, '清空隔离库')) return;
+    if (!await strictAuth(context, I18n.t('pQClearTitle'))) return;
     final r = Api.quarantineClear();
     await _load();
-    if (mounted) _toast(r['success'] == true ? '隔离库已清空' : '清空失败');
+    if (mounted) _toast(r['success'] == true ? I18n.t('pQCleared') : I18n.t('pQClearFail'));
   }
 
   int get _total =>
@@ -6412,7 +6414,7 @@ class _QuarantinePageState extends State<QuarantinePage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          PageTitle(title: '隔离库', subtitle: '查到的威胁都关在这里，不会自动删，随时能放回去'),
+          PageTitle(title: I18n.t('quarantineTab'), subtitle: I18n.t('pQSub')),
           const SizedBox(height: 12),
           Row(
             children: [
@@ -6437,8 +6439,8 @@ class _QuarantinePageState extends State<QuarantinePage> {
                       Expanded(
                         child: TextField(
                           controller: _search,
-                          decoration: const InputDecoration(
-                            hintText: '搜文件名或原路径',
+                          decoration: InputDecoration(
+                            hintText: I18n.t('pQSearchHint'),
                             border: InputBorder.none,
                             isDense: true,
                           ),
@@ -6460,7 +6462,7 @@ class _QuarantinePageState extends State<QuarantinePage> {
               ),
               const SizedBox(width: 10),
               Text(
-                '${_items.length} 项 · ${_size(_total)}',
+                I18n.ts('pQCount', {'n': '${_items.length}', 'size': _size(_total)}),
                 style: TextStyle(
                   fontSize: 11.5,
                   color: isDark ? Colors.white54 : Colors.black54,
@@ -6468,7 +6470,7 @@ class _QuarantinePageState extends State<QuarantinePage> {
               ),
               const SizedBox(width: 8),
               IconButton(
-                tooltip: '刷新',
+                tooltip: I18n.t('refresh'),
                 onPressed: _load,
                 icon: const Icon(Icons.refresh_rounded, size: 18),
               ),
@@ -6486,27 +6488,27 @@ class _QuarantinePageState extends State<QuarantinePage> {
                     _sel.addAll(ids);
                   }
                 }),
-                child: Text(_sel.isEmpty ? '全选' : '反选'),
+                child: Text(_sel.isEmpty ? I18n.t('pQSelectAll') : I18n.t('pQInvert')),
               ),
               TextButton(
                 onPressed: _sel.isEmpty
                     ? null
                     : () async {
-                        if (!await strictAuth(context, '删除选中的隔离文件')) return;
+                        if (!await strictAuth(context, I18n.t('pQAuthDeleteSel'))) return;
                         for (final id in _sel.toList()) {
                           Api.quarantineDelete(id);
                         }
                         await _load();
-                        if (mounted) _toast('已删除选中的 ${_sel.length} 项');
+                        if (mounted) _toast(I18n.ts('pQDeletedSel', {'n': '${_sel.length}'}));
                       },
-                child: const Text('删除选中'),
+                child: Text(I18n.t('pQDeleteSel')),
               ),
               const Spacer(),
               TextButton(
                 onPressed: _items.isEmpty ? null : _clear,
-                child: const Text(
-                  '一键清除',
-                  style: TextStyle(color: Colors.redAccent),
+                child: Text(
+                  I18n.t('pQClearAll'),
+                  style: const TextStyle(color: Colors.redAccent),
                 ),
               ),
             ],
@@ -6525,7 +6527,7 @@ class _QuarantinePageState extends State<QuarantinePage> {
                         ),
                         const SizedBox(height: 10),
                         Text(
-                          '隔离库是空的',
+                          I18n.t('pQEmpty'),
                           style: TextStyle(
                             fontSize: 12.5,
                             color: isDark ? Colors.white38 : Colors.black45,
@@ -6533,7 +6535,7 @@ class _QuarantinePageState extends State<QuarantinePage> {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          '查到病毒后会自动收进来，原目录里就看不到那个文件了',
+                          I18n.t('pQEmptyNote'),
                           style: TextStyle(
                             fontSize: 10.5,
                             color: isDark ? Colors.white24 : Colors.black26,
@@ -6609,16 +6611,16 @@ class _QuarantinePageState extends State<QuarantinePage> {
                             ),
                             TextButton(
                               onPressed: () => _restore(id),
-                              child: const Text(
-                                '恢复',
-                                style: TextStyle(fontSize: 12),
+                              child: Text(
+                                I18n.t('pQRestore'),
+                                style: const TextStyle(fontSize: 12),
                               ),
                             ),
                             TextButton(
                               onPressed: () => _delete(id),
-                              child: const Text(
-                                '清除',
-                                style: TextStyle(
+                              child: Text(
+                                I18n.t('pQDelete'),
+                                style: const TextStyle(
                                   fontSize: 12,
                                   color: Colors.redAccent,
                                 ),
@@ -6662,17 +6664,37 @@ class _WelcomeSheetState extends State<WelcomeSheet> {
   int _page = 0;
 
   /// 材质顺序按用户要求：QM 玻璃默认第一，液态玻璃第二，Aero Win7 第三。
-  static const _materials = [
-    ('glass', 'QM 玻璃（默认）', '整窗 QM 玻璃，边缘色散、流动折射、厚度高光', Icons.water_drop_rounded),
-    ('auto', '液态玻璃', '智能混搭：控件液态玻璃，窗口背景用系统材质', Icons.auto_awesome_rounded),
+  static List<(String, String, String, IconData)> get _materials => [
+    (
+      'glass',
+      I18n.t('wMatGlass'),
+      I18n.t('wMatGlassDesc'),
+      Icons.water_drop_rounded
+    ),
+    (
+      'auto',
+      I18n.t('wMatLiquid'),
+      I18n.t('wMatLiquidDesc'),
+      Icons.auto_awesome_rounded
+    ),
     (
       'aero',
-      'Aero Win7 液态玻璃',
-      '薄雾玻璃加顶部强高光，老 Aero 那种通透感',
+      I18n.t('wMatAero'),
+      I18n.t('wMatAeroDesc'),
       Icons.wb_sunny_rounded,
     ),
-    ('mica', 'Windows 11 云母', '整窗云母，中性冷调，最贴近系统原生观感', Icons.blur_on_rounded),
-    ('solid', '纯色', '不透明实色，最省性能', Icons.square_rounded),
+    (
+      'mica',
+      I18n.t('wMatMica'),
+      I18n.t('wMatMicaDesc'),
+      Icons.blur_on_rounded
+    ),
+    (
+      'solid',
+      I18n.t('wMatSolid'),
+      I18n.t('wMatSolidDesc'),
+      Icons.square_rounded
+    ),
   ];
 
   @override
@@ -6780,7 +6802,7 @@ class _WelcomeSheetState extends State<WelcomeSheet> {
                     if (_page > 0)
                       TextButton(
                         onPressed: () => _go(-1),
-                        child: Text(I18n.lang == 'en' ? 'Back' : '上一步'),
+                        child: Text(I18n.t('wBack')),
                       )
                     else
                       const SizedBox(width: 64),
@@ -6788,7 +6810,7 @@ class _WelcomeSheetState extends State<WelcomeSheet> {
                     LiquidButton(
                       text: _page == 2
                           ? I18n.t('confirm')
-                          : (I18n.lang == 'en' ? 'Next' : '下一步'),
+                          : I18n.t('wNext'),
                       icon: _page == 2
                           ? Icons.check_rounded
                           : Icons.arrow_forward_rounded,
@@ -6808,13 +6830,13 @@ class _WelcomeSheetState extends State<WelcomeSheet> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
-          '界面材质',
-          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+        Text(
+          I18n.t('wMatTitle'),
+          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
         ),
         const SizedBox(height: 5),
         Text(
-          '默认走混搭：按钮和选项是液态玻璃，窗口背景是 Win11 云母。想要整窗全玻璃或者 Win7 那种 Aero 观感，再手动切。',
+          I18n.t('wMatDesc'),
           style: TextStyle(
             fontSize: 11.5,
             color: isDark ? Colors.white38 : Colors.black45,
@@ -6877,13 +6899,13 @@ class _WelcomeSheetState extends State<WelcomeSheet> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
-          '动画效果',
-          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+        Text(
+          I18n.t('wAnimTitle'),
+          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
         ),
         const SizedBox(height: 5),
         Text(
-          '每一项都能单独关，关掉后对应效果立即停止，配置会记住。',
+          I18n.t('wAnimDesc'),
           style: TextStyle(
             fontSize: 11.5,
             color: isDark ? Colors.white38 : Colors.black45,
@@ -6899,7 +6921,7 @@ class _WelcomeSheetState extends State<WelcomeSheet> {
                   contentPadding: EdgeInsets.zero,
                   dense: true,
                   title: Text(
-                    I18n.lang == 'en' ? a.en : a.zh,
+                    I18n.t('animName_${a.key}'),
                     style: const TextStyle(fontSize: 12.5),
                   ),
                   value: _anim[a.key] ?? a.defaultOn,
@@ -7315,7 +7337,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 )),
                 _anchored('界面主题', _themeRow()),
                 _anchored('材质与玻璃', _materialRow()),
-                for (final a in Ui.anims) _anchored('动画 · ${a.zh}', _animRow(a)),
+                for (final a in Ui.anims) _anchored('${I18n.t('wAnimTitle')} · ${I18n.t('animName_${a.key}')}', _animRow(a)),
                 _anchored('界面语言', _langRow()),
                 _section('悬浮监控'),
                 _switchRow(
@@ -8317,7 +8339,7 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Widget _animRow(AnimDef a) {
-    final label = I18n.lang == 'en' ? a.en : a.zh;
+    final label = I18n.t('animName_${a.key}');
     final icon = _animIcons[a.key] ?? Icons.animation_rounded;
     return _switchRow(icon, label, Ui.isOn(a.key), (v) async {
       setState(() => Ui.on(a.key).value = v);
@@ -8808,13 +8830,13 @@ class _DeadPixelTestPage extends StatefulWidget {
 }
 
 class _DeadPixelTestPageState extends State<_DeadPixelTestPage> {
-  static const List<(String, Color)> _colors = [
-    ('纯白', Color(0xFFFFFFFF)),
-    ('纯黑', Color(0xFF000000)),
-    ('纯红', Color(0xFFFF0000)),
-    ('纯绿', Color(0xFF00FF00)),
-    ('纯蓝', Color(0xFF0000FF)),
-    ('灰阶 50%', Color(0xFF808080)),
+  static List<(String, Color)> get _colors => [
+    (I18n.t('dpxWhite'), const Color(0xFFFFFFFF)),
+    (I18n.t('dpxBlack'), const Color(0xFF000000)),
+    (I18n.t('dpxRed'), const Color(0xFFFF0000)),
+    (I18n.t('dpxGreen'), const Color(0xFF00FF00)),
+    (I18n.t('dpxBlue'), const Color(0xFF0000FF)),
+    (I18n.t('dpxGray'), const Color(0xFF808080)),
   ];
   int _i = 0;
 
@@ -8834,7 +8856,7 @@ class _DeadPixelTestPageState extends State<_DeadPixelTestPage> {
               child: Padding(
                 padding: const EdgeInsets.only(top: 28),
                 child: Text(
-                  '${c.$1}　·　轻点换色　·　长按退出',
+                  I18n.ts('dpxHint', {'color': c.$1}),
                   style: TextStyle(
                     fontSize: 12,
                     color: c.$2 == const Color(0xFFFFFFFF)

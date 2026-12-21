@@ -74,13 +74,13 @@ Future<void> _setupWindow({bool silent = false}) async {
     // 1280x720，在 1080p 屏上被系统缩放后几乎铺满整块屏幕 ——
     // 一个安装向导占满全屏，看起来就像软件本体，而不是「安装器」。
     // 真软件的安装窗口一般 800-900 宽，这里定 900x620、居中、不可放大。
-    const opts = WindowOptions(
-      size: Size(900, 620),
-      minimumSize: Size(880, 600),
+    final opts = WindowOptions(
+      size: const Size(900, 620),
+      minimumSize: const Size(880, 600),
       center: true,
-      backgroundColor: Color(0xFF14171D),
+      backgroundColor: const Color(0xFF14171D),
       titleBarStyle: TitleBarStyle.hidden,
-      title: 'QW 安全电脑管家',
+      title: I18n.t('app'),
     );
     await windowManager.waitUntilReadyToShow(opts, () async {
       if (silent) {
@@ -289,17 +289,17 @@ Future<void> main(List<String> args) async {
 
     // 圆角无边框窗口
     await windowManager.ensureInitialized();
-    const opts = WindowOptions(
-      size: Size(1260, 840),
-      minimumSize: Size(1000, 660),
+    final opts = WindowOptions(
+      size: const Size(1260, 840),
+      minimumSize: const Size(1000, 660),
       center: true,
       // 之前是 Colors.transparent —— 透明窗口会让 DWM 每帧把整窗重新合成一遍，
       // 这是 4060 上空闲还占 40% 的主要来源，而且核显机器根本扛不住。
       // 圆角交给 Windows 11 自己裁（无边框窗口系统会给 DWMWCP_ROUND），
       // 代价是 Win10 上角是直角 —— 拿圆角换掉整窗合成，值得。
-      backgroundColor: Color(0xFF14171D),
+      backgroundColor: const Color(0xFF14171D),
       titleBarStyle: TitleBarStyle.normal,
-      title: 'QW 安全电脑管家',
+      title: I18n.t('app'),
     );
     await windowManager.waitUntilReadyToShow(opts, () async {
       await windowManager.show();
@@ -477,7 +477,7 @@ class _ToolboxAppState extends State<ToolboxApp> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'QW 安全电脑管家',
+      title: I18n.t('app'),
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(),
@@ -756,8 +756,8 @@ class _ShellState extends State<Shell>
     final n = (d['findings'] as List?)?.length ?? 0;
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
       content: Text(n == 0
-          ? 'U 盘 $letter 自动扫描：未发现可疑项'
-          : 'U 盘 $letter 自动扫描：$n 项可疑，其中高风险 $high 项'),
+          ? I18n.ts('mUsbAutoNone', {'letter': letter})
+          : I18n.ts('mUsbAutoFound', {'letter': letter, 'n': '$n', 'high': '$high'})),
       duration: const Duration(seconds: 4),
     ));
   }
@@ -851,13 +851,13 @@ class _ShellState extends State<Shell>
     if (_trayReady) return;
     try {
       await trayManager.setIcon('assets/tray.ico');
-      await trayManager.setToolTip('QW 安全电脑管家');
+      await trayManager.setToolTip(I18n.t('app'));
       await trayManager.setContextMenu(
         Menu(
           items: [
-            MenuItem(key: 'show', label: '打开主界面'),
+            MenuItem(key: 'show', label: I18n.t('mTrayShow')),
             MenuItem.separator(),
-            MenuItem(key: 'exit', label: '退出 QW 安全电脑管家'),
+            MenuItem(key: 'exit', label: I18n.t('mTrayExit')),
           ],
         ),
       );
@@ -898,10 +898,10 @@ class _ShellState extends State<Shell>
       context: context,
       builder: (_) => QDialog(
         icon: Icons.power_settings_new_rounded,
-        title: '确定要退出吗？',
-        body: '退出后实时防护和后台查杀都会停止，这台电脑将不再受保护。',
-        okText: '仍然退出',
-        cancelText: '继续保护',
+        title: I18n.t('mExitTitle'),
+        body: I18n.t('mExitBody'),
+        okText: I18n.t('mExitStay'),
+        cancelText: I18n.t('mExitCancel'),
         // 用户要求：仍然退出在左，继续保护在右
         swapActions: true,
       ),
@@ -913,7 +913,7 @@ class _ShellState extends State<Shell>
         st['data'] is Map &&
         st['data']['enabled'] == true;
     if (needPwd) {
-      final ok = await _askPassword('退出软件');
+      final ok = await _askPassword(I18n.t('mExitAuth'));
       if (!ok) return;
     }
 
@@ -966,18 +966,18 @@ class _ShellState extends State<Shell>
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setS) => QDialog(
           icon: Icons.lock_rounded,
-          title: '需要验证身份',
-          body: "执行「$action」需要密码。${err.isEmpty ? '' : '\n$err'}",
-          okText: '验证',
-          cancelText: '取消',
+          title: I18n.t('mAuthTitle'),
+          body: I18n.ts('mAuthBody', {'action': action, 'err': err.isEmpty ? '' : '\n$err'}),
+          okText: I18n.t('mVerify'),
+          cancelText: I18n.t('mCancel'),
           child: Padding(
             padding: const EdgeInsets.only(top: 12),
             child: TextField(
               controller: ctrl,
               obscureText: true,
               autofocus: true,
-              decoration: const InputDecoration(
-                hintText: '输入密码',
+              decoration: InputDecoration(
+                hintText: I18n.t('mPwdHint'),
                 isDense: true,
               ),
             ),
@@ -987,7 +987,7 @@ class _ShellState extends State<Shell>
             if (r['success'] == true) {
               Navigator.of(ctx).pop(true);
             } else {
-              setS(() => err = r['message']?.toString() ?? '密码错误');
+              setS(() => err = r['message']?.toString() ?? I18n.t('mPwdWrong'));
             }
           },
         ),
@@ -1008,10 +1008,13 @@ class _ShellState extends State<Shell>
         context: context,
         builder: (_) => QDialog(
           icon: Icons.error_outline_rounded,
-          title: '系统版本过低',
-          body:
-              "${os['data']['label']}（内部版本 ${os['data']['build']}）。\n\n${os['data']['tip']}",
-          okText: '知道了',
+          title: I18n.t('mOsLowTitle'),
+          body: I18n.ts('mOsLowBody', {
+            'label': '${os['data']['label']}',
+            'build': '${os['data']['build']}',
+            'tip': '${os['data']['tip']}',
+          }),
+          okText: I18n.t('mGotIt'),
         ),
       );
       return;
@@ -1023,18 +1026,16 @@ class _ShellState extends State<Shell>
     if (env['success'] == true &&
         env['data'] is Map &&
         env['data']['ok'] == false) {
-      final issues = (env['data']['issues'] as List?)?.join('、') ?? '未知';
+      final issues = (env['data']['issues'] as List?)?.join(I18n.lang == 'zh' || I18n.lang == 'hant' ? '、' : ', ') ?? I18n.t('mUnknown');
       if (!mounted) return;
       await showDialog(
         context: context,
         barrierDismissible: false,
         builder: (_) => QDialog(
           icon: Icons.folder_off_rounded,
-          title: '缺少必要文件',
-          body: '程序目录里少了运行所需的文件，无法启动。\n'
-              '缺的东西：$issues\n\n'
-              '请重新解压完整压缩包，或运行安装包重新安装。',
-          okText: '确定',
+          title: I18n.t('mMissingTitle'),
+          body: I18n.ts('mMissingBody', {'issues': issues}),
+          okText: I18n.t('mConfirm'),
         ),
       );
       // 文件都不齐，留着也跑不起来
@@ -1047,7 +1048,7 @@ class _ShellState extends State<Shell>
     if (st['success'] != true ||
         st['data'] is! Map ||
         st['data']['enabled'] != true) return;
-    await _askPassword('打开软件');
+    await _askPassword(I18n.t('mOpenApp'));
   }
 
   /// ① 程序自检：比对 manifest 哈希 + 读数字签名；被改动就弹红框
@@ -1062,13 +1063,17 @@ class _ShellState extends State<Shell>
           barrierDismissible: false,
           builder: (_) => QDialog(
             icon: Icons.gpp_maybe_rounded,
-            title: '程序自检未通过',
-            body: '以下文件与安装清单不一致，可能被篡改或被其它程序覆盖：\n$bad',
-            okText: '仍要继续',
-            cancelText: '退出',
+            title: I18n.t('mSelfCheckTitle'),
+            body: I18n.ts('mSelfCheckBody', {'bad': bad}),
+            okText: I18n.t('mContinueAnyway'),
+            cancelText: I18n.t('mExit'),
             onOk: () {},
             child: SelectableText(
-              'SHA-256：${d['sha256'] ?? '-'}\n签名状态：${d['signature'] ?? '-'}\n已校验 ${d['files_checked'] ?? 0} 个文件',
+              I18n.ts('mSelfCheckDetail', {
+                'sha': '${d['sha256'] ?? '-'}',
+                'sig': '${d['signature'] ?? '-'}',
+                'n': '${d['files_checked'] ?? 0}',
+              }),
               style: const TextStyle(fontSize: 12, height: 1.6),
             ),
           ),
@@ -1502,20 +1507,20 @@ class _SearchPalette extends StatefulWidget {
 }
 
 class _SearchPaletteState extends State<_SearchPalette> {
-  static const _all = <(String, String, int, IconData)>[
-    ('首页', '防护概况、病毒库、隔离数与快捷入口', 0, Icons.home_rounded),
-    ('硬件检测', 'CPU / 主板 / BIOS / 内存 / 显卡 / 硬盘', 1, Icons.memory_rounded),
-    ('垃圾清理', '扫描并清理临时文件、缓存', 2, Icons.cleaning_services_rounded),
-    ('病毒查杀', '全盘 / 指定目录 / U 盘扫描', 3, Icons.shield_rounded),
-    ('白名单', '信任文件与目录', 4, Icons.playlist_add_check_rounded),
-    ('隔离库', '隔离、恢复、彻底删除', 5, Icons.inventory_2_rounded),
-    ('工具合集', '硬件检测 / 系统优化 / 磁盘 / 网络', 6, Icons.widgets_rounded),
-    ('设置', '外观 / 材质 / 动画 / 更新', 7, Icons.settings_rounded),
-    ('密码保护', '设置、修改、关闭密码', 7, Icons.lock_rounded),
-    ('开机自启动', '开机自动运行管家', 7, Icons.power_settings_new_rounded),
-    ('界面材质', 'QM 玻璃 / 液态玻璃 / Aero / 云母', 7, Icons.blur_on_rounded),
-    ('检查更新', '手动检查新版本', 7, Icons.system_update_alt_rounded),
-    ('悬浮监控', 'CPU / 内存 / GPU / 温度', 7, Icons.monitor_heart_rounded),
+  static List<(String, String, int, IconData)> get _all => [
+    (I18n.t('home'), I18n.t('spHomeSub'), 0, Icons.home_rounded),
+    (I18n.t('hw'), I18n.t('spHwSub'), 1, Icons.memory_rounded),
+    (I18n.t('clean'), I18n.t('spCleanSub'), 2, Icons.cleaning_services_rounded),
+    (I18n.t('scan'), I18n.t('spScanSub'), 3, Icons.shield_rounded),
+    (I18n.t('whitelist'), I18n.t('spWhitelistSub'), 4, Icons.playlist_add_check_rounded),
+    (I18n.t('quarantineTab'), I18n.t('spQuarantineSub'), 5, Icons.inventory_2_rounded),
+    (I18n.t('tools'), I18n.t('spToolsSub'), 6, Icons.widgets_rounded),
+    (I18n.t('settings'), I18n.t('spSettingsSub'), 7, Icons.settings_rounded),
+    (I18n.t('mPwdTitle'), I18n.t('spPwdSub'), 7, Icons.lock_rounded),
+    (I18n.t('mAutostartTitle'), I18n.t('spAutostartSub'), 7, Icons.power_settings_new_rounded),
+    (I18n.t('mMaterialTitle'), I18n.t('spMaterialSub'), 7, Icons.blur_on_rounded),
+    (I18n.t('update'), I18n.t('spUpdateSub'), 7, Icons.system_update_alt_rounded),
+    (I18n.t('mMonitorTitle'), I18n.t('spMonitorSub'), 7, Icons.monitor_heart_rounded),
   ];
   final _ctrl = TextEditingController();
   String _kw = '';
@@ -1556,9 +1561,9 @@ class _SearchPaletteState extends State<_SearchPalette> {
                 controller: _ctrl,
                 autofocus: true,
                 onChanged: (v) => setState(() => _kw = v),
-                decoration: const InputDecoration(
-                  hintText: '搜设置、页面或功能…',
-                  prefixIcon: Icon(Icons.search_rounded),
+                decoration: InputDecoration(
+                  hintText: I18n.t('searchHint'),
+                  prefixIcon: const Icon(Icons.search_rounded),
                   isDense: true,
                 ),
               ),
