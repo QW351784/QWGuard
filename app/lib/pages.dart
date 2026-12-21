@@ -3773,7 +3773,7 @@ class _ToolsPageState extends State<ToolsPage> {
           r['success'] == true
               ? (r['data']['ok'] == true
                   ? I18n.t('环境正常')
-                  : '环境异常：${(r['data']['issues'] as List?)?.join('、') ?? ''}')
+                  : I18n.ts('环境异常：{issues}', {'issues': '${(r['data']['issues'] as List?)?.join(I18n.t('、')) ?? ''}'}))
               : (r['message']?.toString() ?? I18n.t('自检失败')),
         );
         break;
@@ -4026,28 +4026,28 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       final p = d['platform'] ?? '';
       if (p == 'windows') {
         body
-          ..writeln('Defender 防病毒：${d['av_on'] == true ? '已启用' : '未启用'}')
-          ..writeln('实时保护：${d['realtime_on'] == true ? '已开启' : '未开启'}')
-          ..writeln('病毒库：${d['signature_age_days']} 天前')
-          ..writeln('防火墙：${d['firewall_all_on'] == true ? '全部开启' : '有档位未开'}')
-          ..writeln('UAC：${d['uac'] == true ? '开启' : '关闭'}　SmartScreen：${d['smartscreen'] == true ? '开启' : '关闭'}')
-          ..writeln('自动播放：${d['autoplay_disabled'] == true ? '已关闭' : '未关闭'}')
-          ..writeln('启动方式：${d['firmware'] ?? '-'}　Secure Boot：${d['secure_boot'] == 1 ? '开启' : (d['secure_boot'] == 0 ? '关闭' : '不支持')}')
-          ..writeln('TPM：${d['tpm_present'] == true ? (d['tpm_ready'] == true ? '已就绪' : '存在但未启用') : '未检测到'}');
+          ..writeln(I18n.ts('Defender 防病毒：{v}', {'v': d['av_on'] == true ? I18n.t('已启用') : I18n.t('未启用')}))
+          ..writeln(I18n.ts('实时保护：{v}', {'v': d['realtime_on'] == true ? I18n.t('已开启') : I18n.t('未开启')}))
+          ..writeln(I18n.ts('病毒库：{days} 天前', {'days': '${d['signature_age_days']}'}))
+          ..writeln(I18n.ts('防火墙：{v}', {'v': d['firewall_all_on'] == true ? I18n.t('全部开启') : I18n.t('有档位未开')}))
+          ..writeln(I18n.ts('UAC：{u}　SmartScreen：{s}', {'u': d['uac'] == true ? I18n.t('开启') : I18n.t('关闭'), 's': d['smartscreen'] == true ? I18n.t('开启') : I18n.t('关闭')}))
+          ..writeln(I18n.ts('自动播放：{v}', {'v': d['autoplay_disabled'] == true ? I18n.t('已关闭') : I18n.t('未关闭')}))
+          ..writeln(I18n.ts('启动方式：{fw}　Secure Boot：{sb}', {'fw': '${d['firmware'] ?? '-'}', 'sb': d['secure_boot'] == 1 ? I18n.t('开启') : (d['secure_boot'] == 0 ? I18n.t('关闭') : I18n.t('不支持'))}))
+          ..writeln(I18n.ts('TPM：{v}', {'v': d['tpm_present'] == true ? (d['tpm_ready'] == true ? I18n.t('已就绪') : I18n.t('存在但未启用')) : I18n.t('未检测到')}));
       } else if (p == 'linux') {
         body
-          ..writeln('ufw：${d['ufw'] == true ? 'active' : '未启用'}　firewalld：${d['firewalld'] == true ? 'active' : '未启用'}')
-          ..writeln('SELinux：${d['selinux'] ?? '-'}　AppArmor：${d['apparmor'] == true ? '启用' : '未启用'}')
-          ..writeln('自动挂载：${d['automount'] == true ? '开启' : '关闭'}');
+          ..writeln(I18n.ts('ufw：{u}　firewalld：{f}', {'u': d['ufw'] == true ? 'active' : I18n.t('未启用'), 'f': d['firewalld'] == true ? 'active' : I18n.t('未启用')}))
+          ..writeln(I18n.ts('SELinux：{s}　AppArmor：{a}', {'s': '${d['selinux'] ?? '-'}', 'a': d['apparmor'] == true ? I18n.t('启用') : I18n.t('未启用')}))
+          ..writeln(I18n.ts('自动挂载：{v}', {'v': d['automount'] == true ? I18n.t('开启') : I18n.t('关闭')}));
       } else {
         body
-          ..writeln('应用防火墙：${d['firewall'] == true ? '开启' : '关闭'}')
-          ..writeln('Gatekeeper：${d['gatekeeper'] == true ? '开启' : '关闭'}　SIP：${d['sip'] == true ? '开启' : '关闭'}')
-          ..writeln('FileVault：${d['filevault'] == true ? '开启' : '关闭'}');
+          ..writeln(I18n.ts('应用防火墙：{v}', {'v': d['firewall'] == true ? I18n.t('开启') : I18n.t('关闭')}))
+          ..writeln(I18n.ts('Gatekeeper：{g}　SIP：{s}', {'g': d['gatekeeper'] == true ? I18n.t('开启') : I18n.t('关闭'), 's': d['sip'] == true ? I18n.t('开启') : I18n.t('关闭')}))
+          ..writeln(I18n.ts('FileVault：{v}', {'v': d['filevault'] == true ? I18n.t('开启') : I18n.t('关闭')}));
       }
       body
         ..writeln()
-        ..writeln(issues.isEmpty ? I18n.t('没有发现问题。') : '发现 ${issues.split('\n').length} 项：\n$issues');
+        ..writeln(issues.isEmpty ? I18n.t('没有发现问题。') : I18n.ts('发现 {n} 项：\n{issues}', {'n': '${issues.split('\n').length}', 'issues': issues}));
     }
     await showDialog<void>(
       context: context,
@@ -4079,7 +4079,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       body.writeln(r['message'] ?? I18n.t('检测失败'));
     } else {
       body
-        ..writeln('共 ${d['total']} 个驱动：高风险 ${d['high']}，中风险 ${d['mid']}，正常 ${d['low']}')
+        ..writeln(I18n.ts('共 {n} 个驱动：高风险 {hi}，中风险 {mid}，正常 {lo}', {'n': '${d['total']}', 'hi': '${d['high']}', 'mid': '${d['mid']}', 'lo': '${d['low']}'}))
         ..writeln();
       if (risky.isEmpty) {
         body.writeln(I18n.t('没有非官方或未签名驱动。'));
@@ -4121,8 +4121,8 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       body.writeln(r['message'] ?? I18n.t('检测失败'));
     } else {
       body
-        ..writeln('内存总量：${d['total_gb']} GB（${d['module_count']} 条），已用 ${d['used_gb']} GB')
-        ..writeln('内存完整性(HVCI)：${d['hvci'] == true ? '运行中' : '未运行'}')
+        ..writeln(I18n.ts('内存总量：{total} GB（{count} 条），已用 {used} GB', {'total': '${d['total_gb']}', 'count': '${d['module_count']}', 'used': '${d['used_gb']}'}))
+        ..writeln(I18n.ts('内存完整性(HVCI)：{v}', {'v': d['hvci'] == true ? I18n.t('运行中') : I18n.t('未运行')}))
         ..writeln();
       for (final m in mods) {
         final x = (m as Map).cast<String, dynamic>();
@@ -4130,7 +4130,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       }
       body
         ..writeln()
-        ..writeln(risks.isEmpty ? I18n.t('没有发现风险项。') : '风险：\n${risks.map((e) => '· $e').join('\n')}');
+        ..writeln(risks.isEmpty ? I18n.t('没有发现风险项。') : I18n.ts('风险：\n{v}', {'v': risks.map((e) => '· $e').join('\n')}));
     }
     await showDialog<void>(
       context: context,
@@ -4177,10 +4177,13 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     final ev = (d['evidence'] as List?)?.map((e) => '· $e').join('\n') ?? '';
     final okFlag = r['success'] == true;
     final body = okFlag
-        ? '结论：${d['verdict']}（${d['score']} 分）\n\n'
-            '${ev.isEmpty ? '· 没有命中任何规则或特征' : ev}\n\n'
-            '建议：${d['advice']}'
-        : '${r['message'] ?? '排查失败'}';
+        ? I18n.ts('结论：{verdict}（{score} 分）\n\n{ev}\n\n建议：{advice}', {
+            'verdict': '${d['verdict']}',
+            'score': '${d['score']}',
+            'ev': ev.isEmpty ? I18n.t('· 没有命中任何规则或特征') : ev,
+            'advice': '${d['advice']}',
+          })
+        : '${r['message'] ?? I18n.t('排查失败')}';
     final sha = (d['sha256'] ?? '').toString();
     await showDialog<void>(
       context: context,
@@ -4190,7 +4193,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
         body: I18n.t('本地计算，路径与哈希不会上传'),
         okText: I18n.t('知道了'),
         child: SelectableText(
-          '$body\n\n路径：$p${sha.isEmpty ? '' : '\nSHA-256：$sha'}',
+          I18n.ts('{body}\n\n路径：{path}{sha}', {'body': body, 'path': p, 'sha': sha.isEmpty ? '' : I18n.ts('\nSHA-256：{sha}', {'sha': sha})}),
           style: const TextStyle(fontSize: 12, height: 1.6),
         ),
       ),
@@ -4209,13 +4212,13 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
           final on = d['enabled'] == true;
           final events = (d['events'] as List?) ?? const [];
           final body = StringBuffer()
-            ..writeln('状态：${on ? '已开启' : '已关闭'}')
-            ..writeln('轮询次数：${d['checks'] ?? 0}　监控进程：${d['watched'] ?? 0}')
+            ..writeln(I18n.ts('状态：{v}', {'v': on ? I18n.t('已开启') : I18n.t('已关闭')}))
+            ..writeln(I18n.ts('轮询次数：{checks}　监控进程：{watched}', {'checks': '${d['checks'] ?? 0}', 'watched': '${d['watched'] ?? 0}'}))
             ..writeln();
           if (events.isEmpty) {
             body.writeln(I18n.t('暂无命中事件。'));
           } else {
-            body.writeln('最近 ${events.length} 条：');
+            body.writeln(I18n.ts('最近 {n} 条：', {'n': '${events.length}'}));
             for (final e in events.take(15)) {
               final m = (e as Map).cast<String, dynamic>();
               body.writeln('· [${m['score']}] ${m['name']} → ${m['path']}');
@@ -4366,8 +4369,8 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     final d = (r['data'] as Map?)?.cast<String, dynamic>() ?? <String, dynamic>{};
     final okFlag = r['success'] == true;
     final head = restore
-        ? (okFlag ? '装回 ${d['installed']} 个，失败 ${d['failed']} 个。' : '${r['message'] ?? '还原失败'}')
-        : (okFlag ? '已导出 ${d['folders']} 个驱动包。' : '${r['message'] ?? '备份失败'}');
+        ? (okFlag ? I18n.ts('装回 {n} 个，失败 {f} 个。', {'n': '${d['installed']}', 'f': '${d['failed']}'}) : '${r['message'] ?? I18n.t('还原失败')}')
+        : (okFlag ? I18n.ts('已导出 {n} 个驱动包。', {'n': '${d['folders']}'}) : '${r['message'] ?? I18n.t('备份失败')}');
     await showDialog<void>(
       context: context,
       builder: (_) => QDialog(
@@ -4376,7 +4379,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
         body: head,
         okText: I18n.t('知道了'),
         child: SelectableText(
-          '目录：$path\n\n${restore ? ((d['errors'] as List?)?.join('\n') ?? '') : (d['log'] ?? '').toString()}',
+          I18n.ts('目录：{path}\n\n{body}', {'path': path, 'body': restore ? ((d['errors'] as List?)?.join('\n') ?? '') : (d['log'] ?? '').toString()}),
           style: const TextStyle(fontSize: 12, height: 1.6),
         ),
       ),
@@ -4410,15 +4413,15 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     final threats = ((d['threats'] as List?) ?? const []).cast<dynamic>();
     final b = StringBuffer();
     b
-      ..writeln('引擎：${d['backend'] ?? '-'}')
-      ..writeln('扫描文件：${d['scanned_files'] ?? 0} 个，${d['scanned_mb'] ?? 0} MB，耗时 ${d['elapsed_ms'] ?? 0} ms（${d['throughput_mbs'] ?? 0} MB/s）')
-      ..writeln('GPU 预筛：${d['gpu_prefilter'] == true ? '开启' : '未启用（CPU 回退）'}，深度复核 ${d['deep_verified'] ?? 0} 个')
-      ..writeln('候选 ${d['candidates'] ?? 0} 个，确认威胁 ${d['confirmed_threats'] ?? 0} 个');
-    if (threats.isEmpty && r['success'] != true) b.writeln('结果：${r['message'] ?? '-'}');
+      ..writeln(I18n.ts('引擎：{v}', {'v': '${d['backend'] ?? '-'}'}))
+      ..writeln(I18n.ts('扫描文件：{files} 个，{mb} MB，耗时 {ms} ms（{mbs} MB/s）', {'files': '${d['scanned_files'] ?? 0}', 'mb': '${d['scanned_mb'] ?? 0}', 'ms': '${d['elapsed_ms'] ?? 0}', 'mbs': '${d['throughput_mbs'] ?? 0}'}))
+      ..writeln(I18n.ts('GPU 预筛：{v}，深度复核 {n} 个', {'v': d['gpu_prefilter'] == true ? I18n.t('开启') : I18n.t('未启用（CPU 回退）'), 'n': '${d['deep_verified'] ?? 0}'}))
+      ..writeln(I18n.ts('候选 {n} 个，确认威胁 {t} 个', {'n': '${d['candidates'] ?? 0}', 't': '${d['confirmed_threats'] ?? 0}'}));
+    if (threats.isEmpty && r['success'] != true) b.writeln(I18n.ts('结果：{v}', {'v': '${r['message'] ?? '-'}'}));
     for (final t in threats) {
       final m = (t as Map).cast<String, dynamic>();
       final rs = ((m['reasons'] as List?) ?? const []).join('；');
-      b.writeln('  · ${m['path']}（熵 ${m['entropy']}）→ $rs');
+      b.writeln(I18n.ts('  · {path}（熵 {ent}）→ {res}', {'path': '${m['path']}', 'ent': '${m['entropy']}', 'res': rs}));
     }
     await showDialog<void>(
       context: context,
@@ -4460,14 +4463,14 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     final gpu = (d['gpu'] as Map?)?.cast<String, dynamic>() ?? {};
     final b = StringBuffer();
     b
-      ..writeln('时长：${d['duration_s'] ?? '-'} 秒')
-      ..writeln('CPU：${cpu['threads'] ?? '-'} 线程，${cpu['gflops'] ?? '-'} GFLOPS，频率 ${cpu['clock_mhz'] ?? '未知'} MHz')
-      ..writeln('内存：${mem['bandwidth_gbs'] ?? '-'} GB/s')
+      ..writeln(I18n.ts('时长：{v} 秒', {'v': '${d['duration_s'] ?? '-'}'}))
+      ..writeln(I18n.ts('CPU：{threads} 线程，{gflops} GFLOPS，频率 {mhz} MHz', {'threads': '${cpu['threads'] ?? '-'}', 'gflops': '${cpu['gflops'] ?? '-'}', 'mhz': '${cpu['clock_mhz'] ?? I18n.t('未知')}'}))
+      ..writeln(I18n.ts('内存：{v} GB/s', {'v': '${mem['bandwidth_gbs'] ?? '-'}'}))
       ..writeln(gpu['available'] == true
-          ? 'GPU：${gpu['adapter']}，${gpu['gflops'] ?? '-'} GFLOPS（${gpu['dispatches'] ?? 0} 次 dispatch）'
-          : 'GPU：未压测（${gpu['reason'] ?? '无可用适配器'}）')
-      ..writeln('温度：${d['temp_c'] != null ? '${d['temp_c']} ℃' : 'WMI 未提供温区读数'}')
-      ..writeln('结论：${d['verdict'] ?? '-'}');
+          ? I18n.ts('GPU：{adapter}，{gflops} GFLOPS（{n} 次 dispatch）', {'adapter': '${gpu['adapter']}', 'gflops': '${gpu['gflops'] ?? '-'}', 'n': '${gpu['dispatches'] ?? 0}'})
+          : I18n.ts('GPU：未压测（{reason}）', {'reason': gpu['reason'] ?? I18n.t('无可用适配器')}))
+      ..writeln(I18n.ts('温度：{v}', {'v': d['temp_c'] != null ? '${d['temp_c']} ℃' : I18n.t('WMI 未提供温区读数')}))
+      ..writeln(I18n.ts('结论：{v}', {'v': '${d['verdict'] ?? '-'}'}));
     await showDialog<void>(
       context: context,
       builder: (_) => QDialog(
@@ -4488,15 +4491,15 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     final slots = ((d['slots'] as List?) ?? const []).cast<dynamic>();
     final b = StringBuffer();
     b
-      ..writeln('总容量：${d['total_gb'] ?? '-'} GB，已插 ${d['slot_count'] ?? slots.length} 条，最大插槽 ${d['max_slots'] ?? '-'}，最大支持 ${d['max_capacity_gb'] ?? '-'} GB');
+      ..writeln(I18n.ts('总容量：{total} GB，已插 {slots} 条，最大插槽 {maxSlots}，最大支持 {maxCap} GB', {'total': '${d['total_gb'] ?? '-'}', 'slots': '${d['slot_count'] ?? slots.length}', 'maxSlots': '${d['max_slots'] ?? '-'}', 'maxCap': '${d['max_capacity_gb'] ?? '-'}'}));
     for (final s in slots) {
       final m = (s as Map).cast<String, dynamic>();
       b.writeln('  · ${m['slot'] ?? '-'}：${m['capacity_gb'] ?? '-'} GB ${m['memory_type_name'] ?? ''} ${m['form_factor_name'] ?? ''}');
-      b.writeln('      标称 ${m['speed_mts'] ?? '-'} MT/s / 运行 ${m['configured_mts'] ?? '-'} MT/s，${m['voltage_mv'] ?? '-'} mV');
-      b.writeln('      厂商 ${m['manufacturer'] ?? '-'}，型号 ${m['part'] ?? '-'}，序列号 ${m['serial'] ?? '-'}');
+      b.writeln(I18n.ts('      标称 {speed} MT/s / 运行 {conf} MT/s，{mv} mV', {'speed': '${m['speed_mts'] ?? '-'}', 'conf': '${m['configured_mts'] ?? '-'}', 'mv': '${m['voltage_mv'] ?? '-'}'}));
+      b.writeln(I18n.ts('      厂商 {maker}，型号 {part}，序列号 {sn}', {'maker': '${m['manufacturer'] ?? '-'}', 'part': '${m['part'] ?? '-'}', 'sn': '${m['serial'] ?? '-'}'}));
     }
-    if (d['note'] != null) b.writeln('说明：${d['note']}');
-    if (d['error'] != null) b.writeln('错误：${d['error']}');
+    if (d['note'] != null) b.writeln(I18n.ts('说明：{v}', {'v': '${d['note']}'}));
+    if (d['error'] != null) b.writeln(I18n.ts('错误：{v}', {'v': '${d['error']}'}));
     await showDialog<void>(
       context: context,
       builder: (_) => QDialog(
@@ -4532,9 +4535,9 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     final d = (r['data'] as Map?)?.cast<String, dynamic>() ?? <String, dynamic>{};
     final b = StringBuffer();
     b
-      ..writeln('文件：${d['path'] ?? '-'}')
-      ..writeln('大小：${((d['bytes'] ?? 0) as num) / 1024} KB')
-      ..writeln('章节：${((d['sections'] as List?) ?? const []).join(' / ')}');
+      ..writeln(I18n.ts('文件：{v}', {'v': '${d['path'] ?? '-'}'}))
+      ..writeln(I18n.ts('大小：{v} KB', {'v': '${((d['bytes'] ?? 0) as num) / 1024}'}))
+      ..writeln(I18n.ts('章节：{v}', {'v': '${((d['sections'] as List?) ?? const []).join(' / ')}'}));
     await showDialog<void>(
       context: context,
       builder: (_) => QDialog(
