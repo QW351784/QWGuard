@@ -81,6 +81,9 @@ macOS：`app/macos/Runner/Info.plist` 增加 `FLTEnableImpeller=true`。
 
 安装器/卸载器全部界面文案已接入 `I18n.ts`：支持简体中文、繁體中文、English、日本語、한국어 五套语言包；安装器启动时按系统区域自动选择（与主程序共用 `AppSettings.lang()` 偏好），安装/卸载耗时阶段的中文原始进度也会映射到当前语言显示。
 
+- 提交 `67f1da7`；`build-windows-task4` run `50806288197`、`test-installer-task4` run `50810210762`、`Build Rust + Flutter multi-platform` run `50806288761`（Windows x64 / Linux x64 / macOS x64 / macOS ARM64）、`Build Windows` run `50806288308`、`Build Windows ARM64` run `50806288557`、`Build Linux ARM64` run `50806288305` 全部成功。
+- 交付包 `pkg_1.4.0_67f1da7`：exe SHA256 `2aaa1f1dc6cb424f5414994aaddf78c718dde88d441b4f056edb91d591779a33`，7z SHA256 `ee22dc7a30a4c586128ba32fda41b2cbfb65097ca70ababbb10b1733e29f25f8`。
+
 ## 下一步
 
 1. 第 4 项：真实 Windows 10/11 GPU 机器验证 `render-backend.txt=d3d12`、Impeller D3D12 窗口可创建、应用存活。
