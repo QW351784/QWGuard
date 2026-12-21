@@ -3922,7 +3922,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
 ''');
         break;
       default:
-        _toast(context, 'QW 安全电脑管家 · $name 正在接入');
+        _toast(context, I18n.ts('QW 安全电脑管家 · {name} 正在接入', {'name': name}));
     }
   }
 
@@ -3984,7 +3984,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       context: context,
       builder: (_) => QDialog(
         icon: Icons.monitor_heart_rounded,
-        title: 'QW 安全电脑管家 · $title',
+        title: I18n.ts('QW 安全电脑管家 · {title}', {'title': title}),
         body: I18n.t('只读检测，不会修改系统。'),
         okText: I18n.t('知道了'),
         child: Container(
@@ -4326,10 +4326,10 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       builder: (_) => QDialog(
         icon: Icons.show_chart_rounded,
         title: I18n.t('QW 安全电脑管家 · 传感器曲线'),
-        body: r['success'] == true ? '采样 $took 秒，已写入 ${rows.length - 1} 条。' : '${r['message'] ?? '保存失败'}',
+        body: r['success'] == true ? I18n.ts('采样 {sec} 秒，已写入 {rows} 条。', {'sec': '$took', 'rows': '${rows.length - 1}'}) : '${r['message'] ?? '保存失败'}',
         okText: I18n.t('知道了'),
         child: SelectableText(
-          '文件：$p',
+          I18n.ts('文件：{path}', {'path': p}),
           style: const TextStyle(fontSize: 12, height: 1.6),
         ),
       ),
@@ -4578,8 +4578,8 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
                   final x = await Native.volumeSetAsync(v.round());
                   if (ctx.mounted) {
                     setS(() => msg = (x['success'] == true)
-                        ? '音量已写入系统：${v.round()}%'
-                        : '音量写入失败：${x['message'] ?? ''}');
+                        ? I18n.ts('音量已写入系统：{v}%', {'v': '${v.round()}'})
+                        : I18n.ts('音量写入失败：{msg}', {'msg': '${x['message'] ?? ''}'}));
                   }
                 },
               ),
@@ -4593,8 +4593,8 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
                   final x = await Native.brightnessSetAsync(v.round());
                   if (ctx.mounted) {
                     setS(() => msg = (x['success'] == true)
-                        ? '亮度已写入系统：${v.round()}%'
-                        : '亮度写入失败：${x['message'] ?? ''}');
+                        ? I18n.ts('亮度已写入系统：{v}%', {'v': '${v.round()}'})
+                        : I18n.ts('亮度写入失败：{msg}', {'msg': '${x['message'] ?? ''}'}));
                   }
                 },
               ),
@@ -4700,7 +4700,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     var d = (r['data'] as Map?)?.cast<String, dynamic>() ?? <String, dynamic>{};
     final sp = await SharedPreferences.getInstance();
     var cur = (d['priority'] ?? 'high').toString();
-    var msg = '当前：${d['priority_cn'] ?? cur}（${d['class_hex'] ?? '-'}） · 主程序默认：高（第 2 档）';
+    var msg = I18n.ts('当前：{level}（{hex}） · 主程序默认：高（第 2 档）', {'level': '${d['priority_cn'] ?? cur}', 'hex': '${d['class_hex'] ?? '-'}'});
     await showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(builder: (ctx, setS) {
@@ -4717,7 +4717,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
               Text(msg, style: const TextStyle(fontSize: 12.5)),
               const SizedBox(height: 8),
               if (levels.isEmpty)
-                SelectableText('${d['note'] ?? '当前平台不支持进程优先级设置'}',
+                SelectableText('${d['note'] ?? I18n.t('当前平台不支持进程优先级设置')}',
                     style: const TextStyle(fontSize: 12)),
               for (final e in levels)
                 Builder(builder: (_) {
@@ -4733,11 +4733,11 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
                         setS(() {
                           cur = (rd['priority'] ?? id).toString();
                           d = rd;
-                          msg = '当前：${rd['priority_cn'] ?? cur}（${rd['class_hex'] ?? '-'}） · 已保存为默认';
+                          msg = I18n.ts('当前：{level}（{hex}） · 已保存为默认', {'level': '${rd['priority_cn'] ?? cur}', 'hex': '${rd['class_hex'] ?? '-'}'});
                         });
                       } else {
                         if (!ctx.mounted) return;
-                        setS(() => msg = '设置失败：${res['message'] ?? rd['note'] ?? '-'}');
+                        setS(() => msg = I18n.ts('设置失败：{msg}', {'msg': '${res['message'] ?? rd['note'] ?? '-'}'}));
                       }
                     },
                     child: Padding(
@@ -5119,7 +5119,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     final sd = (sr['data'] as Map?)?.cast<String, dynamic>() ?? {};
     final items = ((sd['items'] as List?) ?? const []).map((e) => (e as Map).cast<String, dynamic>()).toList();
     if (items.isEmpty) {
-      _toolsAlert(context, Icons.healing_rounded, I18n.t('感染型病毒专杀'), '扫描 ${sd['scanned'] ?? 0} 个 PE 文件，未发现 PE 附加覆盖层感染。');
+      _toolsAlert(context, Icons.healing_rounded, I18n.t('感染型病毒专杀'), I18n.ts('扫描 {n} 个 PE 文件，未发现 PE 附加覆盖层感染。', {'n': '${sd['scanned'] ?? 0}'}));
       return;
     }
     final lines = items.take(10).map((e) => '· ${e['path']}\n  覆盖层 ${e['overlay_size']} 字节，含嵌入 PE').join('\n');
@@ -5127,8 +5127,8 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       context: context,
       builder: (_) => QDialog(
         icon: Icons.warning_amber_rounded,
-        title: '发现 ${items.length} 个疑似文件',
-        body: '$lines\n\n修复会先把原文件完整备份到配置目录，再截断附加覆盖层；原始节区被改写型感染无法靠此修复。',
+        title: I18n.ts('发现 {n} 个疑似文件', {'n': '${items.length}'}),
+        body: I18n.ts('{lines}\n\n修复会先把原文件完整备份到配置目录，再截断附加覆盖层；原始节区被改写型感染无法靠此修复。', {'lines': lines}),
         okText: I18n.t('备份并修复'),
         cancelText: I18n.t('暂不修复'),
       ),
@@ -5142,7 +5142,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       Icons.healing_rounded,
       I18n.t('感染型病毒修复结果'),
       ar['success'] == true
-          ? '发现 ${ad['findings'] ?? 0} 个，已修复 ${ad['repaired'] ?? 0} 个\n备份目录：${ad['backup_dir'] ?? '-'}\n${ad['note'] ?? ''}'
+          ? I18n.ts('发现 {n} 个，已修复 {n2} 个\n备份目录：{dir}\n{note}', {'n': '${ad['findings'] ?? 0}', 'n2': '${ad['repaired'] ?? 0}', 'dir': '${ad['backup_dir'] ?? '-'}', 'note': '${ad['note'] ?? ''}'})
           : (ar['message']?.toString() ?? I18n.t('修复失败')),
     );
   }
@@ -5185,8 +5185,8 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       context: context,
       builder: (_) => QDialog(
         icon: Icons.warning_amber_rounded,
-        title: '发现 ${pids.length} 个可疑注入进程',
-        body: '$buf\n将强制结束 PID：${pids.join('、')}。\n可能误伤正常便携软件，未保存的工作会丢失，继续吗？',
+        title: I18n.ts('发现 {n} 个可疑注入进程', {'n': '${pids.length}'}),
+        body: I18n.ts('{buf}\n将强制结束 PID：{pids}。\n可能误伤正常便携软件，未保存的工作会丢失，继续吗？', {'buf': buf.toString(), 'pids': pids.join(I18n.t('、'))}),
         okText: I18n.t('结束可疑进程'),
         cancelText: I18n.t('暂不处理'),
       ),
@@ -5205,7 +5205,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       builder: (ctx) => QDialog(
         icon: Icons.backup_rounded,
         title: I18n.t('文档防勒索备份'),
-        body: '将把桌面、文档、图片中的常见办公文档和照片复制到配置目录的快照分区，单个文件≤20MB、总量≤512MB。\n\n只复制不删除原文件，适合在查杀或怀疑勒索时先留一份干净备份。继续吗？',
+        body: I18n.t('将把桌面、文档、图片中的常见办公文档和照片复制到配置目录的快照分区，单个文件≤20MB、总量≤512MB。\n\n只复制不删除原文件，适合在查杀或怀疑勒索时先留一份干净备份。继续吗？'),
         okText: I18n.t('开始备份'),
         cancelText: I18n.t('取消'),
         onOk: () => Navigator.of(ctx).pop(true),
@@ -5222,7 +5222,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       Icons.backup_rounded,
       I18n.t('文档防勒索备份'),
       r['success'] == true
-          ? '已备份 ${d['files'] ?? 0} 个文件（${mb.toStringAsFixed(2)} MB），跳过 ${d['skipped'] ?? 0} 个\n备份目录：${d['backup_dir'] ?? '-'}\n${d['note'] ?? ''}'
+          ? I18n.ts('已备份 {files} 个文件（{mb} MB），跳过 {skipped} 个\n备份目录：{dir}\n{note}', {'files': '${d['files'] ?? 0}', 'mb': mb.toStringAsFixed(2), 'skipped': '${d['skipped'] ?? 0}', 'dir': '${d['backup_dir'] ?? '-'}', 'note': '${d['note'] ?? ''}'})
           : (r['message']?.toString() ?? I18n.t('备份失败')),
     );
   }
@@ -5247,7 +5247,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       Icons.restore_rounded,
       I18n.t('文档快照恢复'),
       r['success'] == true
-          ? '成功还原 ${d['restored'] ?? 0} 个，失败 ${d['failed'] ?? 0} 个\n备份目录：${d['backup_dir'] ?? '-'}\n${d['note'] ?? ''}'
+          ? I18n.ts('成功还原 {ok} 个，失败 {fail} 个\n备份目录：{dir}\n{note}', {'ok': '${d['restored'] ?? 0}', 'fail': '${d['failed'] ?? 0}', 'dir': '${d['backup_dir'] ?? '-'}', 'note': '${d['note'] ?? ''}'})
           : (r['message']?.toString() ?? I18n.t('恢复失败')),
     );
   }
@@ -5583,7 +5583,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     if (!context.mounted) return;
     final d = (r['data'] as Map?)?.cast<String, dynamic>() ?? {};
     _toolsAlert(context, Icons.security_rounded, I18n.t('网络访问拦截'),
-        r['success'] == true ? '${r['message'] ?? ''}\n规则名：${d['name'] ?? '-'}\n类型：${d['kind'] == 'ip' ? 'IP 地址' : '程序路径'}' : (r['message']?.toString() ?? I18n.t('操作失败')));
+        r['success'] == true ? I18n.ts('{msg}\n规则名：{name}\n类型：{kind}', {'msg': '${r['message'] ?? ''}', 'name': '${d['name'] ?? '-'}', 'kind': d['kind'] == 'ip' ? I18n.t('IP 地址') : I18n.t('程序路径')}) : (r['message']?.toString() ?? I18n.t('操作失败')));
   }
 
   /// 动态资源最大级压缩
@@ -5708,7 +5708,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       context: context,
       builder: (_) => QDialog(
         icon: Icons.memory_rounded,
-        title: 'QW 安全电脑管家 · $title',
+        title: I18n.ts('QW 安全电脑管家 · {title}', {'title': title}),
         body: I18n.t('只读检测，不会修改系统。'),
         okText: I18n.t('知道了'),
         child: Container(
@@ -5791,8 +5791,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       builder: (_) => QDialog(
         icon: Icons.warning_amber_rounded,
         title: I18n.t('粉碎后很难恢复'),
-        body: '粉碎会覆写文件内容。即便拿专业的数据恢复工具来，也很难把它捞回来。\n\n'
-            '确定要粉碎这 ${paths.length} 项吗？',
+        body: I18n.ts('粉碎会覆写文件内容。即便拿专业的数据恢复工具来，也很难把它捞回来。\n\n确定要粉碎这 {n} 项吗？', {'n': '${paths.length}'}),
         okText: I18n.t('确定'),
         cancelText: I18n.t('取消'),
       ),
@@ -5804,7 +5803,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     _toast(
       context,
       r['success'] == true
-          ? '已粉碎 ${r['data']['files']} 个文件，释放 ${_size((r['data']['bytes'] as num?) ?? 0)}'
+          ? I18n.ts('已粉碎 {files} 个文件，释放 {size}', {'files': '${r['data']['files']}', 'size': _size((r['data']['bytes'] as num?) ?? 0)})
           : (r['message']?.toString() ?? I18n.t('粉碎失败')),
     );
   }
@@ -5839,7 +5838,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       context: context,
       builder: (_) => QDialog(
         icon: Icons.block_rounded,
-        title: '发现 ${wins.length} 个可疑弹窗',
+        title: I18n.ts('发现 {n} 个可疑弹窗', {'n': '${wins.length}'}),
         body: wins.map((w) => '· ${w['title']}').take(8).join('\n'),
         okText: I18n.t('全部关闭'),
         cancelText: I18n.t('取消'),
@@ -5850,7 +5849,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     _toast(
       context,
       r['success'] == true
-          ? '已关闭 ${r['data']['closed']} 个弹窗'
+          ? I18n.ts('已关闭 {n} 个弹窗', {'n': '${r['data']['closed']}'})
           : (r['message']?.toString() ?? I18n.t('关闭失败')),
     );
   }
@@ -6035,9 +6034,9 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
               if (!ctx2.mounted) return;
               setSt(() {
                 if (running) {
-                  stage = tool.isEmpty ? I18n.t('正在准备…') : '正在跑 $tool';
+                  stage = tool.isEmpty ? I18n.t('正在准备…') : I18n.ts('正在跑 {tool}', {'tool': tool});
                 } else if (finished) {
-                  stage = okRun ? I18n.t('修复完成') : '跑完了，退出码 $code';
+                  stage = okRun ? I18n.t('修复完成') : I18n.ts('跑完了，退出码 {code}', {'code': '$code'});
                 }
                 tail = d['log_tail']?.toString() ?? tail;
                 done = finished;
@@ -6060,7 +6059,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
                   ? (good
                       ? I18n.t('补全流程跑完了，建议重启一次让新装上的运行库生效。')
                       : I18n.t('流程跑完了但退出码不是 0，多半是没给管理员权限，或者被别的安全软件拦了。'))
-                  : '$stage\n\n这一步交给内置工具自己做，不用管它。',
+                  : I18n.ts('{stage}\n\n这一步交给内置工具自己做，不用管它。', {'stage': stage}),
               child: tail.trim().isEmpty
                   ? const SizedBox.shrink()
                   : Container(
