@@ -4634,19 +4634,19 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     final d = (r['data'] as Map?)?.cast<String, dynamic>() ?? <String, dynamic>{};
     final gpus = ((d['gpus'] as List?) ?? const []).cast<dynamic>();
     final b = StringBuffer();
-    b.writeln('显卡数量：${d['gpu_count'] ?? gpus.length}');
+    b.writeln(I18n.ts('显卡数量：{n}', {'n': '${d['gpu_count'] ?? gpus.length}'}));
     for (final g in gpus) {
       final m = (g as Map).cast<String, dynamic>();
-      b.writeln('  · ${m['name'] ?? '-'}（${m['brand'] ?? m['vendor'] ?? '-'}，${m['vram_mb'] ?? 0} MB，驱动 ${m['driver'] ?? '-'}）');
+      b.writeln(I18n.ts('  · {name}（{brand}，{vram} MB，驱动 {driver}）', {'name': '${m['name'] ?? '-'}', 'brand': '${m['brand'] ?? m['vendor'] ?? '-'}', 'vram': '${m['vram_mb'] ?? 0}', 'driver': '${m['driver'] ?? '-'}'}));
     }
-    b.writeln('降耗前 GPU 合计占用：${d['util_total_before'] ?? '-'}%');
-    b.writeln('降耗后 GPU 合计占用：${d['util_total_after'] ?? '-'}%');
-    b.writeln('省电显卡偏好已写入：${d['pref_set'] == true ? '是' : '否（可能为只读/非 Windows）'}');
+    b.writeln(I18n.ts('降耗前 GPU 合计占用：{v}%', {'v': '${d['util_total_before'] ?? '-'}'}));
+    b.writeln(I18n.ts('降耗后 GPU 合计占用：{v}%', {'v': '${d['util_total_after'] ?? '-'}'}));
+    b.writeln(I18n.ts('省电显卡偏好已写入：{v}', {'v': d['pref_set'] == true ? I18n.t('是') : I18n.t('否（可能为只读/非 Windows）')}));
     if (d['hags'] != null) {
       final h = d['hags'];
-      b.writeln('硬件加速 GPU 计划：${h == 2 ? '已开启' : (h == 1 ? '已关闭' : '未知($h)')}');
+      b.writeln(I18n.ts('硬件加速 GPU 计划：{v}', {'v': h == 2 ? I18n.t('已开启') : (h == 1 ? I18n.t('已关闭') : I18n.ts('未知({h})', {'h': '$h'}))}));
     }
-    if (d['note'] != null) b.writeln('说明：${d['note']}');
+    if (d['note'] != null) b.writeln(I18n.ts('说明：{v}', {'v': '${d['note']}'}));
     await showDialog<void>(
       context: context,
       builder: (_) => QDialog(
@@ -4668,22 +4668,22 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     final nv = ((d['nvidia'] as List?) ?? const []).cast<dynamic>();
     final plan = ((d['plan'] as List?) ?? const []).cast<dynamic>();
     final b = StringBuffer();
-    b.writeln('检测到 GPU 数：${d['gpu_count'] ?? 0}（多卡同时调度：${d['multi_gpu'] == true ? '已就绪' : '单卡'}）');
+    b.writeln(I18n.ts('检测到 GPU 数：{n}（多卡同时调度：{v}）', {'n': '${d['gpu_count'] ?? 0}', 'v': d['multi_gpu'] == true ? I18n.t('已就绪') : I18n.t('单卡')}));
     for (final g in gpus) {
       final m = (g as Map).cast<String, dynamic>();
-      b.writeln('  · ${m['name'] ?? '-'}（${m['brand'] ?? m['vendor'] ?? '-'}，${m['vram_mb'] ?? 0} MB）');
+      b.writeln(I18n.ts('  · {name}（{brand}，{vram} MB）', {'name': '${m['name'] ?? '-'}', 'brand': '${m['brand'] ?? m['vendor'] ?? '-'}', 'vram': '${m['vram_mb'] ?? 0}'}));
     }
     for (final g in nv) {
       final m = (g as Map).cast<String, dynamic>();
-      b.writeln('  NVIDIA#${m['index']} ${m['name'] ?? ''}：占用 ${m['util'] ?? '-'}%，显存 ${m['mem_used_mb'] ?? '-'}/${m['mem_total_mb'] ?? '-'} MB，温度 ${m['temp_c'] ?? '-'}°C');
+      b.writeln(I18n.ts('  NVIDIA#{i} {name}：占用 {util}%，显存 {used}/{total} MB，温度 {temp}°C', {'i': '${m['index']}', 'name': '${m['name'] ?? ''}', 'util': '${m['util'] ?? '-'}', 'used': '${m['mem_used_mb'] ?? '-'}', 'total': '${m['mem_total_mb'] ?? '-'}', 'temp': '${m['temp_c'] ?? '-'}'}));
     }
     b.writeln();
     b.writeln(I18n.t('调度分工方案：'));
     for (final p in plan) {
       final m = (p as Map).cast<String, dynamic>();
-      b.writeln('  · ${m['gpu'] ?? m['gpu']} → ${m['role'] ?? '-'}（权重 ${m['weight'] ?? '-'}%）');
+      b.writeln(I18n.ts('  · {gpu} → {role}（权重 {weight}%）', {'gpu': '${m['gpu'] ?? m['gpu']}', 'role': '${m['role'] ?? '-'}', 'weight': '${m['weight'] ?? '-'}'}));
     }
-    if (d['plan_file'] != null) b.writeln('方案已保存：${d['plan_file']}');
+    if (d['plan_file'] != null) b.writeln(I18n.ts('方案已保存：{path}', {'path': '${d['plan_file']}'}));
     await showDialog<void>(
       context: context,
       builder: (_) => QDialog(
@@ -4783,19 +4783,19 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     final adapters = ((d['adapters'] as List?) ?? const []).cast<dynamic>();
     final backends = ((d['backends'] as List?) ?? const []).map((e) => e.toString()).join(' / ');
     final b = StringBuffer()
-      ..writeln('适配器：${d['adapter_count'] ?? 0} 张（独显 ${d['discrete_count'] ?? 0} / 核显 ${d['integrated_count'] ?? 0}）')
-      ..writeln('双显卡就绪：${d['dual_graphics'] == true ? '是' : '否'} · 多卡并行：${d['multi_gpu'] == true ? '是' : '否'}')
-      ..writeln('图形后端：${backends.isEmpty ? '-' : backends}')
-      ..writeln('GPU 加速：${d['compute_shader'] == true ? '可用（${d['shader_lang'] ?? 'WGSL'} 计算着色器）' : '不可用（回退 CPU 并行）'}');
+      ..writeln(I18n.ts('适配器：{n} 张（独显 {d} / 核显 {i}）', {'n': '${d['adapter_count'] ?? 0}', 'd': '${d['discrete_count'] ?? 0}', 'i': '${d['integrated_count'] ?? 0}'}))
+      ..writeln(I18n.ts('双显卡就绪：{a} · 多卡并行：{b}', {'a': d['dual_graphics'] == true ? I18n.t('是') : I18n.t('否'), 'b': d['multi_gpu'] == true ? I18n.t('是') : I18n.t('否')}))
+      ..writeln(I18n.ts('图形后端：{v}', {'v': backends.isEmpty ? '-' : backends}))
+      ..writeln(I18n.ts('GPU 加速：{v}', {'v': d['compute_shader'] == true ? I18n.ts('可用（{lang} 计算着色器）', {'lang': '${d['shader_lang'] ?? 'WGSL'}'}) : I18n.t('不可用（回退 CPU 并行）')}));
     for (var i = 0; i < adapters.length; i++) {
       final m = (adapters[i] as Map).cast<String, dynamic>();
       final feats = ((m['features'] as List?) ?? const []).map((e) => e.toString()).toList();
       b
         ..writeln()
         ..writeln('#${i + 1} ${m['name'] ?? '-'} · ${m['device_type'] ?? '-'} · ${m['backend'] ?? '-'}')
-        ..writeln('   驱动：${m['driver'] ?? '-'} ${m['driver_info'] ?? ''} · 厂商 ${m['vendor_id'] ?? '-'} / 设备 ${m['device_id'] ?? '-'}')
-        ..writeln('   计算上限：每工作组 ${m['max_invocations_per_workgroup'] ?? '-'} 线程 · X 维 ${m['max_workgroup_size_x'] ?? '-'} · 存储缓冲 ${m['max_storage_buffers_per_shader_stage'] ?? '-'} · 维度 ${m['max_compute_workgroups_per_dimension'] ?? '-'}')
-        ..writeln('   计算特性（${feats.length} 项）：${feats.isEmpty ? '基础 WGSL' : feats.join(' · ')}');
+        ..writeln(I18n.ts('   驱动：{driver} {info} · 厂商 {vendor} / 设备 {device}', {'driver': '${m['driver'] ?? '-'}', 'info': '${m['driver_info'] ?? ''}', 'vendor': '${m['vendor_id'] ?? '-'}', 'device': '${m['device_id'] ?? '-'}'}))
+        ..writeln(I18n.ts('   计算上限：每工作组 {inv} 线程 · X 维 {x} · 存储缓冲 {sb} · 维度 {dim}', {'inv': '${m['max_invocations_per_workgroup'] ?? '-'}', 'x': '${m['max_workgroup_size_x'] ?? '-'}', 'sb': '${m['max_storage_buffers_per_shader_stage'] ?? '-'}', 'dim': '${m['max_compute_workgroups_per_dimension'] ?? '-'}'}))
+        ..writeln(I18n.ts('   计算特性（{n} 项）：{list}', {'n': '${feats.length}', 'list': feats.isEmpty ? I18n.t('基础 WGSL') : feats.join(' · ')}));
     }
     await showDialog<void>(
       context: context,
@@ -4819,19 +4819,19 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     if (available) {
       b
         ..writeln(I18n.t('状态：内核驱动在线（已开启）'))
-        ..writeln('版本：${d['version'] ?? '-'}')
-        ..writeln('累计新建进程：${d['total_created'] ?? 0}')
-        ..writeln('内核拦截次数：${d['total_blocked'] ?? 0}')
-        ..writeln('待读事件：${d['queue_count'] ?? 0}')
-        ..writeln('拦截规则数：${d['block_rule_count'] ?? 0}')
-        ..writeln('自我保护回调：${d['self_protect_ready'] == true ? '已就绪' : '不可用'}')
-        ..writeln('受保护进程 PID：${d['protected_pid'] ?? 0}')
-        ..writeln('驱动文件：${d['driver_file'] ?? '-'}');
+        ..writeln(I18n.ts('版本：{v}', {'v': '${d['version'] ?? '-'}'}))
+        ..writeln(I18n.ts('累计新建进程：{v}', {'v': '${d['total_created'] ?? 0}'}))
+        ..writeln(I18n.ts('内核拦截次数：{v}', {'v': '${d['total_blocked'] ?? 0}'}))
+        ..writeln(I18n.ts('待读事件：{v}', {'v': '${d['queue_count'] ?? 0}'}))
+        ..writeln(I18n.ts('拦截规则数：{v}', {'v': '${d['block_rule_count'] ?? 0}'}))
+        ..writeln(I18n.ts('自我保护回调：{v}', {'v': d['self_protect_ready'] == true ? I18n.t('已就绪') : I18n.t('不可用')}))
+        ..writeln(I18n.ts('受保护进程 PID：{v}', {'v': '${d['protected_pid'] ?? 0}'}))
+        ..writeln(I18n.ts('驱动文件：{v}', {'v': '${d['driver_file'] ?? '-'}'}));
     } else {
       b
         ..writeln(I18n.t('状态：内核驱动未加载（已关闭）'))
-        ..writeln('驱动文件存在：${d['file_exists'] == true ? '是' : '否'}')
-        ..writeln('说明：${d['detail'] ?? '-'}');
+        ..writeln(I18n.ts('驱动文件存在：{v}', {'v': d['file_exists'] == true ? I18n.t('是') : I18n.t('否')}))
+        ..writeln(I18n.ts('说明：{v}', {'v': '${d['detail'] ?? '-'}'}));
     }
     final act = await showDialog<String>(
       context: context,
@@ -4840,7 +4840,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
         children: [
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
-            child: SelectableText('${b.toString()}\n基于 WDM 内核驱动的进程创建回调（PsSetCreateProcessNotifyRoutineEx2）。',
+            child: SelectableText('${b.toString()}\n${I18n.t('基于 WDM 内核驱动的进程创建回调（PsSetCreateProcessNotifyRoutineEx2）。')}',
                 style: const TextStyle(fontSize: 12, height: 1.5)),
           ),
           if (!available)
@@ -4866,7 +4866,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
         sb.writeln('${m['ok'] == true ? '✓' : '✗'} ${m['name']}  ${m['detail'] ?? ''}');
       }
       _toolsAlert(context, Icons.security_rounded, I18n.t('内核驱动安装结果'),
-          '${dd['installed'] == true ? (dd['self_protected'] == true ? '安装成功，内核防护与进程自我保护已上线。' : '驱动已上线，但自我保护回调未启用。') : '未能加载，请查看每一步结果。'}\n\n$sb');
+          I18n.ts('{head}\n\n{steps}', {'head': dd['installed'] == true ? (dd['self_protected'] == true ? I18n.t('安装成功，内核防护与进程自我保护已上线。') : I18n.t('驱动已上线，但自我保护回调未启用。')) : I18n.t('未能加载，请查看每一步结果。'), 'steps': sb.toString()}));
     } else if (act == 'events') {
       final ev = await Native.kernelEventsAsync();
       if (!context.mounted) return;
@@ -4878,7 +4878,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       } else {
         for (final e in list.take(30)) {
           final m = (e as Map).cast<String, dynamic>();
-          sb.writeln('${m['blocked'] == true ? '[拦截]' : '[放行]'} pid=${m['pid']} ppid=${m['parent_pid']} ${m['image'] ?? ''}');
+          sb.writeln(I18n.ts('{tag} pid={pid} ppid={ppid} {image}', {'tag': m['blocked'] == true ? I18n.t('[拦截]') : I18n.t('[放行]'), 'pid': '${m['pid']}', 'ppid': '${m['parent_pid']}', 'image': '${m['image'] ?? ''}'}));
         }
       }
       _toolsAlert(context, Icons.security_rounded, I18n.t('内核进程事件'), sb.toString());
