@@ -1937,6 +1937,15 @@ class I18n {
     '可疑临时目录模块：{v}': '可疑临时目录模块：{v}',
     'AppCertDlls 注入项：{v}': 'AppCertDlls 注入项：{v}',
     '用户级 AppInit_DLLs：{v}': '用户级 AppInit_DLLs：{v}',
+    '已备份到：{path}\n512 字节 SHA-256：{sha}\n引导签名 0x55AA：{v}': '已备份到：{path}\n512 字节 SHA-256：{sha}\n引导签名 0x55AA：{v}',
+    '修复：{v}\n修复前备份：{path}\n{detail}\n{note}': '修复：{v}\n修复前备份：{path}\n{detail}\n{note}',
+    '成功 {ok}/{total} 项\n备份目录：{dir}': '成功 {ok}/{total} 项\n备份目录：{dir}',
+    '已移除 {n} 个图标覆盖项\n壁纸已重置：{v}\n备份：{path}': '已移除 {n} 个图标覆盖项\n壁纸已重置：{v}\n备份：{path}',
+    '发现 {n} 个可清理文件，共 {size}。\n\n{lines}\n\n将清理临时文件、错误报告、缩略图、浏览器与着色器缓存（不碰最近使用记录和 Prefetch）。': '发现 {n} 个可清理文件，共 {size}。\n\n{lines}\n\n将清理临时文件、错误报告、缩略图、浏览器与着色器缓存（不碰最近使用记录和 Prefetch）。',
+    '删除 {n} 个文件，释放 {size}\n跳过/失败 {f} 项': '删除 {n} 个文件，释放 {size}\n跳过/失败 {f} 项',
+    '已应用网卡：{nics}\nDNS：{dns}\n已刷新 DNS 缓存\n备份：{path}': '已应用网卡：{nics}\nDNS：{dns}\n已刷新 DNS 缓存\n备份：{path}',
+    '输入要检查的文件或目录（一行一个），检测 PE 文件末尾是否被追加了隐藏可执行体。\n先扫描，确认后再备份原文件并截断异常覆盖层。': '输入要检查的文件或目录（一行一个），检测 PE 文件末尾是否被追加了隐藏可执行体。\n先扫描，确认后再备份原文件并截断异常覆盖层。',
+    '· {path}\n  覆盖层 {size} 字节，含嵌入 PE': '· {path}\n  覆盖层 {size} 字节，含嵌入 PE',
   };
   static const Map<String, String> _moreEn = {
     'mExitTitle': 'Quit QWGuard?',
@@ -2962,6 +2971,15 @@ class I18n {
     '可疑临时目录模块：{v}': 'Suspicious temp-dir modules: {v}',
     'AppCertDlls 注入项：{v}': 'AppCertDlls injections: {v}',
     '用户级 AppInit_DLLs：{v}': 'User-level AppInit_DLLs: {v}',
+    '已备份到：{path}\n512 字节 SHA-256：{sha}\n引导签名 0x55AA：{v}': 'Backed up to: {path}\n512-byte SHA-256: {sha}\nBoot signature 0x55AA: {v}',
+    '修复：{v}\n修复前备份：{path}\n{detail}\n{note}': 'Repair: {v}\nBackup before repair: {path}\n{detail}\n{note}',
+    '成功 {ok}/{total} 项\n备份目录：{dir}': '{ok}/{total} items succeeded\nBackup folder: {dir}',
+    '已移除 {n} 个图标覆盖项\n壁纸已重置：{v}\n备份：{path}': 'Removed {n} icon overrides\nWallpaper reset: {v}\nBackup: {path}',
+    '发现 {n} 个可清理文件，共 {size}。\n\n{lines}\n\n将清理临时文件、错误报告、缩略图、浏览器与着色器缓存（不碰最近使用记录和 Prefetch）。': 'Found {n} cleanable files, {size} total.\n\n{lines}\n\nWill clean temp files, error reports, thumbnails, browser and shader caches (Recent items and Prefetch are untouched).',
+    '删除 {n} 个文件，释放 {size}\n跳过/失败 {f} 项': 'Deleted {n} files, freed {size}\nSkipped/failed: {f} items',
+    '已应用网卡：{nics}\nDNS：{dns}\n已刷新 DNS 缓存\n备份：{path}': 'Applied adapters: {nics}\nDNS: {dns}\nDNS cache flushed\nBackup: {path}',
+    '输入要检查的文件或目录（一行一个），检测 PE 文件末尾是否被追加了隐藏可执行体。\n先扫描，确认后再备份原文件并截断异常覆盖层。': 'Enter files or folders to check (one per line) to detect hidden executables appended to PE files.\nScan first; after confirmation the original files are backed up and the abnormal overlay is truncated.',
+    '· {path}\n  覆盖层 {size} 字节，含嵌入 PE': '· {path}\n  Overlay {size} bytes, contains embedded PE',
   };
   static const Map<String, String> _moreJa = {
     'mExitTitle': '終了しますか？',
@@ -3987,6 +4005,15 @@ class I18n {
     '可疑临时目录模块：{v}': 'Suspicious temp-dir modules: {v}',
     'AppCertDlls 注入项：{v}': 'AppCertDlls injections: {v}',
     '用户级 AppInit_DLLs：{v}': 'User-level AppInit_DLLs: {v}',
+    '已备份到：{path}\n512 字节 SHA-256：{sha}\n引导签名 0x55AA：{v}': 'Backed up to: {path}\n512-byte SHA-256: {sha}\nBoot signature 0x55AA: {v}',
+    '修复：{v}\n修复前备份：{path}\n{detail}\n{note}': 'Repair: {v}\nBackup before repair: {path}\n{detail}\n{note}',
+    '成功 {ok}/{total} 项\n备份目录：{dir}': '{ok}/{total} items succeeded\nBackup folder: {dir}',
+    '已移除 {n} 个图标覆盖项\n壁纸已重置：{v}\n备份：{path}': 'Removed {n} icon overrides\nWallpaper reset: {v}\nBackup: {path}',
+    '发现 {n} 个可清理文件，共 {size}。\n\n{lines}\n\n将清理临时文件、错误报告、缩略图、浏览器与着色器缓存（不碰最近使用记录和 Prefetch）。': 'Found {n} cleanable files, {size} total.\n\n{lines}\n\nWill clean temp files, error reports, thumbnails, browser and shader caches (Recent items and Prefetch are untouched).',
+    '删除 {n} 个文件，释放 {size}\n跳过/失败 {f} 项': 'Deleted {n} files, freed {size}\nSkipped/failed: {f} items',
+    '已应用网卡：{nics}\nDNS：{dns}\n已刷新 DNS 缓存\n备份：{path}': 'Applied adapters: {nics}\nDNS: {dns}\nDNS cache flushed\nBackup: {path}',
+    '输入要检查的文件或目录（一行一个），检测 PE 文件末尾是否被追加了隐藏可执行体。\n先扫描，确认后再备份原文件并截断异常覆盖层。': 'Enter files or folders to check (one per line) to detect hidden executables appended to PE files.\nScan first; after confirmation the original files are backed up and the abnormal overlay is truncated.',
+    '· {path}\n  覆盖层 {size} 字节，含嵌入 PE': '· {path}\n  Overlay {size} bytes, contains embedded PE',
   };
   static const Map<String, String> _moreKo = {
     'mExitTitle': '종료하시겠습니까?',
@@ -5012,6 +5039,15 @@ class I18n {
     '可疑临时目录模块：{v}': 'Suspicious temp-dir modules: {v}',
     'AppCertDlls 注入项：{v}': 'AppCertDlls injections: {v}',
     '用户级 AppInit_DLLs：{v}': 'User-level AppInit_DLLs: {v}',
+    '已备份到：{path}\n512 字节 SHA-256：{sha}\n引导签名 0x55AA：{v}': 'Backed up to: {path}\n512-byte SHA-256: {sha}\nBoot signature 0x55AA: {v}',
+    '修复：{v}\n修复前备份：{path}\n{detail}\n{note}': 'Repair: {v}\nBackup before repair: {path}\n{detail}\n{note}',
+    '成功 {ok}/{total} 项\n备份目录：{dir}': '{ok}/{total} items succeeded\nBackup folder: {dir}',
+    '已移除 {n} 个图标覆盖项\n壁纸已重置：{v}\n备份：{path}': 'Removed {n} icon overrides\nWallpaper reset: {v}\nBackup: {path}',
+    '发现 {n} 个可清理文件，共 {size}。\n\n{lines}\n\n将清理临时文件、错误报告、缩略图、浏览器与着色器缓存（不碰最近使用记录和 Prefetch）。': 'Found {n} cleanable files, {size} total.\n\n{lines}\n\nWill clean temp files, error reports, thumbnails, browser and shader caches (Recent items and Prefetch are untouched).',
+    '删除 {n} 个文件，释放 {size}\n跳过/失败 {f} 项': 'Deleted {n} files, freed {size}\nSkipped/failed: {f} items',
+    '已应用网卡：{nics}\nDNS：{dns}\n已刷新 DNS 缓存\n备份：{path}': 'Applied adapters: {nics}\nDNS: {dns}\nDNS cache flushed\nBackup: {path}',
+    '输入要检查的文件或目录（一行一个），检测 PE 文件末尾是否被追加了隐藏可执行体。\n先扫描，确认后再备份原文件并截断异常覆盖层。': 'Enter files or folders to check (one per line) to detect hidden executables appended to PE files.\nScan first; after confirmation the original files are backed up and the abnormal overlay is truncated.',
+    '· {path}\n  覆盖层 {size} 字节，含嵌入 PE': '· {path}\n  Overlay {size} bytes, contains embedded PE',
   };
   // <<< MORE_I18N_END
 

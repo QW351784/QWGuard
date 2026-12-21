@@ -4954,7 +4954,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
         context,
         Icons.save_rounded,
         I18n.t('MBR 备份完成'),
-        '已备份到：${d['backup'] ?? '-'}\n512 字节 SHA-256：${d['sha256'] ?? '-'}\n引导签名 0x55AA：${d['boot_signature_valid'] == true ? '正常' : '异常（可能不是标准 MBR）'}',
+        I18n.ts('已备份到：{path}\n512 字节 SHA-256：{sha}\n引导签名 0x55AA：{v}', {'path': '${d['backup'] ?? '-'}', 'sha': '${d['sha256'] ?? '-'}', 'v': d['boot_signature_valid'] == true ? I18n.t('正常') : I18n.t('异常（可能不是标准 MBR）')}),
       );
       return;
     }
@@ -4967,7 +4967,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       Icons.save_rounded,
       I18n.t('MBR 修复结果'),
       rr['success'] == true
-          ? '修复：${rd['repaired'] == true ? '成功' : '失败'}\n修复前备份：${bk['backup'] ?? '-'}\n${rd['detail'] ?? ''}\n${rd['note'] ?? ''}'
+          ? I18n.ts('修复：{v}\n修复前备份：{path}\n{detail}\n{note}', {'v': rd['repaired'] == true ? I18n.t('成功') : I18n.t('失败'), 'path': '${bk['backup'] ?? '-'}', 'detail': '${rd['detail'] ?? ''}', 'note': '${rd['note'] ?? ''}'})
           : (rr['message']?.toString() ?? I18n.t('修复失败')),
     );
   }
@@ -4992,7 +4992,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       Icons.link_rounded,
       I18n.t('文件关联修复'),
       r['success'] == true
-          ? '成功 ${d['ok_count'] ?? 0}/${d['total'] ?? 0} 项\n备份目录：${d['backup'] ?? '-'}'
+          ? I18n.ts('成功 {ok}/{total} 项\n备份目录：{dir}', {'ok': '${d['ok_count'] ?? 0}', 'total': '${d['total'] ?? 0}', 'dir': '${d['backup'] ?? '-'}'})
           : (r['message']?.toString() ?? I18n.t('修复失败')),
     );
   }
@@ -5017,7 +5017,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       Icons.wallpaper_rounded,
       I18n.t('图标与壁纸修复'),
       r['success'] == true
-          ? '已移除 ${d['removed_icon_values'] ?? 0} 个图标覆盖项\n壁纸已重置：${d['wallpaper_reset'] == true ? '是' : '否'}\n备份：${d['backup'] ?? '-'}'
+          ? I18n.ts('已移除 {n} 个图标覆盖项\n壁纸已重置：{v}\n备份：{path}', {'n': '${d['removed_icon_values'] ?? 0}', 'v': d['wallpaper_reset'] == true ? I18n.t('是') : I18n.t('否'), 'path': '${d['backup'] ?? '-'}'})
           : (r['message']?.toString() ?? I18n.t('修复失败')),
     );
   }
@@ -5037,7 +5037,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       builder: (_) => QDialog(
         icon: Icons.auto_delete_rounded,
         title: I18n.t('自动垃圾清理'),
-        body: '发现 ${sd['total_files'] ?? 0} 个可清理文件，共 ${_size((sd['total_bytes'] as num?) ?? 0)}。\n\n$lines\n\n将清理临时文件、错误报告、缩略图、浏览器与着色器缓存（不碰最近使用记录和 Prefetch）。',
+        body: I18n.ts('发现 {n} 个可清理文件，共 {size}。\n\n{lines}\n\n将清理临时文件、错误报告、缩略图、浏览器与着色器缓存（不碰最近使用记录和 Prefetch）。', {'n': '${sd['total_files'] ?? 0}', 'size': _size((sd['total_bytes'] as num?) ?? 0), 'lines': lines}),
         okText: I18n.t('确认清理'),
         cancelText: I18n.t('取消'),
       ),
@@ -5051,7 +5051,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       Icons.auto_delete_rounded,
       I18n.t('自动垃圾清理完成'),
       cr['success'] == true
-          ? '删除 ${cd['deleted_files'] ?? 0} 个文件，释放 ${_size((cd['freed_bytes'] as num?) ?? 0)}\n跳过/失败 ${cd['failed_count'] ?? 0} 项'
+          ? I18n.ts('删除 {n} 个文件，释放 {size}\n跳过/失败 {f} 项', {'n': '${cd['deleted_files'] ?? 0}', 'size': _size((cd['freed_bytes'] as num?) ?? 0), 'f': '${cd['failed_count'] ?? 0}'})
           : (cr['message']?.toString() ?? I18n.t('清理失败')),
     );
   }
@@ -5083,7 +5083,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       Icons.dns_rounded,
       I18n.t('DNS 优化结果'),
       r['success'] == true
-          ? '已应用网卡：${applied.isEmpty ? '无' : applied}\nDNS：${d['auto'] == true ? '自动获取' : '${d['servers'] ?? ''}'}\n已刷新 DNS 缓存\n备份：${d['backup'] ?? '-'}'
+          ? I18n.ts('已应用网卡：{nics}\nDNS：{dns}\n已刷新 DNS 缓存\n备份：{path}', {'nics': applied.isEmpty ? I18n.t('无') : applied, 'dns': d['auto'] == true ? I18n.t('自动获取') : '${d['servers'] ?? ''}', 'path': '${d['backup'] ?? '-'}'})
           : (r['message']?.toString() ?? I18n.t('DNS 优化失败')),
     );
   }
@@ -5095,7 +5095,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       builder: (ctx) => QDialog(
         icon: Icons.healing_rounded,
         title: I18n.t('感染型病毒专杀'),
-        body: '输入要检查的文件或目录（一行一个），检测 PE 文件末尾是否被追加了隐藏可执行体。\n先扫描，确认后再备份原文件并截断异常覆盖层。',
+        body: I18n.t('输入要检查的文件或目录（一行一个），检测 PE 文件末尾是否被追加了隐藏可执行体。\n先扫描，确认后再备份原文件并截断异常覆盖层。'),
         okText: I18n.t('开始扫描'),
         cancelText: I18n.t('取消'),
         child: Padding(
@@ -5125,7 +5125,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       _toolsAlert(context, Icons.healing_rounded, I18n.t('感染型病毒专杀'), I18n.ts('扫描 {n} 个 PE 文件，未发现 PE 附加覆盖层感染。', {'n': '${sd['scanned'] ?? 0}'}));
       return;
     }
-    final lines = items.take(10).map((e) => '· ${e['path']}\n  覆盖层 ${e['overlay_size']} 字节，含嵌入 PE').join('\n');
+    final lines = items.take(10).map((e) => I18n.ts('· {path}\n  覆盖层 {size} 字节，含嵌入 PE', {'path': '${e['path']}', 'size': '${e['overlay_size']}'})).join('\n');
     final ok = await showDialog<bool>(
       context: context,
       builder: (_) => QDialog(
@@ -5162,10 +5162,10 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     final sus = ((d['suspicious_modules'] as List?) ?? const []).cast<dynamic>();
     final appcert = ((d['appcert_dlls'] as List?) ?? const []).cast<dynamic>();
     final buf = StringBuffer()
-      ..writeln('扫描进程：${d['scanned_processes'] ?? 0} 个')
-      ..writeln('可疑临时目录模块：${sus.length} 个')
-      ..writeln('AppCertDlls 注入项：${appcert.length} 个')
-      ..writeln('用户级 AppInit_DLLs：${(d['user_appinit']?.toString() ?? '').isEmpty ? '无' : d['user_appinit']}');
+      ..writeln(I18n.ts('扫描进程：{v}', {'v': '${d['scanned_processes'] ?? 0}'}))
+      ..writeln(I18n.ts('可疑临时目录模块：{v}', {'v': '${sus.length}'}))
+      ..writeln(I18n.ts('AppCertDlls 注入项：{v}', {'v': '${appcert.length}'}))
+      ..writeln(I18n.ts('用户级 AppInit_DLLs：{v}', {'v': (d['user_appinit']?.toString() ?? '').isEmpty ? I18n.t('无') : '${d['user_appinit']}'}));
     for (final e in sus.take(12)) {
       final m = (e as Map?)?.cast<String, dynamic>() ?? {};
       buf.writeln('· [${m['pid']}] ${m['process']} → ${m['module']}');
