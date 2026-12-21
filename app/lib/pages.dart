@@ -4153,7 +4153,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
         title: 'AI 搜索（入侵排查）',
         body: '填一个文件或程序的完整路径，本地查哈希黑名单、文件名规则、启发式特征和启动项。不上传任何东西。',
         okText: '开始排查',
-        cancelText: '取消',
+        cancelText: I18n.t('取消'),
         child: TextField(
           controller: ctrl,
           decoration: const InputDecoration(
@@ -4254,7 +4254,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
         title: '传感器曲线导出',
         body: '连续采样 20 秒，每秒一条，记录 CPU 占用/温度、GPU 占用/温度、内存占用。采样期间别关窗口。',
         okText: '开始采样',
-        cancelText: '取消',
+        cancelText: I18n.t('取消'),
         child: TextField(
           controller: ctrl,
           decoration: const InputDecoration(hintText: '保存路径', isDense: true),
@@ -4344,7 +4344,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
             ? '会把目录里每个驱动包的 inf 逐个装回，可能弹出系统驱动安装确认。'
             : '会把第三方驱动整包导出到下面的目录，通常几十到几百 MB，别放 C 盘根目录以外的地方也行。',
         okText: restore ? '开始还原' : '开始备份',
-        cancelText: '取消',
+        cancelText: I18n.t('取消'),
         child: TextField(
           controller: ctrl,
           decoration: const InputDecoration(hintText: '目录路径', isDense: true),
@@ -4392,7 +4392,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
         title: 'QW 安全电脑管家 · GPU 加速查杀',
         body: 'GPU 计算着色器先算字节直方图与指纹，高熵/加壳候选再交 CPU 哈希库/YARA 深度复核；无显卡自动回退 CPU。',
         okText: '开始扫描',
-        cancelText: '取消',
+        cancelText: I18n.t('取消'),
         child: TextField(
           controller: ctl,
           decoration: const InputDecoration(labelText: '扫描目录或文件'),
@@ -4438,7 +4438,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
         title: 'QW 安全电脑管家 · 烤机压力测试',
         body: 'CPU 多线程 FMA + 内存带宽 + GPU 计算着色器同时满载，完成后给出算力/带宽/温度。',
         okText: '开始压测',
-        cancelText: '取消',
+        cancelText: I18n.t('取消'),
         child: TextField(
           controller: ctl,
           keyboardType: TextInputType.number,
@@ -4515,7 +4515,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
         title: 'QW 安全电脑管家 · 硬件报告导出',
         body: '导出 HWiNFO 级分节 HTML：系统 / BIOS / 主板 / CPU / 内存 / 显卡 / 存储 / 网络 / 电池 / 温度。',
         okText: '导出报告',
-        cancelText: '取消',
+        cancelText: I18n.t('取消'),
         child: TextField(
           controller: ctl,
           decoration: const InputDecoration(labelText: '保存路径（留空=桌面）'),
@@ -4884,7 +4884,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
           title: '设置内核拦截名单',
           body: '输入要拦截的进程名（如 bad.exe），每行一个或逗号分隔；清空则取消全部拦截。',
           okText: '保存',
-          cancelText: '取消',
+          cancelText: I18n.t('取消'),
           child: Padding(
             padding: const EdgeInsets.only(top: 10),
             child: TextField(controller: ctrl, maxLines: 3, decoration: const InputDecoration(hintText: 'bad.exe\nmalware.exe', isDense: true)),
@@ -4907,7 +4907,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
           title: '关闭内核防护？',
           body: '将停止并卸载 QWGuardKernel 驱动；实时防护和用户态查杀不受影响，但进程创建拦截与自我保护会停止。',
           okText: '确认关闭并卸载',
-          cancelText: '取消',
+          cancelText: I18n.t('取消'),
         ),
       );
       if (yes != true || !context.mounted) return;
@@ -4973,7 +4973,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
         title: '修复文件关联',
         body: '将 .exe/.lnk/.txt/.zip/.bat/.cmd/.reg 等关联恢复为 Windows 默认，并把原注册表项导出备份到配置目录。',
         okText: '开始修复',
-        cancelText: '取消',
+        cancelText: I18n.t('取消'),
       ),
     );
     if (ok != true || !context.mounted) return;
@@ -4998,7 +4998,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
         title: '图标与壁纸修复',
         body: '将备份并清除 Shell Icons 覆盖项、重置异常壁纸路径，然后刷新资源管理器。',
         okText: '开始修复',
-        cancelText: '取消',
+        cancelText: I18n.t('取消'),
       ),
     );
     if (ok != true || !context.mounted) return;
@@ -5032,7 +5032,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
         title: '自动垃圾清理',
         body: '发现 ${sd['total_files'] ?? 0} 个可清理文件，共 ${_size((sd['total_bytes'] as num?) ?? 0)}。\n\n$lines\n\n将清理临时文件、错误报告、缩略图、浏览器与着色器缓存（不碰最近使用记录和 Prefetch）。',
         okText: '确认清理',
-        cancelText: '取消',
+        cancelText: I18n.t('取消'),
       ),
     );
     if (ok != true || !context.mounted) return;
@@ -5090,7 +5090,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
         title: '感染型病毒专杀',
         body: '输入要检查的文件或目录（一行一个），检测 PE 文件末尾是否被追加了隐藏可执行体。\n先扫描，确认后再备份原文件并截断异常覆盖层。',
         okText: '开始扫描',
-        cancelText: '取消',
+        cancelText: I18n.t('取消'),
         child: Padding(
           padding: const EdgeInsets.only(top: 12),
           child: TextField(
@@ -5203,7 +5203,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
         title: '文档防勒索备份',
         body: '将把桌面、文档、图片中的常见办公文档和照片复制到配置目录的快照分区，单个文件≤20MB、总量≤512MB。\n\n只复制不删除原文件，适合在查杀或怀疑勒索时先留一份干净备份。继续吗？',
         okText: '开始备份',
-        cancelText: '取消',
+        cancelText: I18n.t('取消'),
         onOk: () => Navigator.of(ctx).pop(true),
       ),
     );
@@ -5231,7 +5231,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
         title: '从最新文档快照恢复？',
         body: '将读取最新一次文档防勒索备份的 manifest.json，把文件覆盖还原到原路径；如果备份之后你正常编辑过文件，这些修改会被备份版本覆盖，请先确认最新备份时间。',
         okText: '确认还原',
-        cancelText: '取消',
+        cancelText: I18n.t('取消'),
       ),
     );
     if (yes != true || !context.mounted) return;
@@ -5741,7 +5741,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
         body: '把要粉碎的文件或文件夹路径粘进来，一行一个。\n'
             '会先清只读属性并解除占用，再随机多遍覆写（随机 / 0xFF / 0x00），最后改名截断并删除。',
         okText: '下一步',
-        cancelText: '取消',
+        cancelText: I18n.t('取消'),
         child: Padding(
           padding: const EdgeInsets.only(top: 12),
           child: DropTarget(
@@ -5790,7 +5790,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
         body: '粉碎会覆写文件内容。即便拿专业的数据恢复工具来，也很难把它捞回来。\n\n'
             '确定要粉碎这 ${paths.length} 项吗？',
         okText: '确定',
-        cancelText: '取消',
+        cancelText: I18n.t('取消'),
       ),
     );
     if (sure != true || !context.mounted) return;
@@ -5838,7 +5838,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
         title: '发现 ${wins.length} 个可疑弹窗',
         body: wins.map((w) => '· ${w['title']}').take(8).join('\n'),
         okText: '全部关闭',
-        cancelText: '取消',
+        cancelText: I18n.t('取消'),
       ),
     );
     if (ok != true || !context.mounted) return;
@@ -5860,7 +5860,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
         body: '将刷新 DNS、清空 ARP、重置 WinHTTP 代理、Winsock 与 TCP/IP 栈，并重新获取 IP。'
             '\n部分改动重启后完全生效。',
         okText: '开始修复',
-        cancelText: '取消',
+        cancelText: I18n.t('取消'),
       ),
     );
     if (ok != true || !context.mounted) return;
@@ -7109,7 +7109,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 if (k.isNotEmpty)
                   AiDoc<String>(
                     value: k,
-                    title: k.startsWith('§') ? k.substring(1) : k,
+                    title: I18n.t(k.startsWith('§') ? k.substring(1) : k),
                     keywords: _settingKeywords[k.startsWith('§')
                             ? k.substring(1)
                             : k] ??
@@ -7126,7 +7126,7 @@ class _SettingsPageState extends State<SettingsPage> {
           controller: _skw,
           onChanged: (v) => setState(() => _sq = v),
           decoration: InputDecoration(
-            hintText: '在设置里找：说人话也行，如「定时扫描」「自启动」',
+            hintText: I18n.t('在设置里找：说人话也行，如「定时扫描」「自启动」'),
             prefixIcon: const Icon(Icons.search_rounded, size: 18),
             isDense: true,
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
@@ -7137,7 +7137,7 @@ class _SettingsPageState extends State<SettingsPage> {
             padding: const EdgeInsets.only(top: 8),
             child: hits.isEmpty
                 ? Text(
-                    '没找到，换个说法试试',
+                    I18n.t('没找到，换个说法试试'),
                     style: TextStyle(
                       fontSize: 12,
                       color: isDark ? Colors.white54 : Colors.black45,
@@ -7197,7 +7197,7 @@ class _SettingsPageState extends State<SettingsPage> {
       _repo = sp.getString('github_repo') ?? '';
       _current = sp.getString('app_version') ?? '1.4.0';
       final pending = sp.getString('pending_update') ?? '';
-      _updateMsg = pending.isEmpty ? '' : '发现新版本 $pending，点这里更新';
+      _updateMsg = pending.isEmpty ? '' : I18n.ts('发现新版本 {ver}，点这里更新', {'ver': pending});
       _desktopFloat = sp.getBool('ui_desktop_float') ?? false;
       if (g['success'] == true && g['data'] is Map) {
         _gpus = ((g['data']['gpus'] as List?) ?? const [])
@@ -7213,7 +7213,7 @@ class _SettingsPageState extends State<SettingsPage> {
             .toList();
       }
       if (cpu['success'] == true && cpu['data'] is Map) {
-        _cpuMsg = '${cpu['data']['cores']} 核 · ${cpu['data']['note'] ?? ''}';
+        _cpuMsg = I18n.ts('{n} 核 · {note}', {'n': '${cpu['data']['cores']}', 'note': '${cpu['data']['note'] ?? ''}'});
       }
       if (sec['success'] == true && sec['data'] is Map) {
         final d = sec['data'];
@@ -7246,18 +7246,18 @@ class _SettingsPageState extends State<SettingsPage> {
             title: I18n.t('settings'),
             subtitle: I18n.lang == 'en'
                 ? 'Appearance, performance, updates and security'
-                : '界面材质、性能、更新与安全项',
+                : I18n.t('界面材质、性能、更新与安全项'),
           ),
           const SizedBox(height: 14),
           Expanded(
             child: ListView(
               children: [
                 _settingSearch(),
-                _section('外观与动画'),
+                _section(I18n.t('外观与动画')),
                 _anchored('实时帧耗时', _perfRow()),
                 _anchored('低占用模式', _switchRow(
                   Icons.energy_savings_leaf_rounded,
-                  '低占用模式（关模糊/光效，GPU 明显下降）',
+                  I18n.t('低占用模式（关模糊/光效，GPU 明显下降）'),
                   Ui.lowGpu.value,
                   (v) async {
                     setState(() => Ui.lowGpu.value = v);
@@ -7266,7 +7266,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 )),
                 _anchored('U 盘防护', _switchRow(
                   Icons.usb_rounded,
-                  '插入 U 盘自动查杀（默认开）',
+                  I18n.t('插入 U 盘自动查杀（默认开）'),
                   _usbGuard,
                   (v) async {
                     setState(() => _usbGuard = v);
@@ -7277,8 +7277,8 @@ class _SettingsPageState extends State<SettingsPage> {
                 _anchored('自定义字体', _switchRow(
                   Icons.font_download_rounded,
                   Ui.fontPath.value.isEmpty
-                      ? '自定义字体（当前：系统/内置）'
-                      : '自定义字体（当前：${Ui.fontPath.value.split(Platform.pathSeparator).last}）',
+                      ? I18n.t('自定义字体（当前：系统/内置）')
+                      : I18n.ts('自定义字体（当前：{name}）', {'name': Ui.fontPath.value.split(Platform.pathSeparator).last}),
                   Ui.fontPath.value.isNotEmpty,
                   (v) async {
                     if (!v) {
@@ -7293,10 +7293,10 @@ class _SettingsPageState extends State<SettingsPage> {
                       context: context,
                       builder: (_) => QDialog(
                         icon: Icons.font_download_rounded,
-                        title: '导入字体',
-                        body: '填一个 .ttf/.otf 的完整路径（例如 C:\\Windows\\Fonts\\msyh.ttc）。导入后界面立刻换字体。',
-                        okText: '应用',
-                        cancelText: '取消',
+                        title: I18n.t('导入字体'),
+                        body: I18n.t('填一个 .ttf/.otf 的完整路径（例如 C:\\Windows\\Fonts\\msyh.ttc）。导入后界面立刻换字体。'),
+                        okText: I18n.t('应用'),
+                        cancelText: I18n.t('取消'),
                         child: TextField(
                           controller: ctrl,
                           decoration: const InputDecoration(
@@ -7321,14 +7321,14 @@ class _SettingsPageState extends State<SettingsPage> {
                     } catch (e) {
                       if (mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text('字体加载失败：$e')));
+                            SnackBar(content: Text(I18n.ts('字体加载失败：{e}', {'e': '$e'}))));
                       }
                     }
                   },
                 )),
                 _anchored('自动播放', _switchRow(
                   Icons.play_circle_outline_rounded,
-                  '关闭自动播放（插盘不自动运行）',
+                  I18n.t('关闭自动播放（插盘不自动运行）'),
                   _autoplayOff,
                   (v) async {
                     setState(() => _autoplayOff = v);
@@ -7339,7 +7339,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 _anchored('材质与玻璃', _materialRow()),
                 for (final a in Ui.anims) _anchored('${I18n.t('wAnimTitle')} · ${I18n.t('animName_${a.key}')}', _animRow(a)),
                 _anchored('界面语言', _langRow()),
-                _section('悬浮监控'),
+                _section(I18n.t('悬浮监控')),
                 _switchRow(
                   Icons.picture_in_picture_alt_rounded,
                   I18n.t('floatingWindow'),
@@ -7352,7 +7352,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 _metricRow(),
                 _switchRow(
                   Icons.open_in_new_rounded,
-                  '桌面级悬浮窗（独立置顶窗口）',
+                  I18n.t('桌面级悬浮窗（独立置顶窗口）'),
                   _desktopFloat,
                   (v) async {
                     setState(() => _desktopFloat = v);
@@ -7360,7 +7360,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     if (v) {
                       final ok = await openDesktopMonitor();
                       if (!ok && context.mounted) {
-                        _alert(context, '无法创建独立窗口', '当前环境不支持多窗口引擎，已退回应用内浮层。');
+                        _alert(context, I18n.t('无法创建独立窗口'), I18n.t('当前环境不支持多窗口引擎，已退回应用内浮层。'));
                       }
                     } else {
                       await closeDesktopMonitor();
@@ -7389,8 +7389,8 @@ class _SettingsPageState extends State<SettingsPage> {
                     final r = Api.cpuProfile();
                     setState(
                       () => _cpuMsg = r['success'] == true
-                          ? '${r['data']['cores']} 核 · ${r['data']['note']}'
-                          : '不可用',
+                          ? I18n.ts('{n} 核 · {note}', {'n': '${r['data']['cores']}', 'note': '${r['data']['note']}'})
+                          : I18n.t('不可用'),
                     );
                   },
                 ),
@@ -7398,8 +7398,8 @@ class _SettingsPageState extends State<SettingsPage> {
                 _virusActionRow(),
                 _actionRow(
                   Icons.inventory_2_rounded,
-                  '隔离库',
-                  '病毒收在这里，可恢复可清除',
+                  I18n.t('隔离库'),
+                  I18n.t('病毒收在这里，可恢复可清除'),
                   () async {
                     final r = Api.quarantineList();
                     final items = r['success'] == true && r['data'] is Map
@@ -7408,17 +7408,17 @@ class _SettingsPageState extends State<SettingsPage> {
                     if (!context.mounted) return;
                     _alert(
                       context,
-                      '隔离库',
+                      I18n.t('隔离库'),
                       items.isEmpty
-                          ? '还没关进去过东西。'
-                          : '共 ${items.length} 项。到左侧「隔离库」页可以看详情、恢复或清除。',
+                          ? I18n.t('还没关进去过东西。')
+                          : I18n.ts('共 {n} 项。到左侧「隔离库」页可以看详情、恢复或清除。', {'n': '${items.length}'}),
                     );
                   },
                 ),
                 _actionRow(
                   Icons.playlist_add_check_rounded,
                   I18n.t('whitelist'),
-                  '共 ${_wl.length} 项',
+                  I18n.ts('共 {n} 项', {'n': '${_wl.length}'}),
                   () async {
                     final r = Api.whitelist();
                     if (r['success'] == true) {
@@ -7430,7 +7430,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     }
                     if (context.mounted)
                       _showList(context, I18n.t('whitelist'), _wl, (p) async {
-                        if (!await strictAuth(context, '移除信任文件')) return;
+                        if (!await strictAuth(context, I18n.t('移除信任文件'))) return;
                         Api.whitelistRemove(p);
                         final rr = Api.whitelist();
                         setState(
@@ -7454,11 +7454,11 @@ class _SettingsPageState extends State<SettingsPage> {
                       final drives = (d['drives'] as List?) ?? const [];
                       setState(
                         () => _usbMsg = drives.isEmpty
-                            ? '未发现 U 盘'
-                            : '${drives.length} 个设备 · 风险 $risky',
+                            ? I18n.t('未发现 U 盘')
+                            : I18n.ts('{n} 个设备 · 风险 {risky}', {'n': '${drives.length}', 'risky': '$risky'}),
                       );
                       if (context.mounted && risky > 0) {
-                        _alert(context, 'U 盘风险', '检测到 autorun.inf，建议先扫描再打开。');
+                        _alert(context, I18n.t('U 盘风险'), I18n.t('检测到 autorun.inf，建议先扫描再打开。'));
                       }
                     }
                   },
@@ -7488,14 +7488,14 @@ class _SettingsPageState extends State<SettingsPage> {
                   _updateMsg,
                   _checkUpdate,
                 ),
-                _section('后台任务'),
+                _section(I18n.t('后台任务')),
                 _actionRow(
                   Icons.cleaning_services_rounded,
-                  '垃圾清理频率',
+                  I18n.t('垃圾清理频率'),
                   _intervalText(_cleanInterval),
                   () async {
                     await _pickInterval(
-                      '垃圾清理频率',
+                      I18n.t('垃圾清理频率'),
                       _cleanInterval,
                       'clean_interval_min',
                       (v) => setState(() => _cleanInterval = v),
@@ -7505,11 +7505,11 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
                 _actionRow(
                   Icons.shield_rounded,
-                  '病毒查杀频率',
+                  I18n.t('病毒查杀频率'),
                   _intervalText(_scanInterval),
                   () async {
                     await _pickInterval(
-                      '病毒查杀频率',
+                      I18n.t('病毒查杀频率'),
                       _scanInterval,
                       'scan_interval_min',
                       (v) => setState(() => _scanInterval = v),
@@ -7519,36 +7519,36 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
                 _switchRow(
                   Icons.hourglass_bottom_rounded,
-                  '只在系统空闲时运行',
+                  I18n.t('只在系统空闲时运行'),
                   _idleOnly,
                   (v) async {
                     setState(() => _idleOnly = v);
                     Api.securitySet('idle_only', v);
                   },
                 ),
-                _switchRow(Icons.speed_rounded, '查杀性能模式', _scanFullSpeed, (
+                _switchRow(Icons.speed_rounded, I18n.t('查杀性能模式'), _scanFullSpeed, (
                   v,
                 ) async {
                   setState(() => _scanFullSpeed = v);
                   Api.securitySet('scan_full_speed', v);
                 }),
-                _actionRow(Icons.play_circle_rounded, '立即执行一轮', '不等时间，马上扫一遍',
+                _actionRow(Icons.play_circle_rounded, I18n.t('立即执行一轮'), I18n.t('不等时间，马上扫一遍'),
                     () async {
                   final r = Api.bgRunOnce();
                   if (context.mounted) {
                     _alert(
                       context,
-                      '执行完成',
+                      I18n.t('执行完成'),
                       r['success'] == true
-                          ? '释放 ${_size((r['data']['freed'] as num?) ?? 0)}，删除 ${r['data']['deleted'] ?? 0} 个文件，命中 ${r['data']['found'] ?? 0} 项'
+                          ? I18n.ts('释放 {size}，删除 {n} 个文件，命中 {h} 项', {'size': _size((r['data']['freed'] as num?) ?? 0), 'n': '${r['data']['deleted'] ?? 0}', 'h': '${r['data']['found'] ?? 0}'})
                           : '${r['message']}',
                     );
                   }
                 }),
-                _section('安全'),
+                _section(I18n.t('安全')),
                 _switchRow(
                   Icons.system_update_alt_rounded,
-                  '发现新版本时静默安装',
+                  I18n.t('发现新版本时静默安装'),
                   _silentUpdate,
                   (v) async {
                     if (!v) {
@@ -7556,28 +7556,28 @@ class _SettingsPageState extends State<SettingsPage> {
                         context: context,
                         builder: (_) => QDialog(
                           icon: Icons.system_update_alt_rounded,
-                          title: '关闭静默更新',
-                          body: '关闭后将无法体验新功能，也不会自动修补漏洞。确定要关闭吗？',
-                          okText: '确定关闭',
-                          cancelText: '保持开启',
+                          title: I18n.t('关闭静默更新'),
+                          body: I18n.t('关闭后将无法体验新功能，也不会自动修补漏洞。确定要关闭吗？'),
+                          okText: I18n.t('确定关闭'),
+                          cancelText: I18n.t('保持开启'),
                         ),
                       );
                       if (ok != true) return;
                     }
-                    if (!await strictAuth(context, '修改静默更新')) return;
+                    if (!await strictAuth(context, I18n.t('修改静默更新'))) return;
                     setState(() => _silentUpdate = v);
                     Api.securitySet('silent_update', v);
                   },
                   guard: false,
                 ),
-                _switchRow(Icons.lock_rounded, '密码保护', _pwdEnabled, (v) async {
+                _switchRow(Icons.lock_rounded, I18n.t('密码保护'), _pwdEnabled, (v) async {
                   if (v) {
                     final pwd = await _askNewPassword();
                     if (pwd == null) return;
                     final r = Api.passwordSet(pwd);
                     if (r['success'] != true) {
                       if (context.mounted)
-                        _alert(context, '设置失败', '${r['message']}');
+                        _alert(context, I18n.t('设置失败'), '${r['message']}');
                       return;
                     }
                     setState(() => _pwdEnabled = true);
@@ -7586,19 +7586,19 @@ class _SettingsPageState extends State<SettingsPage> {
                       context: context,
                       builder: (_) => QDialog(
                         icon: Icons.lock_open_rounded,
-                        title: '关闭密码保护',
-                        body: '关掉之后，退出后台、关闭自启动、关闭软件都不再需要验证身份。确定吗？',
-                        okText: '确定关闭',
-                        cancelText: '取消',
+                        title: I18n.t('关闭密码保护'),
+                        body: I18n.t('关掉之后，退出后台、关闭自启动、关闭软件都不再需要验证身份。确定吗？'),
+                        okText: I18n.t('确定关闭'),
+                        cancelText: I18n.t('取消'),
                       ),
                     );
                     if (ok != true) return;
-                    final pass = await _askPasswordFor('关闭密码保护');
+                    final pass = await _askPasswordFor(I18n.t('关闭密码保护'));
                     if (!pass) return;
                     final r = Api.passwordClear();
                     if (r['success'] != true) {
                       if (context.mounted)
-                        _alert(context, '关闭失败', '${r['message']}');
+                        _alert(context, I18n.t('关闭失败'), '${r['message']}');
                       return;
                     }
                     setState(() => _pwdEnabled = false);
@@ -7606,15 +7606,15 @@ class _SettingsPageState extends State<SettingsPage> {
                 }, guard: false),
                 _switchRow(
                   Icons.verified_user_rounded,
-                  '严格模式',
+                  I18n.t('严格模式'),
                   _pwdEnabled && _strictMode,
                   (v) async {
                     if (!_pwdEnabled) return;
-                    if (!await askPasswordFor(context, '修改严格模式')) return;
+                    if (!await askPasswordFor(context, I18n.t('修改严格模式'))) return;
                     final r = Api.securitySet('strict_mode', v);
                     if (!mounted) return;
                     if (r['success'] != true) {
-                      _alert(context, '修改失败', '${r['message']}');
+                      _alert(context, I18n.t('修改失败'), '${r['message']}');
                       return;
                     }
                     setState(() => _strictMode = v);
@@ -7622,11 +7622,11 @@ class _SettingsPageState extends State<SettingsPage> {
                   enabled: _pwdEnabled,
                   guard: false,
                 ),
-                _section('AI 代理'),
+                _section(I18n.t('AI 代理')),
                 _actionRow(
                   Icons.smart_toy_rounded,
-                  'AI 代理 · MCP 助手',
-                  '只读接入 Claude / Cursor 等 AI 客户端',
+                  I18n.t('AI 代理 · MCP 助手'),
+                  I18n.t('只读接入 Claude / Cursor 等 AI 客户端'),
                   _showMcpInfo,
                   guard: false,
                 ),
@@ -7636,8 +7636,8 @@ class _SettingsPageState extends State<SettingsPage> {
                   title: Text(I18n.t('autostart')),
                   subtitle: Text(
                     Platform.isWindows
-                        ? '开机登录后自动拉起后台防护：在注册表 HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run 下登记 QWGuard。关闭后该项会被删除，开机不再自动防护。'
-                        : '开机登录后自动拉起后台防护：在 ~/.config/autostart 写一个 QWGuard 启动项。',
+                        ? I18n.t('开机登录后自动拉起后台防护：在注册表 HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run 下登记 QWGuard。关闭后该项会被删除，开机不再自动防护。')
+                        : I18n.t('开机登录后自动拉起后台防护：在 ~/.config/autostart 写一个 QWGuard 启动项。'),
                     style: const TextStyle(fontSize: 11),
                   ),
                   value: _autoStart,
@@ -7647,18 +7647,18 @@ class _SettingsPageState extends State<SettingsPage> {
                         context: context,
                         builder: (_) => QDialog(
                           icon: Icons.power_off_rounded,
-                          title: '不建议关闭自启动',
+                          title: I18n.t('不建议关闭自启动'),
                           body:
-                              '关掉之后，开机不会自动进入防护状态，这段时间电脑是不设防的，安全性会下降。\n\n确定要关闭吗？',
-                          okText: '仍然关闭',
-                          cancelText: '保持开启',
+                              I18n.t('关掉之后，开机不会自动进入防护状态，这段时间电脑是不设防的，安全性会下降。\n\n确定要关闭吗？'),
+                          okText: I18n.t('仍然关闭'),
+                          cancelText: I18n.t('保持开启'),
                         ),
                       );
                       if (ok != true) return;
                     }
-                    if (!await strictAuth(context, '修改开机自启动')) return;
+                    if (!await strictAuth(context, I18n.t('修改开机自启动'))) return;
                     if (_pwdEnabled && !_strictMode) {
-                      final pass = await _askPasswordFor('关闭自启动');
+                      final pass = await _askPasswordFor(I18n.t('关闭自启动'));
                       if (!pass) return;
                     }
                     if (v) {
@@ -7684,7 +7684,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     }
                   },
                 ),
-                _switchRow(Icons.volume_up_rounded, '启动音效', _startupSound, (v) {
+                _switchRow(Icons.volume_up_rounded, I18n.t('启动音效'), _startupSound, (v) {
                   setState(() => _startupSound = v);
                   _saveBool('startup_sound', v);
                 }),
@@ -7693,14 +7693,14 @@ class _SettingsPageState extends State<SettingsPage> {
                   child: Text(
                     I18n.lang == 'en'
                         ? 'Uninstall removes install dir and HKCU entries.'
-                        : '卸载时会清理安装目录与 HKCU 注册表项，避免残留。',
+                        : I18n.t('卸载时会清理安装目录与 HKCU 注册表项，避免残留。'),
                     style: TextStyle(
                       fontSize: 11,
                       color: isDark ? Colors.white38 : Colors.black38,
                     ),
                   ),
                 ),
-                _section('作者与项目'),
+                _section(I18n.t('作者与项目')),
                 _authorRow(),
                 const SizedBox(height: 30),
               ],
@@ -7712,17 +7712,17 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   String _intervalText(int m) {
-    if (m <= 0) return '关闭';
-    if (m < 1440) return '${m ~/ 60} 小时';
-    return '${m ~/ 1440} 天';
+    if (m <= 0) return I18n.t('关闭');
+    if (m < 1440) return I18n.ts('{n} 小时', {'n': '${m ~/ 60}'});
+    return I18n.ts('{n} 天', {'n': '${m ~/ 1440}'});
   }
 
   /// 发现病毒时的处理方式：自动 / 询问 / 仅记录
   Widget _virusActionRow() {
-    const opts = [
-      ('auto', '自动处理', '查到直接进隔离库'),
-      ('ask', '询问我', '弹窗让你决定（默认）'),
-      ('record', '仅记录', '只记一笔，不动文件'),
+    final opts = [
+      ('auto', I18n.t('自动处理'), I18n.t('查到直接进隔离库')),
+      ('ask', I18n.t('询问我'), I18n.t('弹窗让你决定（默认）')),
+      ('record', I18n.t('仅记录'), I18n.t('只记一笔，不动文件')),
     ];
     final cur = opts.firstWhere(
       (o) => o.$1 == _virusAction,
@@ -7730,13 +7730,13 @@ class _SettingsPageState extends State<SettingsPage> {
     );
     return _actionRow(
       Icons.notifications_active_rounded,
-      '发现病毒时',
+      I18n.t('发现病毒时'),
       cur.$2,
       () async {
         final r = await showDialog<String>(
           context: context,
           builder: (_) => SimpleDialog(
-            title: const Text('发现病毒时'),
+            title: Text(I18n.t('发现病毒时')),
             children: [
               for (final o in opts)
                 SimpleDialogOption(
@@ -7764,7 +7764,7 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         );
         if (r == null) return;
-        if (!await strictAuth(context, '修改发现病毒时的处理方式')) return;
+        if (!await strictAuth(context, I18n.t('修改发现病毒时的处理方式'))) return;
         setState(() => _virusAction = r);
         Api.securitySet('virus_action', r);
       },
@@ -7779,20 +7779,20 @@ class _SettingsPageState extends State<SettingsPage> {
     String key,
     ValueChanged<int> done,
   ) async {
-    const opts = [
-      (60, '1 小时'),
-      (120, '2 小时'),
-      (240, '4 小时'),
-      (360, '6 小时'),
-      (480, '8 小时'),
-      (720, '12 小时'),
-      (1440, '1 天'),
-      (2880, '2 天'),
-      (4320, '3 天'),
-      (5760, '4 天'),
-      (7200, '5 天'),
-      (-1, '自定义…'),
-      (0, '关闭'),
+    final opts = [
+      (60, I18n.t('1 小时')),
+      (120, I18n.t('2 小时')),
+      (240, I18n.t('4 小时')),
+      (360, I18n.t('6 小时')),
+      (480, I18n.t('8 小时')),
+      (720, I18n.t('12 小时')),
+      (1440, I18n.t('1 天')),
+      (2880, I18n.t('2 天')),
+      (4320, I18n.t('3 天')),
+      (5760, I18n.t('4 天')),
+      (7200, I18n.t('5 天')),
+      (-1, I18n.t('自定义…')),
+      (0, I18n.t('关闭')),
     ];
     final r = await showDialog<int>(
       context: context,
@@ -7821,14 +7821,14 @@ class _SettingsPageState extends State<SettingsPage> {
         context: context,
         builder: (ctx) => QDialog(
           icon: Icons.timer_rounded,
-          title: '$title · 自定义',
-          body: '填间隔分钟数。例：30 = 半小时一次，1440 = 一天一次，最小 5 分钟。',
-          okText: '确定',
-          cancelText: '取消',
+          title: I18n.ts('{title} · 自定义', {'title': title}),
+          body: I18n.t('填间隔分钟数。例：30 = 半小时一次，1440 = 一天一次，最小 5 分钟。'),
+          okText: I18n.t('确定'),
+          cancelText: I18n.t('取消'),
           child: TextField(
             controller: ctrl,
             keyboardType: TextInputType.number,
-            decoration: const InputDecoration(hintText: '例如 45'),
+            decoration: InputDecoration(hintText: I18n.t('例如 45')),
           ),
           onOk: () => Navigator.of(ctx).pop(int.tryParse(ctrl.text.trim())),
         ),
@@ -7836,7 +7836,7 @@ class _SettingsPageState extends State<SettingsPage> {
       ctrl.dispose();
       if (v == null) return;
       if (v < 5) {
-        if (mounted) _alert(context, '间隔太短', '最少 5 分钟，太频繁会一直占着磁盘。');
+        if (mounted) _alert(context, I18n.t('间隔太短'), I18n.t('最少 5 分钟，太频繁会一直占着磁盘。'));
         return;
       }
       if (!await strictAuth(context, title)) return;
@@ -7849,18 +7849,18 @@ class _SettingsPageState extends State<SettingsPage> {
         context: context,
         builder: (_) => QDialog(
           icon: Icons.hourglass_disabled_rounded,
-          title: '确定要关闭吗？',
-          body: '关闭之后就不会再自动清理和查杀，垃圾会慢慢攒起来，病毒也没人盯着，安全性会下降。',
-          okText: '仍然关闭',
-          cancelText: '保持开启',
+          title: I18n.t('确定要关闭吗？'),
+          body: I18n.t('关闭之后就不会再自动清理和查杀，垃圾会慢慢攒起来，病毒也没人盯着，安全性会下降。'),
+          okText: I18n.t('仍然关闭'),
+          cancelText: I18n.t('保持开启'),
         ),
       );
       if (ok != true) return;
     }
     if (_pwdEnabled && !_strictMode) {
-      final pass = await _askPasswordFor('修改后台任务频率');
+      final pass = await _askPasswordFor(I18n.t('修改后台任务频率'));
       if (!pass) return;
-    } else if (!await strictAuth(context, '修改后台任务频率')) {
+    } else if (!await strictAuth(context, I18n.t('修改后台任务频率'))) {
       return;
     }
     setState(() => done(r));
@@ -7884,15 +7884,12 @@ class _SettingsPageState extends State<SettingsPage> {
       context: context,
       builder: (ctx) => QDialog(
         icon: Icons.smart_toy_rounded,
-        title: 'AI 代理 · MCP 助手',
+        title: I18n.t('AI 代理 · MCP 助手'),
         body: has
-            ? '把下面的配置加到 Claude Desktop / Cursor 的 MCP 配置里，重启客户端即可连接。\n\n'
-                '只开放 6 个只读工具：安全状态、硬件指标、清理预览、隔离库列表、白名单、单文件扫描。'
-                'AI 不能删除文件、不能改设置、不能动隔离区，严格模式不会被它绕过。'
-            : '没有找到 qw_mcp 服务端。请用 build_windows.ps1 重新构建安装包，'
-                '或确认 qw_mcp.exe 与 QWGuard.exe 在同一目录。',
-        okText: has ? '复制配置' : '知道了',
-        cancelText: has ? '关闭' : null,
+            ? I18n.t('把下面的配置加到 Claude Desktop / Cursor 的 MCP 配置里，重启客户端即可连接。\n\n只开放 6 个只读工具：安全状态、硬件指标、清理预览、隔离库列表、白名单、单文件扫描。AI 不能删除文件、不能改设置、不能动隔离区，严格模式不会被它绕过。')
+            : I18n.t('没有找到 qw_mcp 服务端。请用 build_windows.ps1 重新构建安装包，或确认 qw_mcp.exe 与 QWGuard.exe 在同一目录。'),
+        okText: has ? I18n.t('复制配置') : I18n.t('知道了'),
+        cancelText: has ? I18n.t('关闭') : null,
         child: has
             ? ConstrainedBox(
                 constraints: const BoxConstraints(maxHeight: 330),
@@ -7901,7 +7898,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       SelectableText(
-                        '服务端：$mcp',
+                        I18n.ts('服务端：{mcp}', {'mcp': mcp}),
                         style: const TextStyle(fontSize: 11, height: 1.5),
                       ),
                       const SizedBox(height: 10),
@@ -7937,7 +7934,7 @@ class _SettingsPageState extends State<SettingsPage> {
     );
     if (copied && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('MCP 配置已复制，粘贴到 AI 客户端的 mcpServers 里即可')),
+        SnackBar(content: Text(I18n.t('MCP 配置已复制，粘贴到 AI 客户端的 mcpServers 里即可'))),
       );
     }
   }
@@ -7951,17 +7948,17 @@ class _SettingsPageState extends State<SettingsPage> {
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setS) => QDialog(
           icon: Icons.lock_rounded,
-          title: '设置密码',
-          body: err.isEmpty ? '设置之后，退出后台再打开、关闭自启动、关闭软件都要验证。' : err,
-          okText: '保存',
-          cancelText: '取消',
+          title: I18n.t('设置密码'),
+          body: err.isEmpty ? I18n.t('设置之后，退出后台再打开、关闭自启动、关闭软件都要验证。') : err,
+          okText: I18n.t('保存'),
+          cancelText: I18n.t('取消'),
           child: Column(
             children: [
               TextField(
                 controller: a,
                 obscureText: true,
-                decoration: const InputDecoration(
-                  hintText: '输入密码（至少 3 位）',
+                decoration: InputDecoration(
+                  hintText: I18n.t('输入密码（至少 3 位）'),
                   isDense: true,
                 ),
               ),
@@ -7969,8 +7966,8 @@ class _SettingsPageState extends State<SettingsPage> {
               TextField(
                 controller: b,
                 obscureText: true,
-                decoration: const InputDecoration(
-                  hintText: '再输一次',
+                decoration: InputDecoration(
+                  hintText: I18n.t('再输一次'),
                   isDense: true,
                 ),
               ),
@@ -7978,11 +7975,11 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
           onOk: () {
             if (a.text.length < 3) {
-              setS(() => err = '至少 3 位');
+              setS(() => err = I18n.t('至少 3 位'));
               return;
             }
             if (a.text != b.text) {
-              setS(() => err = '两次输入不一致');
+              setS(() => err = I18n.t('两次输入不一致'));
               return;
             }
             Navigator.of(ctx).pop(a.text);
@@ -8052,7 +8049,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
                 const SizedBox(height: 10),
                 Text(
-                  '酷安：QW123456780',
+                  I18n.t('酷安：QW123456780'),
                   style: TextStyle(
                     fontSize: 12,
                     color: isDark ? Colors.white60 : Colors.black54,
@@ -8060,7 +8057,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  '作者制作维护不容易，爱心捐款，一杯奶茶价钱，就是作者继续维护更新的动力。',
+                  I18n.t('作者制作维护不容易，爱心捐款，一杯奶茶价钱，就是作者继续维护更新的动力。'),
                   style: TextStyle(
                     fontSize: 10.5,
                     color: isDark ? Colors.white38 : Colors.black38,
@@ -8129,8 +8126,8 @@ class _SettingsPageState extends State<SettingsPage> {
           children: [
             const Icon(Icons.speed_rounded, size: 20),
             const SizedBox(width: 12),
-            const Expanded(
-              child: Text('实时帧耗时', style: TextStyle(fontSize: 14)),
+            Expanded(
+              child: Text(I18n.t('实时帧耗时'), style: const TextStyle(fontSize: 14)),
             ),
             ValueListenableBuilder<double>(
               valueListenable: Ui.frameMs,
@@ -8158,10 +8155,10 @@ class _SettingsPageState extends State<SettingsPage> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final cur = Ui.theme.value;
     final label = switch (cur) {
-      ThemeOption.smart => '智能（白天浅色，夜间深色）',
-      ThemeOption.system => '跟随系统',
-      ThemeOption.light => '浅色模式',
-      ThemeOption.dark => '深色模式',
+      ThemeOption.smart => I18n.t('智能（白天浅色，夜间深色）'),
+      ThemeOption.system => I18n.t('跟随系统'),
+      ThemeOption.light => I18n.t('浅色模式'),
+      ThemeOption.dark => I18n.t('深色模式'),
     };
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
@@ -8172,15 +8169,15 @@ class _SettingsPageState extends State<SettingsPage> {
             radius: 26,
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             onTap: () async {
-              if (!await strictAuth(context, '修改界面主题')) return;
+              if (!await strictAuth(context, I18n.t('修改界面主题'))) return;
               await _pickTheme();
             },
             child: Row(
               children: [
                 const Icon(Icons.brightness_6_rounded, size: 20),
                 const SizedBox(width: 12),
-                const Expanded(
-                  child: Text('界面主题', style: TextStyle(fontSize: 14)),
+                Expanded(
+                  child: Text(I18n.t('界面主题'), style: const TextStyle(fontSize: 14)),
                 ),
                 Flexible(
                   child: Text(
@@ -8202,7 +8199,7 @@ class _SettingsPageState extends State<SettingsPage> {
             Padding(
               padding: const EdgeInsets.only(top: 5, left: 6),
               child: Text(
-                '智能调度：06:00–18:00 浅色，18:00–06:00 深色',
+                I18n.t('智能调度：06:00–18:00 浅色，18:00–06:00 深色'),
                 style: TextStyle(
                   fontSize: 11,
                   color: isDark ? Colors.white38 : Colors.black45,
@@ -8216,20 +8213,20 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Future<void> _pickTheme() async {
     final cur = Ui.theme.value;
-    const opts = <(ThemeOption, String, String)>[
+    final opts = <(ThemeOption, String, String)>[
       (
         ThemeOption.smart,
-        '智能（白天浅色，夜间深色）',
-        '06:00–18:00 浅色，18:00–06:00 深色，按本地时间自动切',
+        I18n.t('智能（白天浅色，夜间深色）'),
+        I18n.t('06:00–18:00 浅色，18:00–06:00 深色，按本地时间自动切'),
       ),
-      (ThemeOption.system, '跟随系统', '跟随 Windows 的浅色 / 深色设置'),
-      (ThemeOption.light, '浅色模式', '始终使用浅色界面'),
-      (ThemeOption.dark, '深色模式', '始终使用深色界面'),
+      (ThemeOption.system, I18n.t('跟随系统'), I18n.t('跟随 Windows 的浅色 / 深色设置')),
+      (ThemeOption.light, I18n.t('浅色模式'), I18n.t('始终使用浅色界面')),
+      (ThemeOption.dark, I18n.t('深色模式'), I18n.t('始终使用深色界面')),
     ];
     final picked = await showDialog<ThemeOption>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('界面主题', style: TextStyle(fontSize: 16)),
+        title: Text(I18n.t('界面主题'), style: const TextStyle(fontSize: 16)),
         contentPadding: const EdgeInsets.fromLTRB(8, 10, 8, 8),
         content: Column(
           mainAxisSize: MainAxisSize.min,
@@ -8262,11 +8259,11 @@ class _SettingsPageState extends State<SettingsPage> {
   Widget _materialRow() {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final label = switch (Ui.material.value) {
-      'mica' => 'Windows 11 云母',
-      'aero' => 'Aero Win7 液态玻璃',
-      'glass' => 'QM 玻璃',
-      'solid' => '纯色',
-      _ => '液态玻璃',
+      'mica' => I18n.t('Windows 11 云母'),
+      'aero' => I18n.t('Aero Win7 液态玻璃'),
+      'glass' => I18n.t('QM 玻璃'),
+      'solid' => I18n.t('纯色'),
+      _ => I18n.t('液态玻璃'),
     };
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
@@ -8274,14 +8271,14 @@ class _SettingsPageState extends State<SettingsPage> {
         radius: 26,
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         onTap: () async {
-          if (!await strictAuth(context, '修改界面材质')) return;
+          if (!await strictAuth(context, I18n.t('修改界面材质'))) return;
           await _pickMaterial();
         },
         child: Row(
           children: [
             const Icon(Icons.palette_rounded, size: 20),
             const SizedBox(width: 12),
-            const Expanded(child: Text('界面材质', style: TextStyle(fontSize: 14))),
+            Expanded(child: Text(I18n.t('界面材质'), style: const TextStyle(fontSize: 14))),
             Text(
               label,
               style: TextStyle(
@@ -8299,17 +8296,17 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Future<void> _pickMaterial() async {
     final cur = Ui.material.value;
-    const opts = <(String, String, String)>[
-      ('glass', 'QM 玻璃（默认）', '边缘色散、流动折射、厚度高光'),
-      ('auto', '液态玻璃', '控件液态玻璃 + 窗口背景系统材质'),
-      ('aero', 'Aero Win7 液态玻璃', '薄雾玻璃加顶部强高光'),
-      ('mica', 'Windows 11 云母', '整窗云母，中性冷调'),
-      ('solid', '纯色', '不透明实色，最省性能'),
+    final opts = <(String, String, String)>[
+      ('glass', I18n.t('QM 玻璃（默认）'), I18n.t('边缘色散、流动折射、厚度高光')),
+      ('auto', I18n.t('液态玻璃'), I18n.t('控件液态玻璃 + 窗口背景系统材质')),
+      ('aero', I18n.t('Aero Win7 液态玻璃'), I18n.t('薄雾玻璃加顶部强高光')),
+      ('mica', I18n.t('Windows 11 云母'), I18n.t('整窗云母，中性冷调')),
+      ('solid', I18n.t('纯色'), I18n.t('不透明实色，最省性能')),
     ];
     final picked = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('界面材质', style: TextStyle(fontSize: 16)),
+        title: Text(I18n.t('界面材质'), style: const TextStyle(fontSize: 16)),
         contentPadding: const EdgeInsets.fromLTRB(8, 10, 8, 8),
         content: Column(
           mainAxisSize: MainAxisSize.min,
@@ -8477,10 +8474,12 @@ class _SettingsPageState extends State<SettingsPage> {
     setState(() {
       if (r['success'] == true && r['data'] is Map) {
         final d = (r['data'] as Map).cast<String, dynamic>();
-        _renderMsg =
-            '已指向 ${d['gpu']}（${d['kind'] == 'discrete' ? '独显' : '核显'}）· 重启生效';
+        _renderMsg = I18n.ts('已指向 {gpu}（{kind}）· 重启生效', {
+          'gpu': '${d['gpu']}',
+          'kind': d['kind'] == 'discrete' ? I18n.t('独显') : I18n.t('核显'),
+        });
       } else {
-        _renderMsg = r['message']?.toString() ?? '设置失败';
+        _renderMsg = r['message']?.toString() ?? I18n.t('设置失败');
       }
     });
   }
@@ -8490,7 +8489,7 @@ class _SettingsPageState extends State<SettingsPage> {
       return Padding(
         padding: const EdgeInsets.only(bottom: 8),
         child: Text(
-          '未检测到显卡信息',
+          I18n.t('未检测到显卡信息'),
           style: TextStyle(
             fontSize: 11,
             color: Theme.of(context).brightness == Brightness.dark
@@ -8514,7 +8513,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 borderRadius: BorderRadius.circular(999),
               ),
               child: Text(
-                '[${g['vendor']}] ${g['name']} · ${g['kind'] == 'discrete' ? '独显' : '核显'}',
+                I18n.ts('{vendor} {name} · {kind}', {'vendor': '[${g['vendor']}]', 'name': '${g['name']}', 'kind': g['kind'] == 'discrete' ? I18n.t('独显') : I18n.t('核显')}),
                 style: const TextStyle(fontSize: 11, color: Color(0xFF2F7BFF)),
               ),
             ),
@@ -8545,7 +8544,7 @@ class _SettingsPageState extends State<SettingsPage> {
               label: Text(labels[m]!),
               selected: _gpuMode == m,
               onSelected: (_) async {
-                if (!await strictAuth(context, '修改显卡模式')) return;
+                if (!await strictAuth(context, I18n.t('修改显卡模式'))) return;
                 _applyGpu(m);
               },
             ),
@@ -8557,12 +8556,12 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Widget _metricRow() {
-    const opts = {
+    final opts = {
       'cpu': 'CPU',
-      'mem': '内存',
+      'mem': I18n.t('内存'),
       'gpu': 'GPU',
       'npu': 'NPU',
-      'temp': '温度',
+      'temp': I18n.t('温度'),
     };
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
@@ -8579,7 +8578,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 label: Text(e.value),
                 selected: Ui.floatMetrics.value.contains(e.key),
                 onSelected: (v) async {
-                  if (!await strictAuth(context, '修改监控指标')) return;
+                  if (!await strictAuth(context, I18n.t('修改监控指标'))) return;
                   final set = {...Ui.floatMetrics.value};
                   v ? set.add(e.key) : set.remove(e.key);
                   Ui.floatMetrics.value = set;
@@ -8605,14 +8604,14 @@ class _SettingsPageState extends State<SettingsPage> {
             color: Color(0xFF2F7BFF),
           ),
           const SizedBox(width: 12),
-          const Text('简体 / 繁體 / English', style: TextStyle(fontSize: 13)),
+          Text(I18n.t('简体 / 繁體 / English'), style: const TextStyle(fontSize: 13)),
           const Spacer(),
           for (final l in ['zh', 'hant', 'en']) ...[
             ChoiceChip(
-              label: Text({'zh': '简体中文', 'hant': '繁體中文', 'en': 'English'}[l]!),
+              label: Text({'zh': I18n.t('简体中文'), 'hant': I18n.t('繁體中文'), 'en': 'English'}[l]!),
               selected: I18n.lang == l,
               onSelected: (_) async {
-                if (!await strictAuth(context, '切换语言')) return;
+                if (!await strictAuth(context, I18n.t('切换语言'))) return;
                 setState(() => I18n.lang = l);
                 await AppSettings.saveLang(l);
               },
@@ -8642,7 +8641,7 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
               onChanged: (v) => _repo = v.trim(),
               onSubmitted: (v) async {
-                if (!await strictAuth(context, '修改更新仓库')) return;
+                if (!await strictAuth(context, I18n.t('修改更新仓库'))) return;
                 final sp = await SharedPreferences.getInstance();
                 await sp.setString('github_repo', v.trim());
               },
@@ -8655,10 +8654,10 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Future<void> _checkUpdate() async {
     if (_repo.isEmpty) {
-      setState(() => _updateMsg = '请先填写 GitHub 仓库 owner/repo');
+      setState(() => _updateMsg = I18n.t('请先填写 GitHub 仓库 owner/repo'));
       return;
     }
-    setState(() => _updateMsg = '检查中…');
+    setState(() => _updateMsg = I18n.t('检查中…'));
     final r = Api.update(_repo, _current);
     if (!mounted) return;
     if (r['success'] == true) {
@@ -8675,7 +8674,7 @@ class _SettingsPageState extends State<SettingsPage> {
           d['published_at']?.toString() ??
           '';
       if (has && _silentUpdate && url.isNotEmpty) {
-        setState(() => _updateMsg = '正在后台下载新版本…');
+        setState(() => _updateMsg = I18n.t('正在后台下载新版本…'));
         final dst = '${Directory.systemTemp.path}${Platform.pathSeparator}'
             'QWGuard-update-${DateTime.now().millisecondsSinceEpoch}.exe';
         final err = await UpdateUtil.downloadAndVerify(url, dst, d);
@@ -8696,7 +8695,7 @@ class _SettingsPageState extends State<SettingsPage> {
         }
       }
     } else {
-      setState(() => _updateMsg = r['message']?.toString() ?? '失败');
+      setState(() => _updateMsg = r['message']?.toString() ?? I18n.t('失败'));
     }
   }
 
@@ -8713,7 +8712,7 @@ class _SettingsPageState extends State<SettingsPage> {
         content: SizedBox(
           width: 420,
           child: items.isEmpty
-              ? const Text('空')
+              ? Text(I18n.t('空'))
               : ListView(
                   shrinkWrap: true,
                   children: [
