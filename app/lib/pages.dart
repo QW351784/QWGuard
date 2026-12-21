@@ -2182,7 +2182,7 @@ class _ScanPageState extends State<ScanPage> {
             const SizedBox(height: 10),
             TextField(
               controller: ctrl,
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 hintText: r'C:\Users\me\hashes.txt',
                 isDense: true,
               ),
@@ -3563,75 +3563,75 @@ class _ToolsPageState extends State<ToolsPage> {
 
   /// 工具清单：界面上一律带「QW 安全电脑管家」前缀
   /// 工具按「图吧工具箱」那种分组方式组织，不再一锅端平铺。
-  static const List<String> _cats = [
-    '硬件检测',
-    '系统优化',
-    '磁盘与文件',
-    '网络与安全',
-    '外观与维护',
+  static List<String> get _cats => [
+    I18n.t('硬件检测'),
+    I18n.t('系统优化'),
+    I18n.t('磁盘与文件'),
+    I18n.t('网络与安全'),
+    I18n.t('外观与维护'),
   ];
-  static const List<(String, IconData, String, String)> _tools = [
-    ('整机信息总览', Icons.computer_rounded, 'CPU/主板/BIOS/内存/显卡一次看全', '硬件检测'),
-    ('CPU 信息', Icons.memory_rounded, '核心、线程、缓存、主频', '硬件检测'),
-    ('主板与 BIOS', Icons.developer_board_rounded, '主板型号、BIOS 版本与日期', '硬件检测'),
-    ('内存条', Icons.view_week_rounded, '每条内存的厂商、容量、频率', '硬件检测'),
-    ('显卡详情', Icons.videogame_asset_rounded, '独显/核显、驱动、显存', '硬件检测'),
-    ('硬盘健康', Icons.storage_rounded, '健康度、温度、通电时间、磨损', '硬件检测'),
-    ('显示器信息', Icons.monitor_rounded, '面板型号、分辨率、刷新率', '硬件检测'),
-    ('传感器曲线', Icons.show_chart_rounded, '采样 20 秒导出 CSV，看温度/占用走势', '硬件检测'),
-    ('显存带宽', Icons.sd_card_rounded, '显存位宽、带宽、显存频率', '硬件检测'),
-    ('驱动备份', Icons.save_alt_rounded, '整机第三方驱动导出到本地目录', '系统优化'),
-    ('驱动还原', Icons.restore_rounded, '把备份目录里的驱动逐个装回', '系统优化'),
-    ('CPU 指令集', Icons.developer_mode_rounded, '厂商、家族型号、AVX2/AVX-512/FMA 支持', '硬件检测'),
-    ('CPU 跑分', Icons.speed_rounded, '单核/多核固定负载基准，看并行效率', '硬件检测'),
-    ('PCIe 链路', Icons.cable_rounded, '显卡/硬盘实际宽度与速率，查插槽降速', '硬件检测'),
-    ('SMART 原始值', Icons.health_and_safety_rounded, '通电次数、写入量、温度、磨损', '硬件检测'),
-    ('屏幕坏点测试', Icons.grid_on_rounded, '纯色轮播，找坏点/亮点/漏光', '硬件检测'),
-    ('驱动列表', Icons.system_update_alt_rounded, '已安装驱动版本与签名状态', '硬件检测'),
-    ('安全体检', Icons.health_and_safety_rounded, 'Defender/防火墙/UAC/自动播放，跨平台', '系统优化'),
-    ('驱动检测', Icons.memory_rounded, '是否官方驱动、签名状态、风险分档', '硬件检测'),
-    ('内存安全', Icons.developer_board_rounded, '内存条信息、HVCI、双通道与频率一致性', '硬件检测'),
-    ('AI 搜索', Icons.travel_explore_rounded, '输入文件路径，查哈希/规则/启发式证据', '系统优化'),
-    ('实时防护', Icons.radar_rounded, '新进程起来就按规则打分，默认开启', '系统优化'),
-    ('资源压缩', Icons.compress_rounded, '动态压内存/清临时/绑全核（主程序保持高优先级）', '系统优化'),
-    ('多核调度', Icons.hub_rounded, '把调度绑到全部逻辑处理器', '系统优化'),
-    ('进程优先级', Icons.low_priority_rounded, 'Windows 6 档优先级，主程序默认高（第 2 档）', '系统优化'),
-    ('内核防护', Icons.security_rounded, '内核态进程回调、拦截名单与安装进度', '系统优化'),
-    ('GPU 降耗', Icons.battery_saver_rounded, '按程序设省电显卡偏好并测 GPU 占用', '系统优化'),
-    ('多 GPU 调度', Icons.memory_rounded, '多显卡（不限张数）枚举、逐卡监控与并行分工', '系统优化'),
-    ('GPU 能力探测', Icons.grain_rounded, '全部后端、多显卡（不限张数）、计算特性与上限', '硬件检测'),
-    ('音量/亮度条', Icons.tune_rounded, '鸿蒙式光粒跟随音量条与亮度条', '系统优化'),
-    ('GPU 加速查杀', Icons.bolt_rounded, '多显卡并行计算预筛高熵/加壳，再深度复核', '系统优化'),
-    ('烤机压力测试', Icons.local_fire_department_rounded, 'CPU+内存+GPU 满载压测，看算力与温度', '硬件检测'),
-    ('内存 SPD', Icons.view_week_rounded, '插槽/容量/频率/厂商/型号/电压/序列号', '硬件检测'),
-    ('硬件报告导出', Icons.description_rounded, 'HWiNFO 级 HTML 报告一键导出', '硬件检测'),
-    ('启动项管理', Icons.toggle_on_rounded, '查看和管理开机启动的程序', '系统优化'),
-    ('进程管理', Icons.bar_chart_rounded, '看谁在吃 CPU 和内存', '系统优化'),
-    ('环境自检', Icons.verified_rounded, '检查本机环境是否完整', '系统优化'),
-    ('磁盘分析', Icons.pie_chart_rounded, '哪些目录最占地方', '磁盘与文件'),
-    ('文件粉碎机', Icons.delete_forever_rounded, '先解除占用，再随机多遍覆写', '磁盘与文件'),
-    ('弹窗拦截', Icons.block_rounded, '识别广告弹窗，一键关闭', '网络与安全'),
-    ('断网修复', Icons.wifi_off_rounded, '重置 Winsock / TCP-IP / DNS / 代理', '网络与安全'),
-    ('漏洞扫描', Icons.bug_report_rounded, '检查补丁 / 防火墙 / UAC / SMBv1 等风险', '网络与安全'),
-    ('感染型病毒专杀', Icons.healing_rounded, '检测 PE 附加覆盖层并备份修复', '网络与安全'),
-    ('DNS 优化', Icons.dns_rounded, '切换自动 / 阿里 / DNSPod / 114 DNS，刷新缓存', '网络与安全'),
-    ('自动垃圾清理', Icons.auto_delete_rounded, '一键统计并清理临时文件、缓存和错误报告', '磁盘与文件'),
-    ('MBR 备份/修复', Icons.save_rounded, '备份主引导记录，bootrec 修复 MBR 引导代码', '系统优化'),
-    ('文件关联修复', Icons.link_rounded, '恢复 .exe/.lnk/.txt/.zip/.bat 等系统默认关联', '系统优化'),
-    ('图标与壁纸修复', Icons.wallpaper_rounded, '清理异常 Shell Icons 与壁纸路径，刷新桌面', '外观与维护'),
-    ('反注入扫描', Icons.shield_rounded, '检查进程临时目录模块与 AppCertDlls 注入点', '网络与安全'),
-    ('文档防勒索备份', Icons.backup_rounded, '一键备份桌面/文档/图片中的办公文档，防勒索加密', '磁盘与文件'),
-    ('文档快照恢复', Icons.restore_rounded, '从最新一次文档防勒索备份还原到原路径', '磁盘与文件'),
-    ('U 盘 autorun 清理', Icons.usb_rounded, '扫描/清理可移动盘 autorun.inf，清理前备份内容', '网络与安全'),
-    ('网络访问拦截（WFP）', Icons.security_rounded, '用 Windows 防火墙/WFP 拦截指定程序或 IP 的出站访问', '网络与安全'),
-    ('文件保护（内核 HIPS）', Icons.folder_special_rounded, 'Minifilter 驱动拦截文档目录的写入/删除/重命名', '网络与安全'),
-    ('内核 WFP 拦截驱动', Icons.lan_rounded, '内核 WFP 呼出驱动按 IPv4 黑名单拦截出站连接', '网络与安全'),
-    ('ELAM 早期启动防护', Icons.verified_user_rounded, 'boot 阶段回调分类启动驱动，标记临时目录镜像', '网络与安全'),
-    ('注册表清理', Icons.settings_rounded, '清无效项，动手前先备份', '磁盘与文件'),
-    ('网络诊断', Icons.wifi_rounded, '测连通性、看端口占用', '网络与安全'),
-    ('去除快捷方式小箭头', Icons.shortcut_rounded, '可逆，再点一次恢复', '外观与维护'),
-    ('显示文件后缀', Icons.text_fields_rounded, '可逆，再点一次隐藏', '外观与维护'),
-    ('运行库补全', Icons.build_circle_rounded, '查 VC++ / DirectX 缺什么，一键补齐', '外观与维护'),
+  static List<(String, IconData, String, String)> get _tools => [
+    (I18n.t('整机信息总览'), Icons.computer_rounded, I18n.t('CPU/主板/BIOS/内存/显卡一次看全'), I18n.t('硬件检测')),
+    (I18n.t('CPU 信息'), Icons.memory_rounded, I18n.t('核心、线程、缓存、主频'), I18n.t('硬件检测')),
+    (I18n.t('主板与 BIOS'), Icons.developer_board_rounded, I18n.t('主板型号、BIOS 版本与日期'), I18n.t('硬件检测')),
+    (I18n.t('内存条'), Icons.view_week_rounded, I18n.t('每条内存的厂商、容量、频率'), I18n.t('硬件检测')),
+    (I18n.t('显卡详情'), Icons.videogame_asset_rounded, I18n.t('独显/核显、驱动、显存'), I18n.t('硬件检测')),
+    (I18n.t('硬盘健康'), Icons.storage_rounded, I18n.t('健康度、温度、通电时间、磨损'), I18n.t('硬件检测')),
+    (I18n.t('显示器信息'), Icons.monitor_rounded, I18n.t('面板型号、分辨率、刷新率'), I18n.t('硬件检测')),
+    (I18n.t('传感器曲线'), Icons.show_chart_rounded, I18n.t('采样 20 秒导出 CSV，看温度/占用走势'), I18n.t('硬件检测')),
+    (I18n.t('显存带宽'), Icons.sd_card_rounded, I18n.t('显存位宽、带宽、显存频率'), I18n.t('硬件检测')),
+    (I18n.t('驱动备份'), Icons.save_alt_rounded, I18n.t('整机第三方驱动导出到本地目录'), I18n.t('系统优化')),
+    (I18n.t('驱动还原'), Icons.restore_rounded, I18n.t('把备份目录里的驱动逐个装回'), I18n.t('系统优化')),
+    (I18n.t('CPU 指令集'), Icons.developer_mode_rounded, I18n.t('厂商、家族型号、AVX2/AVX-512/FMA 支持'), I18n.t('硬件检测')),
+    (I18n.t('CPU 跑分'), Icons.speed_rounded, I18n.t('单核/多核固定负载基准，看并行效率'), I18n.t('硬件检测')),
+    (I18n.t('PCIe 链路'), Icons.cable_rounded, I18n.t('显卡/硬盘实际宽度与速率，查插槽降速'), I18n.t('硬件检测')),
+    (I18n.t('SMART 原始值'), Icons.health_and_safety_rounded, I18n.t('通电次数、写入量、温度、磨损'), I18n.t('硬件检测')),
+    (I18n.t('屏幕坏点测试'), Icons.grid_on_rounded, I18n.t('纯色轮播，找坏点/亮点/漏光'), I18n.t('硬件检测')),
+    (I18n.t('驱动列表'), Icons.system_update_alt_rounded, I18n.t('已安装驱动版本与签名状态'), I18n.t('硬件检测')),
+    (I18n.t('安全体检'), Icons.health_and_safety_rounded, I18n.t('Defender/防火墙/UAC/自动播放，跨平台'), I18n.t('系统优化')),
+    (I18n.t('驱动检测'), Icons.memory_rounded, I18n.t('是否官方驱动、签名状态、风险分档'), I18n.t('硬件检测')),
+    (I18n.t('内存安全'), Icons.developer_board_rounded, I18n.t('内存条信息、HVCI、双通道与频率一致性'), I18n.t('硬件检测')),
+    (I18n.t('AI 搜索'), Icons.travel_explore_rounded, I18n.t('输入文件路径，查哈希/规则/启发式证据'), I18n.t('系统优化')),
+    (I18n.t('实时防护'), Icons.radar_rounded, I18n.t('新进程起来就按规则打分，默认开启'), I18n.t('系统优化')),
+    (I18n.t('资源压缩'), Icons.compress_rounded, I18n.t('动态压内存/清临时/绑全核（主程序保持高优先级）'), I18n.t('系统优化')),
+    (I18n.t('多核调度'), Icons.hub_rounded, I18n.t('把调度绑到全部逻辑处理器'), I18n.t('系统优化')),
+    (I18n.t('进程优先级'), Icons.low_priority_rounded, I18n.t('Windows 6 档优先级，主程序默认高（第 2 档）'), I18n.t('系统优化')),
+    (I18n.t('内核防护'), Icons.security_rounded, I18n.t('内核态进程回调、拦截名单与安装进度'), I18n.t('系统优化')),
+    (I18n.t('GPU 降耗'), Icons.battery_saver_rounded, I18n.t('按程序设省电显卡偏好并测 GPU 占用'), I18n.t('系统优化')),
+    (I18n.t('多 GPU 调度'), Icons.memory_rounded, I18n.t('多显卡（不限张数）枚举、逐卡监控与并行分工'), I18n.t('系统优化')),
+    (I18n.t('GPU 能力探测'), Icons.grain_rounded, I18n.t('全部后端、多显卡（不限张数）、计算特性与上限'), I18n.t('硬件检测')),
+    (I18n.t('音量/亮度条'), Icons.tune_rounded, I18n.t('鸿蒙式光粒跟随音量条与亮度条'), I18n.t('系统优化')),
+    (I18n.t('GPU 加速查杀'), Icons.bolt_rounded, I18n.t('多显卡并行计算预筛高熵/加壳，再深度复核'), I18n.t('系统优化')),
+    (I18n.t('烤机压力测试'), Icons.local_fire_department_rounded, I18n.t('CPU+内存+GPU 满载压测，看算力与温度'), I18n.t('硬件检测')),
+    (I18n.t('内存 SPD'), Icons.view_week_rounded, I18n.t('插槽/容量/频率/厂商/型号/电压/序列号'), I18n.t('硬件检测')),
+    (I18n.t('硬件报告导出'), Icons.description_rounded, I18n.t('HWiNFO 级 HTML 报告一键导出'), I18n.t('硬件检测')),
+    (I18n.t('启动项管理'), Icons.toggle_on_rounded, I18n.t('查看和管理开机启动的程序'), I18n.t('系统优化')),
+    (I18n.t('进程管理'), Icons.bar_chart_rounded, I18n.t('看谁在吃 CPU 和内存'), I18n.t('系统优化')),
+    (I18n.t('环境自检'), Icons.verified_rounded, I18n.t('检查本机环境是否完整'), I18n.t('系统优化')),
+    (I18n.t('磁盘分析'), Icons.pie_chart_rounded, I18n.t('哪些目录最占地方'), I18n.t('磁盘与文件')),
+    (I18n.t('文件粉碎机'), Icons.delete_forever_rounded, I18n.t('先解除占用，再随机多遍覆写'), I18n.t('磁盘与文件')),
+    (I18n.t('弹窗拦截'), Icons.block_rounded, I18n.t('识别广告弹窗，一键关闭'), I18n.t('网络与安全')),
+    (I18n.t('断网修复'), Icons.wifi_off_rounded, I18n.t('重置 Winsock / TCP-IP / DNS / 代理'), I18n.t('网络与安全')),
+    (I18n.t('漏洞扫描'), Icons.bug_report_rounded, I18n.t('检查补丁 / 防火墙 / UAC / SMBv1 等风险'), I18n.t('网络与安全')),
+    (I18n.t('感染型病毒专杀'), Icons.healing_rounded, I18n.t('检测 PE 附加覆盖层并备份修复'), I18n.t('网络与安全')),
+    (I18n.t('DNS 优化'), Icons.dns_rounded, I18n.t('切换自动 / 阿里 / DNSPod / 114 DNS，刷新缓存'), I18n.t('网络与安全')),
+    (I18n.t('自动垃圾清理'), Icons.auto_delete_rounded, I18n.t('一键统计并清理临时文件、缓存和错误报告'), I18n.t('磁盘与文件')),
+    (I18n.t('MBR 备份/修复'), Icons.save_rounded, I18n.t('备份主引导记录，bootrec 修复 MBR 引导代码'), I18n.t('系统优化')),
+    (I18n.t('文件关联修复'), Icons.link_rounded, I18n.t('恢复 .exe/.lnk/.txt/.zip/.bat 等系统默认关联'), I18n.t('系统优化')),
+    (I18n.t('图标与壁纸修复'), Icons.wallpaper_rounded, I18n.t('清理异常 Shell Icons 与壁纸路径，刷新桌面'), I18n.t('外观与维护')),
+    (I18n.t('反注入扫描'), Icons.shield_rounded, I18n.t('检查进程临时目录模块与 AppCertDlls 注入点'), I18n.t('网络与安全')),
+    (I18n.t('文档防勒索备份'), Icons.backup_rounded, I18n.t('一键备份桌面/文档/图片中的办公文档，防勒索加密'), I18n.t('磁盘与文件')),
+    (I18n.t('文档快照恢复'), Icons.restore_rounded, I18n.t('从最新一次文档防勒索备份还原到原路径'), I18n.t('磁盘与文件')),
+    (I18n.t('U 盘 autorun 清理'), Icons.usb_rounded, I18n.t('扫描/清理可移动盘 autorun.inf，清理前备份内容'), I18n.t('网络与安全')),
+    (I18n.t('网络访问拦截（WFP）'), Icons.security_rounded, I18n.t('用 Windows 防火墙/WFP 拦截指定程序或 IP 的出站访问'), I18n.t('网络与安全')),
+    (I18n.t('文件保护（内核 HIPS）'), Icons.folder_special_rounded, I18n.t('Minifilter 驱动拦截文档目录的写入/删除/重命名'), I18n.t('网络与安全')),
+    (I18n.t('内核 WFP 拦截驱动'), Icons.lan_rounded, I18n.t('内核 WFP 呼出驱动按 IPv4 黑名单拦截出站连接'), I18n.t('网络与安全')),
+    (I18n.t('ELAM 早期启动防护'), Icons.verified_user_rounded, I18n.t('boot 阶段回调分类启动驱动，标记临时目录镜像'), I18n.t('网络与安全')),
+    (I18n.t('注册表清理'), Icons.settings_rounded, I18n.t('清无效项，动手前先备份'), I18n.t('磁盘与文件')),
+    (I18n.t('网络诊断'), Icons.wifi_rounded, I18n.t('测连通性、看端口占用'), I18n.t('网络与安全')),
+    (I18n.t('去除快捷方式小箭头'), Icons.shortcut_rounded, I18n.t('可逆，再点一次恢复'), I18n.t('外观与维护')),
+    (I18n.t('显示文件后缀'), Icons.text_fields_rounded, I18n.t('可逆，再点一次隐藏'), I18n.t('外观与维护')),
+    (I18n.t('运行库补全'), Icons.build_circle_rounded, I18n.t('查 VC++ / DirectX 缺什么，一键补齐'), I18n.t('外观与维护')),
   ];
 
   @override
@@ -3665,122 +3665,122 @@ class _ToolsPageState extends State<ToolsPage> {
 
   Future<void> _run(BuildContext context, String name) async {
     switch (name) {
-      case '去除快捷方式小箭头':
+      case final _c when _c == I18n.t('去除快捷方式小箭头'):
         final on = await showDialog<bool>(
           context: context,
           builder: (ctx) => AlertDialog(
-            title: const Text('QW 安全电脑管家 · 快捷方式小箭头'),
-            content: const Text('去掉桌面快捷方式左下角的小箭头，随时可以恢复系统默认。'),
+            title: Text(I18n.t('QW 安全电脑管家 · 快捷方式小箭头')),
+            content: Text(I18n.t('去掉桌面快捷方式左下角的小箭头，随时可以恢复系统默认。')),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('恢复默认'),
+                child: Text(I18n.t('恢复默认')),
               ),
               FilledButton(
                 onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('去掉箭头'),
+                child: Text(I18n.t('去掉箭头')),
               ),
             ],
           ),
         );
         if (on == null || !context.mounted) return;
         // 密码框放在选择之后、真正写入之前，避免用户犹豫超过授权窗口
-        if (!await strictAuth(context, '使用去除快捷方式小箭头')) return;
+        if (!await strictAuth(context, I18n.t('使用去除快捷方式小箭头'))) return;
         final r = Api.shortcutArrow(on);
         _toast(context, r['message']?.toString() ?? '');
         break;
-      case '显示文件后缀':
+      case final _c when _c == I18n.t('显示文件后缀'):
         final show = await showDialog<bool>(
           context: context,
           builder: (ctx) => AlertDialog(
-            title: const Text('QW 安全电脑管家 · 文件后缀显示'),
-            content: const Text('让资源管理器把所有文件的扩展名都显示出来，随时可以恢复隐藏。'),
+            title: Text(I18n.t('QW 安全电脑管家 · 文件后缀显示')),
+            content: Text(I18n.t('让资源管理器把所有文件的扩展名都显示出来，随时可以恢复隐藏。')),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('恢复隐藏'),
+                child: Text(I18n.t('恢复隐藏')),
               ),
               FilledButton(
                 onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('显示全部'),
+                child: Text(I18n.t('显示全部')),
               ),
             ],
           ),
         );
         if (show == null || !context.mounted) return;
-        if (!await strictAuth(context, '使用显示文件后缀')) return;
+        if (!await strictAuth(context, I18n.t('使用显示文件后缀'))) return;
         final r = Api.fileExtShow(show);
         _toast(context, r['message']?.toString() ?? '');
         break;
-      case '文件粉碎机':
+      case final _c when _c == I18n.t('文件粉碎机'):
         await _shredder(context);
         break;
-      case '弹窗拦截':
+      case final _c when _c == I18n.t('弹窗拦截'):
         await _popupBlocker(context);
         break;
-      case '断网修复':
+      case final _c when _c == I18n.t('断网修复'):
         await _netRepair(context);
         break;
-      case '漏洞扫描':
+      case final _c when _c == I18n.t('漏洞扫描'):
         await _vulnScan(context);
         break;
-      case '感染型病毒专杀':
+      case final _c when _c == I18n.t('感染型病毒专杀'):
         await _infectionRepair(context);
         break;
-      case 'DNS 优化':
+      case final _c when _c == I18n.t('DNS 优化'):
         await _dnsOptimize(context);
         break;
-      case '自动垃圾清理':
+      case final _c when _c == I18n.t('自动垃圾清理'):
         await _autoJunk(context);
         break;
-      case 'MBR 备份/修复':
+      case final _c when _c == I18n.t('MBR 备份/修复'):
         await _mbrPanel(context);
         break;
-      case '文件关联修复':
+      case final _c when _c == I18n.t('文件关联修复'):
         await _fileAssocRepair(context);
         break;
-      case '图标与壁纸修复':
+      case final _c when _c == I18n.t('图标与壁纸修复'):
         await _visualRepair(context);
         break;
-      case '反注入扫描':
+      case final _c when _c == I18n.t('反注入扫描'):
         await _injectionScan(context);
         break;
-      case '文档防勒索备份':
+      case final _c when _c == I18n.t('文档防勒索备份'):
         await _docBackup(context);
         break;
-      case '文档快照恢复':
+      case final _c when _c == I18n.t('文档快照恢复'):
         await _docRestore(context);
         break;
-      case 'U 盘 autorun 清理':
+      case final _c when _c == I18n.t('U 盘 autorun 清理'):
         await _usbGuard(context);
         break;
-      case '网络访问拦截（WFP）':
+      case final _c when _c == I18n.t('网络访问拦截（WFP）'):
         await _netBlock(context);
         break;
-      case '文件保护（内核 HIPS）':
+      case final _c when _c == I18n.t('文件保护（内核 HIPS）'):
         await _fsHipsPanel(context);
         break;
-      case '内核 WFP 拦截驱动':
+      case final _c when _c == I18n.t('内核 WFP 拦截驱动'):
         await _wfpPanel(context);
         break;
-      case 'ELAM 早期启动防护':
+      case final _c when _c == I18n.t('ELAM 早期启动防护'):
         await _elamPanel(context);
         break;
-      case '环境自检':
+      case final _c when _c == I18n.t('环境自检'):
         final r = Api.envCheck();
         _toast(
           context,
           r['success'] == true
               ? (r['data']['ok'] == true
-                  ? '环境正常'
+                  ? I18n.t('环境正常')
                   : '环境异常：${(r['data']['issues'] as List?)?.join('、') ?? ''}')
-              : (r['message']?.toString() ?? '自检失败'),
+              : (r['message']?.toString() ?? I18n.t('自检失败')),
         );
         break;
-      case '运行库补全':
+      case final _c when _c == I18n.t('运行库补全'):
         await _runtime(context);
         break;
-      case '整机信息总览':
+      case final _c when _c == I18n.t('整机信息总览'):
         await _psInfo(context, name, r'''
 $cs=Get-CimInstance Win32_ComputerSystem
 $os=Get-CimInstance Win32_OperatingSystem
@@ -3798,11 +3798,11 @@ Get-CimInstance Win32_VideoController | Select-Object Name,AdapterRAM,DriverVers
 Get-PhysicalDisk | Select-Object FriendlyName,MediaType,HealthStatus,Size | Format-Table -AutoSize
 ''');
         break;
-      case 'CPU 信息':
+      case final _c when _c == I18n.t('CPU 信息'):
         await _psInfo(context, name,
             "Get-CimInstance Win32_Processor | Select-Object Name,NumberOfCores,NumberOfLogicalProcessors,MaxClockSpeed,L2CacheSize,L3CacheSize,Manufacturer,ProcessorId | Format-List");
         break;
-      case '主板与 BIOS':
+      case final _c when _c == I18n.t('主板与 BIOS'):
         await _psInfo(context, name, r'''
 $b=Get-CimInstance Win32_BaseBoard; $s=Get-CimInstance Win32_BIOS
 "主板: $($b.Manufacturer) $($b.Product)"
@@ -3810,19 +3810,19 @@ $b=Get-CimInstance Win32_BaseBoard; $s=Get-CimInstance Win32_BIOS
 "发布日期: $($s.ReleaseDate)"
 ''');
         break;
-      case '内存条':
+      case final _c when _c == I18n.t('内存条'):
         await _psInfo(context, name,
             "Get-CimInstance Win32_PhysicalMemory | Select-Object BankLabel,DeviceLocator,Manufacturer,PartNumber,Capacity,Speed,ConfiguredClockSpeed | Format-List");
         break;
-      case '显卡详情':
+      case final _c when _c == I18n.t('显卡详情'):
         await _psInfo(context, name,
             "Get-CimInstance Win32_VideoController | Select-Object Name,AdapterRAM,DriverVersion,DriverDate,VideoModeDescription,Status | Format-List");
         break;
-      case '硬盘健康':
+      case final _c when _c == I18n.t('硬盘健康'):
         await _psInfo(context, name,
             "Get-PhysicalDisk | Select-Object FriendlyName,MediaType,HealthStatus,OperationalStatus,Size,SerialNumber | Format-List; Get-PhysicalDisk | Get-StorageReliabilityCounter | Select-Object DeviceId,Temperature,PowerOnHours,Wear | Format-List");
         break;
-      case '显示器信息':
+      case final _c when _c == I18n.t('显示器信息'):
         await _psInfo(context, name, r'''
 Get-CimInstance -Namespace root\wmi -ClassName WmiMonitorID | ForEach-Object {
   [PSCustomObject]@{
@@ -3834,87 +3834,87 @@ Get-CimInstance -Namespace root\wmi -ClassName WmiMonitorID | ForEach-Object {
 Get-CimInstance Win32_VideoController | Select-Object Name,CurrentHorizontalResolution,CurrentVerticalResolution,CurrentRefreshRate | Format-List
 ''');
         break;
-      case 'CPU 指令集':
+      case final _c when _c == I18n.t('CPU 指令集'):
         await _cpuFeatures(context);
         break;
-      case '显存带宽':
+      case final _c when _c == I18n.t('显存带宽'):
         await _nativeInfo(context, name, Native.gpuMemAsync);
         break;
-      case '传感器曲线':
+      case final _c when _c == I18n.t('传感器曲线'):
         await _sensorLog(context);
         break;
-      case '驱动备份':
+      case final _c when _c == I18n.t('驱动备份'):
         await _driverBackup(context, restore: false);
         break;
-      case '驱动还原':
+      case final _c when _c == I18n.t('驱动还原'):
         await _driverBackup(context, restore: true);
         break;
-      case 'CPU 跑分':
+      case final _c when _c == I18n.t('CPU 跑分'):
         await _cpuBench(context);
         break;
-      case 'PCIe 链路':
+      case final _c when _c == I18n.t('PCIe 链路'):
         await _nativeInfo(context, name, Native.pcieAsync);
         break;
-      case 'SMART 原始值':
+      case final _c when _c == I18n.t('SMART 原始值'):
         await _nativeInfo(context, name, Native.smartAsync);
         break;
-      case '屏幕坏点测试':
+      case final _c when _c == I18n.t('屏幕坏点测试'):
         await Navigator.of(context).push(MaterialPageRoute<void>(
           builder: (_) => const _DeadPixelTestPage(),
         ));
         break;
-      case '安全体检':
+      case final _c when _c == I18n.t('安全体检'):
         await _securityPosture(context);
         break;
-      case '驱动检测':
+      case final _c when _c == I18n.t('驱动检测'):
         await _driverCheck(context);
         break;
-      case '内存安全':
+      case final _c when _c == I18n.t('内存安全'):
         await _memCheck(context);
         break;
-      case 'AI 搜索':
+      case final _c when _c == I18n.t('AI 搜索'):
         await _aiSearch(context);
         break;
-      case '实时防护':
+      case final _c when _c == I18n.t('实时防护'):
         await _realtimePanel(context);
         break;
-      case '资源压缩':
+      case final _c when _c == I18n.t('资源压缩'):
         await _resourceOptimize(context);
         break;
-      case '多核调度':
+      case final _c when _c == I18n.t('多核调度'):
         await _multiCpu(context);
         break;
-      case '进程优先级':
+      case final _c when _c == I18n.t('进程优先级'):
         await _priorityPanel(context);
         break;
-      case 'GPU 能力探测':
+      case final _c when _c == I18n.t('GPU 能力探测'):
         await _gpuCapsPanel(context);
         break;
-      case '内核防护':
+      case final _c when _c == I18n.t('内核防护'):
         await _kernelPanel(context);
         break;
-      case 'GPU 降耗':
+      case final _c when _c == I18n.t('GPU 降耗'):
         await _gpuLower(context);
         break;
-      case '多 GPU 调度':
+      case final _c when _c == I18n.t('多 GPU 调度'):
         await _multiGpu(context);
         break;
-      case '音量/亮度条':
+      case final _c when _c == I18n.t('音量/亮度条'):
         await _avPanel(context);
         break;
-      case 'GPU 加速查杀':
+      case final _c when _c == I18n.t('GPU 加速查杀'):
         await _gpuScanPanel(context);
         break;
-      case '烤机压力测试':
+      case final _c when _c == I18n.t('烤机压力测试'):
         await _burnInPanel(context);
         break;
-      case '内存 SPD':
+      case final _c when _c == I18n.t('内存 SPD'):
         await _spdPanel(context);
         break;
-      case '硬件报告导出':
+      case final _c when _c == I18n.t('硬件报告导出'):
         await _hwExportPanel(context);
         break;
-      case '驱动列表':
+      case final _c when _c == I18n.t('驱动列表'):
         await _psInfo(context, name, r'''
 Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
   Select-Object DeviceName,DriverVersion,DriverDate,Manufacturer,IsSigned |
@@ -3931,7 +3931,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     final loading = showDialog<void>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => const Dialog(
+      builder: (_) => Dialog(
         backgroundColor: Colors.transparent,
         elevation: 0,
         child: LiquidGlass(
@@ -3946,7 +3946,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
                 child: CircularProgressIndicator(strokeWidth: 2),
               ),
               SizedBox(width: 12),
-              Text('正在读取…', style: TextStyle(fontSize: 12.5)),
+              Text(I18n.t('正在读取…'), style: TextStyle(fontSize: 12.5)),
             ],
           ),
         ),
@@ -3979,14 +3979,14 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     if (!context.mounted) return;
     final out = (r['out'] as String).trim();
     final err = (r['err'] as String).trim();
-    final body = out.isNotEmpty ? out : (err.isNotEmpty ? err : '没有返回内容。');
+    final body = out.isNotEmpty ? out : (err.isNotEmpty ? err : I18n.t('没有返回内容。'));
     await showDialog<void>(
       context: context,
       builder: (_) => QDialog(
         icon: Icons.monitor_heart_rounded,
         title: 'QW 安全电脑管家 · $title',
-        body: '只读检测，不会修改系统。',
-        okText: '知道了',
+        body: I18n.t('只读检测，不会修改系统。'),
+        okText: I18n.t('知道了'),
         child: Container(
           width: double.infinity,
           constraints: const BoxConstraints(maxHeight: 420),
@@ -4021,7 +4021,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     final okFlag = r['success'] == true;
     final body = StringBuffer();
     if (!okFlag) {
-      body.writeln(r['message'] ?? '体检失败');
+      body.writeln(r['message'] ?? I18n.t('体检失败'));
     } else {
       final p = d['platform'] ?? '';
       if (p == 'windows') {
@@ -4047,15 +4047,15 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       }
       body
         ..writeln()
-        ..writeln(issues.isEmpty ? '没有发现问题。' : '发现 ${issues.split('\n').length} 项：\n$issues');
+        ..writeln(issues.isEmpty ? I18n.t('没有发现问题。') : '发现 ${issues.split('\n').length} 项：\n$issues');
     }
     await showDialog<void>(
       context: context,
       builder: (_) => QDialog(
         icon: Icons.health_and_safety_rounded,
-        title: 'QW 安全电脑管家 · 安全体检',
-        body: '只读取系统状态，不改配置',
-        okText: '知道了',
+        title: I18n.t('QW 安全电脑管家 · 安全体检'),
+        body: I18n.t('只读取系统状态，不改配置'),
+        okText: I18n.t('知道了'),
         child: SelectableText(
           body.toString(),
           style: const TextStyle(fontSize: 12, height: 1.6),
@@ -4072,17 +4072,17 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     final items = (d['items'] as List?) ?? const [];
     final risky = items.where((e) {
       final m = (e as Map).cast<String, dynamic>();
-      return m['risk'] == '高' || m['risk'] == '中';
+      return m['risk'] == I18n.t('高') || m['risk'] == I18n.t('中');
     }).toList();
     final body = StringBuffer();
     if (r['success'] != true) {
-      body.writeln(r['message'] ?? '检测失败');
+      body.writeln(r['message'] ?? I18n.t('检测失败'));
     } else {
       body
         ..writeln('共 ${d['total']} 个驱动：高风险 ${d['high']}，中风险 ${d['mid']}，正常 ${d['low']}')
         ..writeln();
       if (risky.isEmpty) {
-        body.writeln('没有非官方或未签名驱动。');
+        body.writeln(I18n.t('没有非官方或未签名驱动。'));
       } else {
         for (final e in risky.take(25)) {
           final m = (e as Map).cast<String, dynamic>();
@@ -4098,9 +4098,9 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       context: context,
       builder: (_) => QDialog(
         icon: Icons.memory_rounded,
-        title: 'QW 安全电脑管家 · 驱动检测',
-        body: '只读枚举，不装不卸',
-        okText: '知道了',
+        title: I18n.t('QW 安全电脑管家 · 驱动检测'),
+        body: I18n.t('只读枚举，不装不卸'),
+        okText: I18n.t('知道了'),
         child: SelectableText(
           body.toString(),
           style: const TextStyle(fontSize: 12, height: 1.6),
@@ -4118,7 +4118,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     final risks = (d['risks'] as List?) ?? const [];
     final body = StringBuffer();
     if (r['success'] != true) {
-      body.writeln(r['message'] ?? '检测失败');
+      body.writeln(r['message'] ?? I18n.t('检测失败'));
     } else {
       body
         ..writeln('内存总量：${d['total_gb']} GB（${d['module_count']} 条），已用 ${d['used_gb']} GB')
@@ -4130,15 +4130,15 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       }
       body
         ..writeln()
-        ..writeln(risks.isEmpty ? '没有发现风险项。' : '风险：\n${risks.map((e) => '· $e').join('\n')}');
+        ..writeln(risks.isEmpty ? I18n.t('没有发现风险项。') : '风险：\n${risks.map((e) => '· $e').join('\n')}');
     }
     await showDialog<void>(
       context: context,
       builder: (_) => QDialog(
         icon: Icons.developer_board_rounded,
-        title: 'QW 安全电脑管家 · 内存安全',
-        body: '读 SPD 与系统状态，不跑压力测试',
-        okText: '知道了',
+        title: I18n.t('QW 安全电脑管家 · 内存安全'),
+        body: I18n.t('读 SPD 与系统状态，不跑压力测试'),
+        okText: I18n.t('知道了'),
         child: SelectableText(
           body.toString(),
           style: const TextStyle(fontSize: 12, height: 1.6),
@@ -4154,14 +4154,14 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       context: context,
       builder: (_) => QDialog(
         icon: Icons.travel_explore_rounded,
-        title: 'AI 搜索（入侵排查）',
-        body: '填一个文件或程序的完整路径，本地查哈希黑名单、文件名规则、启发式特征和启动项。不上传任何东西。',
-        okText: '开始排查',
+        title: I18n.t('AI 搜索（入侵排查）'),
+        body: I18n.t('填一个文件或程序的完整路径，本地查哈希黑名单、文件名规则、启发式特征和启动项。不上传任何东西。'),
+        okText: I18n.t('开始排查'),
         cancelText: I18n.t('取消'),
         child: TextField(
           controller: ctrl,
-          decoration: const InputDecoration(
-            hintText: r'例如 C:\Users\你\Downloads\setup.exe',
+          decoration: InputDecoration(
+            hintText: I18n.t('例如 C:\\Users\\你\\Downloads\\setup.exe'),
             isDense: true,
           ),
         ),
@@ -4186,9 +4186,9 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       context: context,
       builder: (_) => QDialog(
         icon: Icons.travel_explore_rounded,
-        title: 'QW 安全电脑管家 · AI 搜索',
-        body: '本地计算，路径与哈希不会上传',
-        okText: '知道了',
+        title: I18n.t('QW 安全电脑管家 · AI 搜索'),
+        body: I18n.t('本地计算，路径与哈希不会上传'),
+        okText: I18n.t('知道了'),
         child: SelectableText(
           '$body\n\n路径：$p${sha.isEmpty ? '' : '\nSHA-256：$sha'}',
           style: const TextStyle(fontSize: 12, height: 1.6),
@@ -4213,7 +4213,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
             ..writeln('轮询次数：${d['checks'] ?? 0}　监控进程：${d['watched'] ?? 0}')
             ..writeln();
           if (events.isEmpty) {
-            body.writeln('暂无命中事件。');
+            body.writeln(I18n.t('暂无命中事件。'));
           } else {
             body.writeln('最近 ${events.length} 条：');
             for (final e in events.take(15)) {
@@ -4223,10 +4223,10 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
           }
           return QDialog(
             icon: Icons.radar_rounded,
-            title: 'QW 安全电脑管家 · 实时防护',
-            body: '只在本机按规则打分并记录，不主动结束进程',
-            okText: on ? '关闭防护' : '开启防护',
-            cancelText: '刷新',
+            title: I18n.t('QW 安全电脑管家 · 实时防护'),
+            body: I18n.t('只在本机按规则打分并记录，不主动结束进程'),
+            okText: on ? I18n.t('关闭防护') : I18n.t('开启防护'),
+            cancelText: I18n.t('刷新'),
             child: SelectableText(
               body.toString(),
               style: const TextStyle(fontSize: 12, height: 1.6),
@@ -4255,13 +4255,13 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       context: context,
       builder: (_) => QDialog(
         icon: Icons.show_chart_rounded,
-        title: '传感器曲线导出',
-        body: '连续采样 20 秒，每秒一条，记录 CPU 占用/温度、GPU 占用/温度、内存占用。采样期间别关窗口。',
-        okText: '开始采样',
+        title: I18n.t('传感器曲线导出'),
+        body: I18n.t('连续采样 20 秒，每秒一条，记录 CPU 占用/温度、GPU 占用/温度、内存占用。采样期间别关窗口。'),
+        okText: I18n.t('开始采样'),
         cancelText: I18n.t('取消'),
         child: TextField(
           controller: ctrl,
-          decoration: const InputDecoration(hintText: '保存路径', isDense: true),
+          decoration: InputDecoration(hintText: I18n.t('保存路径'), isDense: true),
         ),
       ),
     );
@@ -4278,8 +4278,8 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       barrierDismissible: false,
       builder: (_) => QDialog(
         icon: Icons.hourglass_bottom_rounded,
-        title: '正在采样',
-        body: '保持窗口别关',
+        title: I18n.t('正在采样'),
+        body: I18n.t('保持窗口别关'),
         okText: '',
         child: ValueListenableBuilder<int>(
           valueListenable: done,
@@ -4296,7 +4296,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     );
 
     final rows = <String>[
-      '时间,CPU占用(%),CPU温度(℃),GPU占用(%),GPU温度(℃),内存已用(GB)'
+      I18n.t('时间,CPU占用(%),CPU温度(℃),GPU占用(%),GPU温度(℃),内存已用(GB)')
     ];
     final t0 = DateTime.now();
     for (var i = 0; i < total; i++) {
@@ -4325,9 +4325,9 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       context: context,
       builder: (_) => QDialog(
         icon: Icons.show_chart_rounded,
-        title: 'QW 安全电脑管家 · 传感器曲线',
+        title: I18n.t('QW 安全电脑管家 · 传感器曲线'),
         body: r['success'] == true ? '采样 $took 秒，已写入 ${rows.length - 1} 条。' : '${r['message'] ?? '保存失败'}',
-        okText: '知道了',
+        okText: I18n.t('知道了'),
         child: SelectableText(
           '文件：$p',
           style: const TextStyle(fontSize: 12, height: 1.6),
@@ -4343,15 +4343,15 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       context: context,
       builder: (ctx) => QDialog(
         icon: restore ? Icons.restore_rounded : Icons.save_alt_rounded,
-        title: restore ? '驱动还原' : '驱动备份',
+        title: restore ? I18n.t('驱动还原') : I18n.t('驱动备份'),
         body: restore
-            ? '会把目录里每个驱动包的 inf 逐个装回，可能弹出系统驱动安装确认。'
-            : '会把第三方驱动整包导出到下面的目录，通常几十到几百 MB，别放 C 盘根目录以外的地方也行。',
-        okText: restore ? '开始还原' : '开始备份',
+            ? I18n.t('会把目录里每个驱动包的 inf 逐个装回，可能弹出系统驱动安装确认。')
+            : I18n.t('会把第三方驱动整包导出到下面的目录，通常几十到几百 MB，别放 C 盘根目录以外的地方也行。'),
+        okText: restore ? I18n.t('开始还原') : I18n.t('开始备份'),
         cancelText: I18n.t('取消'),
         child: TextField(
           controller: ctrl,
-          decoration: const InputDecoration(hintText: '目录路径', isDense: true),
+          decoration: InputDecoration(hintText: I18n.t('目录路径'), isDense: true),
         ),
       ),
     );
@@ -4372,9 +4372,9 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       context: context,
       builder: (_) => QDialog(
         icon: restore ? Icons.restore_rounded : Icons.save_alt_rounded,
-        title: restore ? 'QW 安全电脑管家 · 驱动还原' : 'QW 安全电脑管家 · 驱动备份',
+        title: restore ? I18n.t('QW 安全电脑管家 · 驱动还原') : I18n.t('QW 安全电脑管家 · 驱动备份'),
         body: head,
-        okText: '知道了',
+        okText: I18n.t('知道了'),
         child: SelectableText(
           '目录：$path\n\n${restore ? ((d['errors'] as List?)?.join('\n') ?? '') : (d['log'] ?? '').toString()}',
           style: const TextStyle(fontSize: 12, height: 1.6),
@@ -4393,13 +4393,13 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       context: context,
       builder: (ctx) => QDialog(
         icon: Icons.bolt_rounded,
-        title: 'QW 安全电脑管家 · GPU 加速查杀',
-        body: 'GPU 计算着色器先算字节直方图与指纹，高熵/加壳候选再交 CPU 哈希库/YARA 深度复核；无显卡自动回退 CPU。',
-        okText: '开始扫描',
+        title: I18n.t('QW 安全电脑管家 · GPU 加速查杀'),
+        body: I18n.t('GPU 计算着色器先算字节直方图与指纹，高熵/加壳候选再交 CPU 哈希库/YARA 深度复核；无显卡自动回退 CPU。'),
+        okText: I18n.t('开始扫描'),
         cancelText: I18n.t('取消'),
         child: TextField(
           controller: ctl,
-          decoration: const InputDecoration(labelText: '扫描目录或文件'),
+          decoration: InputDecoration(labelText: I18n.t('扫描目录或文件')),
         ),
       ),
     );
@@ -4424,9 +4424,9 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       context: context,
       builder: (_) => QDialog(
         icon: Icons.bolt_rounded,
-        title: 'QW 安全电脑管家 · GPU 查杀结果',
+        title: I18n.t('QW 安全电脑管家 · GPU 查杀结果'),
         body: '${r['message'] ?? ''}',
-        okText: '知道了',
+        okText: I18n.t('知道了'),
         child: SelectableText(b.toString(), style: const TextStyle(fontSize: 12, height: 1.6)),
       ),
     );
@@ -4439,14 +4439,14 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       context: context,
       builder: (ctx) => QDialog(
         icon: Icons.local_fire_department_rounded,
-        title: 'QW 安全电脑管家 · 烤机压力测试',
-        body: 'CPU 多线程 FMA + 内存带宽 + GPU 计算着色器同时满载，完成后给出算力/带宽/温度。',
-        okText: '开始压测',
+        title: I18n.t('QW 安全电脑管家 · 烤机压力测试'),
+        body: I18n.t('CPU 多线程 FMA + 内存带宽 + GPU 计算着色器同时满载，完成后给出算力/带宽/温度。'),
+        okText: I18n.t('开始压测'),
         cancelText: I18n.t('取消'),
         child: TextField(
           controller: ctl,
           keyboardType: TextInputType.number,
-          decoration: const InputDecoration(labelText: '压测秒数（5~60）'),
+          decoration: InputDecoration(labelText: I18n.t('压测秒数（5~60）')),
         ),
       ),
     );
@@ -4472,9 +4472,9 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       context: context,
       builder: (_) => QDialog(
         icon: Icons.local_fire_department_rounded,
-        title: 'QW 安全电脑管家 · 烤机结果',
+        title: I18n.t('QW 安全电脑管家 · 烤机结果'),
         body: '${r['message'] ?? ''}',
-        okText: '知道了',
+        okText: I18n.t('知道了'),
         child: SelectableText(b.toString(), style: const TextStyle(fontSize: 12, height: 1.6)),
       ),
     );
@@ -4501,9 +4501,9 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       context: context,
       builder: (_) => QDialog(
         icon: Icons.view_week_rounded,
-        title: 'QW 安全电脑管家 · 内存 SPD',
+        title: I18n.t('QW 安全电脑管家 · 内存 SPD'),
         body: '${r['message'] ?? ''}',
-        okText: '知道了',
+        okText: I18n.t('知道了'),
         child: SelectableText(b.toString(), style: const TextStyle(fontSize: 12, height: 1.6)),
       ),
     );
@@ -4516,13 +4516,13 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       context: context,
       builder: (ctx) => QDialog(
         icon: Icons.description_rounded,
-        title: 'QW 安全电脑管家 · 硬件报告导出',
-        body: '导出 HWiNFO 级分节 HTML：系统 / BIOS / 主板 / CPU / 内存 / 显卡 / 存储 / 网络 / 电池 / 温度。',
-        okText: '导出报告',
+        title: I18n.t('QW 安全电脑管家 · 硬件报告导出'),
+        body: I18n.t('导出 HWiNFO 级分节 HTML：系统 / BIOS / 主板 / CPU / 内存 / 显卡 / 存储 / 网络 / 电池 / 温度。'),
+        okText: I18n.t('导出报告'),
         cancelText: I18n.t('取消'),
         child: TextField(
           controller: ctl,
-          decoration: const InputDecoration(labelText: '保存路径（留空=桌面）'),
+          decoration: InputDecoration(labelText: I18n.t('保存路径（留空=桌面）')),
         ),
       ),
     );
@@ -4539,9 +4539,9 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       context: context,
       builder: (_) => QDialog(
         icon: Icons.description_rounded,
-        title: 'QW 安全电脑管家 · 报告导出',
+        title: I18n.t('QW 安全电脑管家 · 报告导出'),
         body: '${r['message'] ?? ''}',
-        okText: '知道了',
+        okText: I18n.t('知道了'),
         child: SelectableText(b.toString(), style: const TextStyle(fontSize: 12, height: 1.6)),
       ),
     );
@@ -4562,15 +4562,15 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       builder: (ctx) => StatefulBuilder(builder: (ctx, setS) {
         return QDialog(
           icon: Icons.tune_rounded,
-          title: 'QW 安全电脑管家 · 音量/亮度条',
-          body: '鸿蒙式粒子跟随：拖动时拇指迸发光粒拖尾并惯性消散，松手后写入系统。',
-          okText: '关闭',
+          title: I18n.t('QW 安全电脑管家 · 音量/亮度条'),
+          body: I18n.t('鸿蒙式粒子跟随：拖动时拇指迸发光粒拖尾并惯性消散，松手后写入系统。'),
+          okText: I18n.t('关闭'),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               HarmonySlider(
                 value: vol,
-                label: '音量',
+                label: I18n.t('音量'),
                 icon: Icons.volume_up_rounded,
                 accent: const Color(0xFF4DA3FF),
                 onChanged: (v) => setS(() => vol = v),
@@ -4585,7 +4585,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
               ),
               HarmonySlider(
                 value: bri,
-                label: '亮度',
+                label: I18n.t('亮度'),
                 icon: Icons.brightness_6_rounded,
                 accent: const Color(0xFFFFB347),
                 onChanged: (v) => setS(() => bri = v),
@@ -4609,11 +4609,11 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
                             color: Theme.of(ctx).colorScheme.primary)),
                   ),
                 ),
-              const Padding(
-                padding: EdgeInsets.only(top: 6),
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
                 child: Align(
                   alignment: Alignment.centerLeft,
-                  child: Text('说明：外接显示器/部分虚拟机不支持 WMI 亮度；非 Windows 平台尝试 amixer/backlight。',
+                  child: Text(I18n.t('说明：外接显示器/部分虚拟机不支持 WMI 亮度；非 Windows 平台尝试 amixer/backlight。'),
                       style: TextStyle(fontSize: 10.5, color: Colors.grey)),
                 ),
               ),
@@ -4648,9 +4648,9 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       context: context,
       builder: (_) => QDialog(
         icon: Icons.battery_saver_rounded,
-        title: 'QW 安全电脑管家 · GPU 降耗',
-        body: '把 QWGuard 写入省电显卡偏好并实测 GPU Engine 占用变化。',
-        okText: '知道了',
+        title: I18n.t('QW 安全电脑管家 · GPU 降耗'),
+        body: I18n.t('把 QWGuard 写入省电显卡偏好并实测 GPU Engine 占用变化。'),
+        okText: I18n.t('知道了'),
         child: SelectableText(b.toString(), style: const TextStyle(fontSize: 12, height: 1.6)),
       ),
     );
@@ -4675,7 +4675,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       b.writeln('  NVIDIA#${m['index']} ${m['name'] ?? ''}：占用 ${m['util'] ?? '-'}%，显存 ${m['mem_used_mb'] ?? '-'}/${m['mem_total_mb'] ?? '-'} MB，温度 ${m['temp_c'] ?? '-'}°C');
     }
     b.writeln();
-    b.writeln('调度分工方案：');
+    b.writeln(I18n.t('调度分工方案：'));
     for (final p in plan) {
       final m = (p as Map).cast<String, dynamic>();
       b.writeln('  · ${m['gpu'] ?? m['gpu']} → ${m['role'] ?? '-'}（权重 ${m['weight'] ?? '-'}%）');
@@ -4685,9 +4685,9 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       context: context,
       builder: (_) => QDialog(
         icon: Icons.memory_rounded,
-        title: 'QW 安全电脑管家 · 多 GPU 调度',
-        body: '枚举全部显卡（不限张数）与逐卡负载，生成主渲染 + 多卡并行计算/查杀的分工方案。',
-        okText: '知道了',
+        title: I18n.t('QW 安全电脑管家 · 多 GPU 调度'),
+        body: I18n.t('枚举全部显卡（不限张数）与逐卡负载，生成主渲染 + 多卡并行计算/查杀的分工方案。'),
+        okText: I18n.t('知道了'),
         child: SelectableText(b.toString(), style: const TextStyle(fontSize: 12, height: 1.6)),
       ),
     );
@@ -4707,9 +4707,9 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
         final levels = ((d['levels'] as List?) ?? const []).cast<dynamic>();
         return QDialog(
           icon: Icons.low_priority_rounded,
-          title: 'QW 安全电脑管家 · 进程优先级',
-          body: 'Windows 原生 6 档进程优先级，主程序默认「高」（第 2 档）；改动会保存并立即生效。',
-          okText: '关闭',
+          title: I18n.t('QW 安全电脑管家 · 进程优先级'),
+          body: I18n.t('Windows 原生 6 档进程优先级，主程序默认「高」（第 2 档）；改动会保存并立即生效。'),
+          okText: I18n.t('关闭'),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -4798,9 +4798,9 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       context: context,
       builder: (_) => QDialog(
         icon: Icons.grain_rounded,
-        title: 'QW 安全电脑管家 · GPU 能力与指令集',
-        body: '跨 DX12 / Vulkan / Metal / GLES 枚举全部显卡（不限张数），列出计算特性与上限；GPU 加速查杀与清理加速会按全部显卡并行。',
-        okText: '知道了',
+        title: I18n.t('QW 安全电脑管家 · GPU 能力与指令集'),
+        body: I18n.t('跨 DX12 / Vulkan / Metal / GLES 枚举全部显卡（不限张数），列出计算特性与上限；GPU 加速查杀与清理加速会按全部显卡并行。'),
+        okText: I18n.t('知道了'),
         child: SelectableText(b.toString(), style: const TextStyle(fontSize: 12, height: 1.6)),
       ),
     );
@@ -4815,7 +4815,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     final b = StringBuffer();
     if (available) {
       b
-        ..writeln('状态：内核驱动在线（已开启）')
+        ..writeln(I18n.t('状态：内核驱动在线（已开启）'))
         ..writeln('版本：${d['version'] ?? '-'}')
         ..writeln('累计新建进程：${d['total_created'] ?? 0}')
         ..writeln('内核拦截次数：${d['total_blocked'] ?? 0}')
@@ -4826,14 +4826,14 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
         ..writeln('驱动文件：${d['driver_file'] ?? '-'}');
     } else {
       b
-        ..writeln('状态：内核驱动未加载（已关闭）')
+        ..writeln(I18n.t('状态：内核驱动未加载（已关闭）'))
         ..writeln('驱动文件存在：${d['file_exists'] == true ? '是' : '否'}')
         ..writeln('说明：${d['detail'] ?? '-'}');
     }
     final act = await showDialog<String>(
       context: context,
       builder: (ctx) => SimpleDialog(
-        title: const Text('QW 安全电脑管家 · 内核防护', style: TextStyle(fontSize: 16)),
+        title: Text(I18n.t('QW 安全电脑管家 · 内核防护'), style: TextStyle(fontSize: 16)),
         children: [
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
@@ -4841,13 +4841,13 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
                 style: const TextStyle(fontSize: 12, height: 1.5)),
           ),
           if (!available)
-            SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'install'), child: const Text('开启：安装并启动内核防护'))
+            SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'install'), child: Text(I18n.t('开启：安装并启动内核防护')))
           else ...[
-            SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'events'), child: const Text('查看内核事件')),
-            SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'rules'), child: const Text('设置拦截名单')),
-            SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'uninstall'), child: const Text('关闭：停止并卸载内核驱动')),
+            SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'events'), child: Text(I18n.t('查看内核事件'))),
+            SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'rules'), child: Text(I18n.t('设置拦截名单'))),
+            SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'uninstall'), child: Text(I18n.t('关闭：停止并卸载内核驱动'))),
           ],
-          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'cancel'), child: const Text('取消')),
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'cancel'), child: Text(I18n.t('取消'))),
         ],
       ),
     );
@@ -4862,7 +4862,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
         final m = (s as Map).cast<String, dynamic>();
         sb.writeln('${m['ok'] == true ? '✓' : '✗'} ${m['name']}  ${m['detail'] ?? ''}');
       }
-      _toolsAlert(context, Icons.security_rounded, '内核驱动安装结果',
+      _toolsAlert(context, Icons.security_rounded, I18n.t('内核驱动安装结果'),
           '${dd['installed'] == true ? (dd['self_protected'] == true ? '安装成功，内核防护与进程自我保护已上线。' : '驱动已上线，但自我保护回调未启用。') : '未能加载，请查看每一步结果。'}\n\n$sb');
     } else if (act == 'events') {
       final ev = await Native.kernelEventsAsync();
@@ -4871,23 +4871,23 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       final list = ((ed['events'] as List?) ?? const []).cast<dynamic>();
       final sb = StringBuffer();
       if (list.isEmpty) {
-        sb.writeln('暂无新进程事件');
+        sb.writeln(I18n.t('暂无新进程事件'));
       } else {
         for (final e in list.take(30)) {
           final m = (e as Map).cast<String, dynamic>();
           sb.writeln('${m['blocked'] == true ? '[拦截]' : '[放行]'} pid=${m['pid']} ppid=${m['parent_pid']} ${m['image'] ?? ''}');
         }
       }
-      _toolsAlert(context, Icons.security_rounded, '内核进程事件', sb.toString());
+      _toolsAlert(context, Icons.security_rounded, I18n.t('内核进程事件'), sb.toString());
     } else if (act == 'rules') {
       final ctrl = TextEditingController();
       final ok = await showDialog<bool>(
         context: context,
         builder: (ctx) => QDialog(
           icon: Icons.rule_rounded,
-          title: '设置内核拦截名单',
-          body: '输入要拦截的进程名（如 bad.exe），每行一个或逗号分隔；清空则取消全部拦截。',
-          okText: '保存',
+          title: I18n.t('设置内核拦截名单'),
+          body: I18n.t('输入要拦截的进程名（如 bad.exe），每行一个或逗号分隔；清空则取消全部拦截。'),
+          okText: I18n.t('保存'),
           cancelText: I18n.t('取消'),
           child: Padding(
             padding: const EdgeInsets.only(top: 10),
@@ -4899,7 +4899,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       if (ok == true && context.mounted) {
         final sr = await Native.kernelSetRulesAsync(ctrl.text.trim());
         if (context.mounted) {
-          _toolsAlert(context, Icons.rule_rounded, '内核拦截名单', sr['message']?.toString() ?? (sr['success'] == true ? '已保存' : '保存失败'));
+          _toolsAlert(context, Icons.rule_rounded, I18n.t('内核拦截名单'), sr['message']?.toString() ?? (sr['success'] == true ? I18n.t('已保存') : I18n.t('保存失败')));
         }
       }
       ctrl.dispose();
@@ -4908,16 +4908,16 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
         context: context,
         builder: (ctx) => QDialog(
           icon: Icons.gpp_bad_rounded,
-          title: '关闭内核防护？',
-          body: '将停止并卸载 QWGuardKernel 驱动；实时防护和用户态查杀不受影响，但进程创建拦截与自我保护会停止。',
-          okText: '确认关闭并卸载',
+          title: I18n.t('关闭内核防护？'),
+          body: I18n.t('将停止并卸载 QWGuardKernel 驱动；实时防护和用户态查杀不受影响，但进程创建拦截与自我保护会停止。'),
+          okText: I18n.t('确认关闭并卸载'),
           cancelText: I18n.t('取消'),
         ),
       );
       if (yes != true || !context.mounted) return;
       final ur = await Native.kernelUninstallAsync();
       if (!context.mounted) return;
-      _toolsAlert(context, Icons.gpp_bad_rounded, '关闭内核防护', ur['message']?.toString() ?? (ur['success'] == true ? '已停止并卸载内核驱动' : '卸载失败'));
+      _toolsAlert(context, Icons.gpp_bad_rounded, I18n.t('关闭内核防护'), ur['message']?.toString() ?? (ur['success'] == true ? I18n.t('已停止并卸载内核驱动') : I18n.t('卸载失败')));
     }
   }
 
@@ -4925,16 +4925,16 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     final act = await showDialog<String>(
       context: context,
       builder: (ctx) => SimpleDialog(
-        title: const Text('MBR 备份 / 修复', style: TextStyle(fontSize: 16)),
+        title: Text(I18n.t('MBR 备份 / 修复'), style: TextStyle(fontSize: 16)),
         children: [
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
-            child: Text('备份只读物理磁盘 0 的前 512 字节；修复会先自动备份，再执行 bootrec /fixmbr（只重写引导代码，不碰分区表）。',
+            child: Text(I18n.t('备份只读物理磁盘 0 的前 512 字节；修复会先自动备份，再执行 bootrec /fixmbr（只重写引导代码，不碰分区表）。'),
                 style: TextStyle(fontSize: 12, color: Theme.of(ctx).hintColor)),
           ),
-          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'backup'), child: const Text('仅备份 MBR')),
-          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'repair'), child: const Text('备份并修复 MBR（bootrec /fixmbr）')),
-          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'cancel'), child: const Text('取消')),
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'backup'), child: Text(I18n.t('仅备份 MBR'))),
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'repair'), child: Text(I18n.t('备份并修复 MBR（bootrec /fixmbr）'))),
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'cancel'), child: Text(I18n.t('取消'))),
         ],
       ),
     );
@@ -4943,14 +4943,14 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       final r = await Native.mbrBackupAsync();
       if (!context.mounted) return;
       if (r['success'] != true) {
-        _toolsAlert(context, Icons.save_rounded, 'MBR 备份', r['message']?.toString() ?? '备份失败');
+        _toolsAlert(context, Icons.save_rounded, I18n.t('MBR 备份'), r['message']?.toString() ?? I18n.t('备份失败'));
         return;
       }
       final d = (r['data'] as Map?)?.cast<String, dynamic>() ?? {};
       _toolsAlert(
         context,
         Icons.save_rounded,
-        'MBR 备份完成',
+        I18n.t('MBR 备份完成'),
         '已备份到：${d['backup'] ?? '-'}\n512 字节 SHA-256：${d['sha256'] ?? '-'}\n引导签名 0x55AA：${d['boot_signature_valid'] == true ? '正常' : '异常（可能不是标准 MBR）'}',
       );
       return;
@@ -4962,10 +4962,10 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     _toolsAlert(
       context,
       Icons.save_rounded,
-      'MBR 修复结果',
+      I18n.t('MBR 修复结果'),
       rr['success'] == true
           ? '修复：${rd['repaired'] == true ? '成功' : '失败'}\n修复前备份：${bk['backup'] ?? '-'}\n${rd['detail'] ?? ''}\n${rd['note'] ?? ''}'
-          : (rr['message']?.toString() ?? '修复失败'),
+          : (rr['message']?.toString() ?? I18n.t('修复失败')),
     );
   }
 
@@ -4974,9 +4974,9 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       context: context,
       builder: (_) => QDialog(
         icon: Icons.link_rounded,
-        title: '修复文件关联',
-        body: '将 .exe/.lnk/.txt/.zip/.bat/.cmd/.reg 等关联恢复为 Windows 默认，并把原注册表项导出备份到配置目录。',
-        okText: '开始修复',
+        title: I18n.t('修复文件关联'),
+        body: I18n.t('将 .exe/.lnk/.txt/.zip/.bat/.cmd/.reg 等关联恢复为 Windows 默认，并把原注册表项导出备份到配置目录。'),
+        okText: I18n.t('开始修复'),
         cancelText: I18n.t('取消'),
       ),
     );
@@ -4987,10 +4987,10 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     _toolsAlert(
       context,
       Icons.link_rounded,
-      '文件关联修复',
+      I18n.t('文件关联修复'),
       r['success'] == true
           ? '成功 ${d['ok_count'] ?? 0}/${d['total'] ?? 0} 项\n备份目录：${d['backup'] ?? '-'}'
-          : (r['message']?.toString() ?? '修复失败'),
+          : (r['message']?.toString() ?? I18n.t('修复失败')),
     );
   }
 
@@ -4999,9 +4999,9 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       context: context,
       builder: (_) => QDialog(
         icon: Icons.wallpaper_rounded,
-        title: '图标与壁纸修复',
-        body: '将备份并清除 Shell Icons 覆盖项、重置异常壁纸路径，然后刷新资源管理器。',
-        okText: '开始修复',
+        title: I18n.t('图标与壁纸修复'),
+        body: I18n.t('将备份并清除 Shell Icons 覆盖项、重置异常壁纸路径，然后刷新资源管理器。'),
+        okText: I18n.t('开始修复'),
         cancelText: I18n.t('取消'),
       ),
     );
@@ -5012,10 +5012,10 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     _toolsAlert(
       context,
       Icons.wallpaper_rounded,
-      '图标与壁纸修复',
+      I18n.t('图标与壁纸修复'),
       r['success'] == true
           ? '已移除 ${d['removed_icon_values'] ?? 0} 个图标覆盖项\n壁纸已重置：${d['wallpaper_reset'] == true ? '是' : '否'}\n备份：${d['backup'] ?? '-'}'
-          : (r['message']?.toString() ?? '修复失败'),
+          : (r['message']?.toString() ?? I18n.t('修复失败')),
     );
   }
 
@@ -5023,7 +5023,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     final sr = await Native.autoJunkCleanAsync('scan');
     if (!context.mounted) return;
     if (sr['success'] != true) {
-      _toast(context, sr['message']?.toString() ?? '扫描失败');
+      _toast(context, sr['message']?.toString() ?? I18n.t('扫描失败'));
       return;
     }
     final sd = (sr['data'] as Map?)?.cast<String, dynamic>() ?? {};
@@ -5033,9 +5033,9 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       context: context,
       builder: (_) => QDialog(
         icon: Icons.auto_delete_rounded,
-        title: '自动垃圾清理',
+        title: I18n.t('自动垃圾清理'),
         body: '发现 ${sd['total_files'] ?? 0} 个可清理文件，共 ${_size((sd['total_bytes'] as num?) ?? 0)}。\n\n$lines\n\n将清理临时文件、错误报告、缩略图、浏览器与着色器缓存（不碰最近使用记录和 Prefetch）。',
-        okText: '确认清理',
+        okText: I18n.t('确认清理'),
         cancelText: I18n.t('取消'),
       ),
     );
@@ -5046,10 +5046,10 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     _toolsAlert(
       context,
       Icons.auto_delete_rounded,
-      '自动垃圾清理完成',
+      I18n.t('自动垃圾清理完成'),
       cr['success'] == true
           ? '删除 ${cd['deleted_files'] ?? 0} 个文件，释放 ${_size((cd['freed_bytes'] as num?) ?? 0)}\n跳过/失败 ${cd['failed_count'] ?? 0} 项'
-          : (cr['message']?.toString() ?? '清理失败'),
+          : (cr['message']?.toString() ?? I18n.t('清理失败')),
     );
   }
 
@@ -5057,15 +5057,15 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     final choice = await showDialog<String>(
       context: context,
       builder: (ctx) => SimpleDialog(
-        title: const Text('DNS 优化', style: TextStyle(fontSize: 16)),
+        title: Text(I18n.t('DNS 优化'), style: TextStyle(fontSize: 16)),
         children: [
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
-            child: Text('修改前会备份当前 DNS。选择要切换的 DNS 服务器：', style: TextStyle(fontSize: 12, color: Theme.of(ctx).hintColor)),
+            child: Text(I18n.t('修改前会备份当前 DNS。选择要切换的 DNS 服务器：'), style: TextStyle(fontSize: 12, color: Theme.of(ctx).hintColor)),
           ),
-          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'auto'), child: const Text('自动获取（运营商/DHCP）')),
-          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'ali'), child: const Text('阿里 DNS  223.5.5.5 / 223.6.6.6')),
-          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'dnspod'), child: const Text('腾讯 DNSPod  119.29.29.29 / 182.254.116.116')),
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'auto'), child: Text(I18n.t('自动获取（运营商/DHCP）'))),
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'ali'), child: Text(I18n.t('阿里 DNS  223.5.5.5 / 223.6.6.6'))),
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'dnspod'), child: Text(I18n.t('腾讯 DNSPod  119.29.29.29 / 182.254.116.116'))),
           SimpleDialogOption(onPressed: () => Navigator.pop(ctx, '114'), child: const Text('114 DNS  114.114.114.114 / 114.114.115.115')),
         ],
       ),
@@ -5078,10 +5078,10 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     _toolsAlert(
       context,
       Icons.dns_rounded,
-      'DNS 优化结果',
+      I18n.t('DNS 优化结果'),
       r['success'] == true
           ? '已应用网卡：${applied.isEmpty ? '无' : applied}\nDNS：${d['auto'] == true ? '自动获取' : '${d['servers'] ?? ''}'}\n已刷新 DNS 缓存\n备份：${d['backup'] ?? '-'}'
-          : (r['message']?.toString() ?? 'DNS 优化失败'),
+          : (r['message']?.toString() ?? I18n.t('DNS 优化失败')),
     );
   }
 
@@ -5091,16 +5091,16 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       context: context,
       builder: (ctx) => QDialog(
         icon: Icons.healing_rounded,
-        title: '感染型病毒专杀',
+        title: I18n.t('感染型病毒专杀'),
         body: '输入要检查的文件或目录（一行一个），检测 PE 文件末尾是否被追加了隐藏可执行体。\n先扫描，确认后再备份原文件并截断异常覆盖层。',
-        okText: '开始扫描',
+        okText: I18n.t('开始扫描'),
         cancelText: I18n.t('取消'),
         child: Padding(
           padding: const EdgeInsets.only(top: 12),
           child: TextField(
             controller: ctrl,
             maxLines: 4,
-            decoration: const InputDecoration(hintText: r'例如 C:\Users\Public\Downloads', isDense: true),
+            decoration: InputDecoration(hintText: I18n.t('例如 C:\\Users\\Public\\Downloads'), isDense: true),
           ),
         ),
         onOk: () => Navigator.of(ctx).pop(true),
@@ -5113,13 +5113,13 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     final sr = await Native.infectionRepairAsync(req);
     if (!context.mounted) return;
     if (sr['success'] != true) {
-      _toast(context, sr['message']?.toString() ?? '扫描失败');
+      _toast(context, sr['message']?.toString() ?? I18n.t('扫描失败'));
       return;
     }
     final sd = (sr['data'] as Map?)?.cast<String, dynamic>() ?? {};
     final items = ((sd['items'] as List?) ?? const []).map((e) => (e as Map).cast<String, dynamic>()).toList();
     if (items.isEmpty) {
-      _toolsAlert(context, Icons.healing_rounded, '感染型病毒专杀', '扫描 ${sd['scanned'] ?? 0} 个 PE 文件，未发现 PE 附加覆盖层感染。');
+      _toolsAlert(context, Icons.healing_rounded, I18n.t('感染型病毒专杀'), '扫描 ${sd['scanned'] ?? 0} 个 PE 文件，未发现 PE 附加覆盖层感染。');
       return;
     }
     final lines = items.take(10).map((e) => '· ${e['path']}\n  覆盖层 ${e['overlay_size']} 字节，含嵌入 PE').join('\n');
@@ -5129,8 +5129,8 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
         icon: Icons.warning_amber_rounded,
         title: '发现 ${items.length} 个疑似文件',
         body: '$lines\n\n修复会先把原文件完整备份到配置目录，再截断附加覆盖层；原始节区被改写型感染无法靠此修复。',
-        okText: '备份并修复',
-        cancelText: '暂不修复',
+        okText: I18n.t('备份并修复'),
+        cancelText: I18n.t('暂不修复'),
       ),
     );
     if (ok != true || !context.mounted) return;
@@ -5140,19 +5140,19 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     _toolsAlert(
       context,
       Icons.healing_rounded,
-      '感染型病毒修复结果',
+      I18n.t('感染型病毒修复结果'),
       ar['success'] == true
           ? '发现 ${ad['findings'] ?? 0} 个，已修复 ${ad['repaired'] ?? 0} 个\n备份目录：${ad['backup_dir'] ?? '-'}\n${ad['note'] ?? ''}'
-          : (ar['message']?.toString() ?? '修复失败'),
+          : (ar['message']?.toString() ?? I18n.t('修复失败')),
     );
   }
 
   Future<void> _injectionScan(BuildContext context) async {
-    _toast(context, '正在扫描进程模块与注入点…');
+    _toast(context, I18n.t('正在扫描进程模块与注入点…'));
     final r = await Native.injectionScanAsync();
     if (!context.mounted) return;
     if (r['success'] != true) {
-      _toolsAlert(context, Icons.shield_rounded, '反注入扫描', r['message']?.toString() ?? '扫描失败');
+      _toolsAlert(context, Icons.shield_rounded, I18n.t('反注入扫描'), r['message']?.toString() ?? I18n.t('扫描失败'));
       return;
     }
     final d = (r['data'] as Map?)?.cast<String, dynamic>() ?? {};
@@ -5178,7 +5178,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       if (pid > 4) pids.add(pid);
     }
     if (pids.isEmpty) {
-      _toolsAlert(context, Icons.shield_rounded, '反注入扫描', buf.toString());
+      _toolsAlert(context, Icons.shield_rounded, I18n.t('反注入扫描'), buf.toString());
       return;
     }
     final go = await showDialog<bool>(
@@ -5187,16 +5187,16 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
         icon: Icons.warning_amber_rounded,
         title: '发现 ${pids.length} 个可疑注入进程',
         body: '$buf\n将强制结束 PID：${pids.join('、')}。\n可能误伤正常便携软件，未保存的工作会丢失，继续吗？',
-        okText: '结束可疑进程',
-        cancelText: '暂不处理',
+        okText: I18n.t('结束可疑进程'),
+        cancelText: I18n.t('暂不处理'),
       ),
     );
     if (go != true || !context.mounted) return;
     final kr = await Native.injectionKillAsync(jsonEncode({'pids': pids.toList()}));
     if (!context.mounted) return;
     final kd = (kr['data'] as Map?)?.cast<String, dynamic>() ?? {};
-    _toolsAlert(context, Icons.shield_rounded, '反注入处置结果',
-        kr['success'] == true ? '${kr['message'] ?? ''}\n${kd['note'] ?? ''}' : (kr['message']?.toString() ?? '处置失败'));
+    _toolsAlert(context, Icons.shield_rounded, I18n.t('反注入处置结果'),
+        kr['success'] == true ? '${kr['message'] ?? ''}\n${kd['note'] ?? ''}' : (kr['message']?.toString() ?? I18n.t('处置失败')));
   }
 
   Future<void> _docBackup(BuildContext context) async {
@@ -5204,15 +5204,15 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       context: context,
       builder: (ctx) => QDialog(
         icon: Icons.backup_rounded,
-        title: '文档防勒索备份',
+        title: I18n.t('文档防勒索备份'),
         body: '将把桌面、文档、图片中的常见办公文档和照片复制到配置目录的快照分区，单个文件≤20MB、总量≤512MB。\n\n只复制不删除原文件，适合在查杀或怀疑勒索时先留一份干净备份。继续吗？',
-        okText: '开始备份',
+        okText: I18n.t('开始备份'),
         cancelText: I18n.t('取消'),
         onOk: () => Navigator.of(ctx).pop(true),
       ),
     );
     if (go != true || !context.mounted) return;
-    _toast(context, '正在备份文档…');
+    _toast(context, I18n.t('正在备份文档…'));
     final r = await Native.docBackupAsync();
     if (!context.mounted) return;
     final d = (r['data'] as Map?)?.cast<String, dynamic>() ?? {};
@@ -5220,10 +5220,10 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     _toolsAlert(
       context,
       Icons.backup_rounded,
-      '文档防勒索备份',
+      I18n.t('文档防勒索备份'),
       r['success'] == true
           ? '已备份 ${d['files'] ?? 0} 个文件（${mb.toStringAsFixed(2)} MB），跳过 ${d['skipped'] ?? 0} 个\n备份目录：${d['backup_dir'] ?? '-'}\n${d['note'] ?? ''}'
-          : (r['message']?.toString() ?? '备份失败'),
+          : (r['message']?.toString() ?? I18n.t('备份失败')),
     );
   }
 
@@ -5232,9 +5232,9 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       context: context,
       builder: (ctx) => QDialog(
         icon: Icons.restore_rounded,
-        title: '从最新文档快照恢复？',
-        body: '将读取最新一次文档防勒索备份的 manifest.json，把文件覆盖还原到原路径；如果备份之后你正常编辑过文件，这些修改会被备份版本覆盖，请先确认最新备份时间。',
-        okText: '确认还原',
+        title: I18n.t('从最新文档快照恢复？'),
+        body: I18n.t('将读取最新一次文档防勒索备份的 manifest.json，把文件覆盖还原到原路径；如果备份之后你正常编辑过文件，这些修改会被备份版本覆盖，请先确认最新备份时间。'),
+        okText: I18n.t('确认还原'),
         cancelText: I18n.t('取消'),
       ),
     );
@@ -5245,10 +5245,10 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     _toolsAlert(
       context,
       Icons.restore_rounded,
-      '文档快照恢复',
+      I18n.t('文档快照恢复'),
       r['success'] == true
           ? '成功还原 ${d['restored'] ?? 0} 个，失败 ${d['failed'] ?? 0} 个\n备份目录：${d['backup_dir'] ?? '-'}\n${d['note'] ?? ''}'
-          : (r['message']?.toString() ?? '恢复失败'),
+          : (r['message']?.toString() ?? I18n.t('恢复失败')),
     );
   }
 
@@ -5256,17 +5256,17 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     final act = await showDialog<String>(
       context: context,
       builder: (ctx) => SimpleDialog(
-        title: const Text('U 盘 autorun 防护', style: TextStyle(fontSize: 16)),
+        title: Text(I18n.t('U 盘 autorun 防护'), style: TextStyle(fontSize: 16)),
         children: [
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
-            child: Text('扫描所有可移动磁盘的 autorun.inf；清理前会把内容备份到配置目录 usb_backup/。',
+            child: Text(I18n.t('扫描所有可移动磁盘的 autorun.inf；清理前会把内容备份到配置目录 usb_backup/。'),
                 style: TextStyle(fontSize: 12, color: Theme.of(ctx).hintColor)),
           ),
-          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'scan'), child: const Text('仅扫描 autorun.inf')),
-          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'clean'), child: const Text('扫描并清理 autorun.inf（先备份）')),
-          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'autoscan'), child: const Text('U 盘快速查杀（扫描可执行/脚本文件）')),
-          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'cancel'), child: const Text('取消')),
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'scan'), child: Text(I18n.t('仅扫描 autorun.inf'))),
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'clean'), child: Text(I18n.t('扫描并清理 autorun.inf（先备份）'))),
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'autoscan'), child: Text(I18n.t('U 盘快速查杀（扫描可执行/脚本文件）'))),
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'cancel'), child: Text(I18n.t('取消'))),
         ],
       ),
     );
@@ -5284,7 +5284,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
         b.writeln('· ${m['file']}  ${((m['threats'] as List?) ?? const []).join('; ')}');
       }
       b.writeln(d['note'] ?? '');
-      _toolsAlert(context, Icons.usb_rounded, 'U 盘快速查杀', b.toString());
+      _toolsAlert(context, Icons.usb_rounded, I18n.t('U 盘快速查杀'), b.toString());
       return;
     }
     final r = await Native.usbGuardAsync(act);
@@ -5294,7 +5294,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     final b = StringBuffer()
       ..writeln('可移动磁盘：${((d['drives'] as List?) ?? const []).join('、')}');
     if (hits.isEmpty) {
-      b.writeln('未发现 autorun.inf');
+      b.writeln(I18n.t('未发现 autorun.inf'));
     } else {
       for (final h in hits.take(10)) {
         final m = (h as Map?)?.cast<String, dynamic>() ?? {};
@@ -5303,7 +5303,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       b.writeln('已清理 ${d['cleaned'] ?? 0} 个，失败 ${d['failed'] ?? 0} 个');
     }
     b.writeln(d['note'] ?? '');
-    _toolsAlert(context, Icons.usb_rounded, 'U 盘 autorun 防护', b.toString());
+    _toolsAlert(context, Icons.usb_rounded, I18n.t('U 盘 autorun 防护'), b.toString());
   }
 
   /// 编辑文件级 HIPS 受保护目录（最多 32 条，需为盘符开头的绝对路径）
@@ -5318,40 +5318,40 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
           var t = ctrl.text.trim();
           while (t.endsWith('\\')) { t = t.substring(0, t.length - 1); }
           if (t.length < 4 || !RegExp(r'^[A-Za-z]:\\').hasMatch(t) || t.contains('*') || t.contains('?') || t.contains('"')) {
-            setS(() => err = '请输入盘符开头的绝对目录，例如 D:\\Work，不支持通配符');
+            setS(() => err = I18n.t('请输入盘符开头的绝对目录，例如 D:\\Work，不支持通配符'));
             return;
           }
-          if (items.contains(t)) { setS(() => err = '该目录已在列表中'); return; }
-          if (items.length >= 32) { setS(() => err = '最多 32 个受保护目录'); return; }
+          if (items.contains(t)) { setS(() => err = I18n.t('该目录已在列表中')); return; }
+          if (items.length >= 32) { setS(() => err = I18n.t('最多 32 个受保护目录')); return; }
           setS(() { items.add(t); ctrl.clear(); err = ''; });
         }
         return AlertDialog(
-          title: const Text('自定义受保护目录', style: TextStyle(fontSize: 16)),
+          title: Text(I18n.t('自定义受保护目录'), style: TextStyle(fontSize: 16)),
           content: SizedBox(
             width: 480,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('这些目录下的写入、删除、重命名、覆盖会被文件级 HIPS 拦截，只读打开不受影响。', style: TextStyle(fontSize: 12)),
+                Text(I18n.t('这些目录下的写入、删除、重命名、覆盖会被文件级 HIPS 拦截，只读打开不受影响。'), style: TextStyle(fontSize: 12)),
                 const SizedBox(height: 8),
                 Row(children: [
                   Expanded(child: TextField(controller: ctrl, decoration: const InputDecoration(hintText: r'D:\Work', isDense: true))),
                   const SizedBox(width: 8),
-                  FilledButton(onPressed: add, child: const Text('添加')),
+                  FilledButton(onPressed: add, child: Text(I18n.t('添加'))),
                 ]),
                 if (err.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text(err, style: const TextStyle(fontSize: 11, color: Colors.orange))),
                 const SizedBox(height: 8),
                 ConstrainedBox(
                   constraints: const BoxConstraints(maxHeight: 200),
                   child: items.isEmpty
-                      ? const Text('（暂无自定义目录）', style: TextStyle(fontSize: 12))
+                      ? Text(I18n.t('（暂无自定义目录）'), style: TextStyle(fontSize: 12))
                       : ListView(shrinkWrap: true, children: [
                           for (final p in items)
                             ListTile(
                               dense: true, contentPadding: EdgeInsets.zero,
                               title: Text(p, style: const TextStyle(fontSize: 12)),
-                              trailing: IconButton(icon: const Icon(Icons.delete_outline_rounded, size: 18), tooltip: '移除', onPressed: () => setS(() { items.remove(p); err = ''; })),
+                              trailing: IconButton(icon: const Icon(Icons.delete_outline_rounded, size: 18), tooltip: I18n.t('移除'), onPressed: () => setS(() { items.remove(p); err = ''; })),
                             ),
                         ]),
                 ),
@@ -5359,8 +5359,8 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
-            FilledButton(onPressed: () => Navigator.pop(ctx, List<String>.from(items)), child: const Text('保存')),
+            TextButton(onPressed: () => Navigator.pop(ctx), child: Text(I18n.t('取消'))),
+            FilledButton(onPressed: () => Navigator.pop(ctx, List<String>.from(items)), child: Text(I18n.t('保存'))),
           ],
         );
       }),
@@ -5376,21 +5376,21 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     final act = await showDialog<String>(
       context: context,
       builder: (ctx) => SimpleDialog(
-        title: const Text('文件保护（内核 HIPS）', style: TextStyle(fontSize: 16)),
+        title: Text(I18n.t('文件保护（内核 HIPS）'), style: TextStyle(fontSize: 16)),
         children: [
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
             child: Text(online
                 ? '驱动在线｜规则${d['enabled'] == true ? '已启用' : '已停用'}｜已拦截 ${d['total_blocked'] ?? 0} 次\n受保护目录：${rules.isEmpty ? '（空）' : rules.join('；')}'
-                : '驱动未加载。安装为测试自签名微过滤驱动，需管理员权限与测试签名模式；默认保护 文档/桌面/图片/公共文档（只读打开不受影响）。',
+                : I18n.t('驱动未加载。安装为测试自签名微过滤驱动，需管理员权限与测试签名模式；默认保护 文档/桌面/图片/公共文档（只读打开不受影响）。'),
                 style: TextStyle(fontSize: 12, color: Theme.of(ctx).hintColor)),
           ),
-          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'rules'), child: const Text('编辑自定义受保护目录')),
-          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'install'), child: const Text('安装并启用（默认文档目录）')),
-          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'enable'), child: const Text('启用已保存规则')),
-          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'disable'), child: const Text('关闭规则（驱动保持加载）')),
-          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'uninstall'), child: const Text('卸载驱动')),
-          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'cancel'), child: const Text('取消')),
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'rules'), child: Text(I18n.t('编辑自定义受保护目录'))),
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'install'), child: Text(I18n.t('安装并启用（默认文档目录）'))),
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'enable'), child: Text(I18n.t('启用已保存规则'))),
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'disable'), child: Text(I18n.t('关闭规则（驱动保持加载）'))),
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'uninstall'), child: Text(I18n.t('卸载驱动'))),
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'cancel'), child: Text(I18n.t('取消'))),
         ],
       ),
     );
@@ -5410,7 +5410,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       r = await Native.fsHipsConfigAsync(jsonEncode({'rules': rules, 'enabled': false}));
     }
     if (!context.mounted) return;
-    _toolsAlert(context, Icons.folder_special_rounded, '文件保护（内核 HIPS）', r['message']?.toString() ?? '操作完成');
+    _toolsAlert(context, Icons.folder_special_rounded, I18n.t('文件保护（内核 HIPS）'), r['message']?.toString() ?? I18n.t('操作完成'));
   }
 
   bool _isIpv4(String s) {
@@ -5432,38 +5432,38 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       builder: (ctx) => StatefulBuilder(builder: (ctx, setS) {
         void add() {
           final t = ctrl.text.trim();
-          if (!_isIpv4(t)) { setS(() => err = '请输入 IPv4 地址，例如 1.2.3.4'); return; }
-          if (items.contains(t)) { setS(() => err = '该 IP 已在列表中'); return; }
-          if (items.length >= 64) { setS(() => err = '最多 64 个拦截 IP'); return; }
+          if (!_isIpv4(t)) { setS(() => err = I18n.t('请输入 IPv4 地址，例如 1.2.3.4')); return; }
+          if (items.contains(t)) { setS(() => err = I18n.t('该 IP 已在列表中')); return; }
+          if (items.length >= 64) { setS(() => err = I18n.t('最多 64 个拦截 IP')); return; }
           setS(() { items.add(t); ctrl.clear(); err = ''; });
         }
         return AlertDialog(
-          title: const Text('内核 WFP 拦截 IP 列表', style: TextStyle(fontSize: 16)),
+          title: Text(I18n.t('内核 WFP 拦截 IP 列表'), style: TextStyle(fontSize: 16)),
           content: SizedBox(
             width: 440,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('命中列表的 IPv4 出站连接会在内核 ALE_AUTH_CONNECT 层被直接阻止。', style: TextStyle(fontSize: 12)),
+                Text(I18n.t('命中列表的 IPv4 出站连接会在内核 ALE_AUTH_CONNECT 层被直接阻止。'), style: TextStyle(fontSize: 12)),
                 const SizedBox(height: 8),
                 Row(children: [
                   Expanded(child: TextField(controller: ctrl, decoration: const InputDecoration(hintText: '1.2.3.4', isDense: true))),
                   const SizedBox(width: 8),
-                  FilledButton(onPressed: add, child: const Text('添加')),
+                  FilledButton(onPressed: add, child: Text(I18n.t('添加'))),
                 ]),
                 if (err.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text(err, style: const TextStyle(fontSize: 11, color: Colors.orange))),
                 const SizedBox(height: 8),
                 ConstrainedBox(
                   constraints: const BoxConstraints(maxHeight: 200),
                   child: items.isEmpty
-                      ? const Text('（暂无拦截 IP）', style: TextStyle(fontSize: 12))
+                      ? Text(I18n.t('（暂无拦截 IP）'), style: TextStyle(fontSize: 12))
                       : ListView(shrinkWrap: true, children: [
                           for (final ip in items)
                             ListTile(
                               dense: true, contentPadding: EdgeInsets.zero,
                               title: Text(ip, style: const TextStyle(fontSize: 12)),
-                              trailing: IconButton(icon: const Icon(Icons.delete_outline_rounded, size: 18), tooltip: '移除', onPressed: () => setS(() { items.remove(ip); err = ''; })),
+                              trailing: IconButton(icon: const Icon(Icons.delete_outline_rounded, size: 18), tooltip: I18n.t('移除'), onPressed: () => setS(() { items.remove(ip); err = ''; })),
                             ),
                         ]),
                 ),
@@ -5471,8 +5471,8 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
-            FilledButton(onPressed: () => Navigator.pop(ctx, List<String>.from(items)), child: const Text('保存')),
+            TextButton(onPressed: () => Navigator.pop(ctx), child: Text(I18n.t('取消'))),
+            FilledButton(onPressed: () => Navigator.pop(ctx, List<String>.from(items)), child: Text(I18n.t('保存'))),
           ],
         );
       }),
@@ -5488,21 +5488,21 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     final act = await showDialog<String>(
       context: context,
       builder: (ctx) => SimpleDialog(
-        title: const Text('内核 WFP 网络拦截驱动', style: TextStyle(fontSize: 16)),
+        title: Text(I18n.t('内核 WFP 网络拦截驱动'), style: TextStyle(fontSize: 16)),
         children: [
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
             child: Text(
               online
                   ? '驱动在线 ${d['driver_version'] ?? ''}｜已拦截 ${d['total_blocked'] ?? 0} 次｜黑名单 ${d['ip_count'] ?? ips.length} 个\nIP：${ips.isEmpty ? '（空）' : ips.join('、')}'
-                  : '驱动未加载。安装为测试自签名 WFP 内核驱动，需管理员权限与测试签名模式；未加载时也可先保存 IP 黑名单。',
+                  : I18n.t('驱动未加载。安装为测试自签名 WFP 内核驱动，需管理员权限与测试签名模式；未加载时也可先保存 IP 黑名单。'),
               style: TextStyle(fontSize: 12, color: Theme.of(ctx).hintColor),
             ),
           ),
-          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'rules'), child: const Text('编辑拦截 IP 黑名单')),
-          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'install'), child: const Text('安装并加载内核 WFP 驱动')),
-          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'uninstall'), child: const Text('卸载内核 WFP 驱动')),
-          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'cancel'), child: const Text('取消')),
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'rules'), child: Text(I18n.t('编辑拦截 IP 黑名单'))),
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'install'), child: Text(I18n.t('安装并加载内核 WFP 驱动'))),
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'uninstall'), child: Text(I18n.t('卸载内核 WFP 驱动'))),
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'cancel'), child: Text(I18n.t('取消'))),
         ],
       ),
     );
@@ -5518,7 +5518,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       r = await Native.wfpDriverAsync('uninstall');
     }
     if (!context.mounted) return;
-    _toolsAlert(context, Icons.lan_rounded, '内核 WFP 网络拦截', r['message']?.toString() ?? '操作完成');
+    _toolsAlert(context, Icons.lan_rounded, I18n.t('内核 WFP 网络拦截'), r['message']?.toString() ?? I18n.t('操作完成'));
   }
 
   Future<void> _elamPanel(BuildContext context) async {
@@ -5530,7 +5530,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     final act = await showDialog<String>(
       context: context,
       builder: (ctx) => SimpleDialog(
-        title: const Text('ELAM 早期启动防护', style: TextStyle(fontSize: 16)),
+        title: Text(I18n.t('ELAM 早期启动防护'), style: TextStyle(fontSize: 16)),
         children: [
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
@@ -5541,16 +5541,16 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
               style: TextStyle(fontSize: 12, color: Theme.of(ctx).hintColor),
             ),
           ),
-          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'install'), child: const Text('安装为 boot 启动驱动（重启生效）')),
-          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'uninstall'), child: const Text('卸载 ELAM 驱动')),
-          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'cancel'), child: const Text('取消')),
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'install'), child: Text(I18n.t('安装为 boot 启动驱动（重启生效）'))),
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'uninstall'), child: Text(I18n.t('卸载 ELAM 驱动'))),
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'cancel'), child: Text(I18n.t('取消'))),
         ],
       ),
     );
     if (act == null || act == 'cancel' || !context.mounted) return;
     final r = await Native.elamDriverAsync(act);
     if (!context.mounted) return;
-    _toolsAlert(context, Icons.verified_user_rounded, 'ELAM 早期启动防护', r['message']?.toString() ?? '操作完成');
+    _toolsAlert(context, Icons.verified_user_rounded, I18n.t('ELAM 早期启动防护'), r['message']?.toString() ?? I18n.t('操作完成'));
   }
 
   Future<void> _netBlock(BuildContext context) async {
@@ -5558,20 +5558,21 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     final act = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('网络访问拦截（WFP / Windows 防火墙）', style: TextStyle(fontSize: 16)),
+        title: Text(I18n.t('网络访问拦截（WFP / Windows 防火墙）'), style: TextStyle(fontSize: 16)),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('输入要拦截的 exe 完整路径或远程 IP 地址；规则为出站阻止、全部网络配置文件生效。', style: TextStyle(fontSize: 12)),
+            Text(I18n.t('输入要拦截的 exe 完整路径或远程 IP 地址；规则为出站阻止、全部网络配置文件生效。'), style: TextStyle(fontSize: 12)),
             const SizedBox(height: 8),
-            TextField(controller: ctrl, decoration: const InputDecoration(hintText: r'C:\Program Files\App\app.exe 或 1.2.3.4', isDense: true)),
+            TextField(controller: ctrl, decoration: InputDecoration(hintText: I18n.t('C:\\Program Files\\App\\app.exe 或 1.2.3.4'), isDense: true),
+            ),
           ],
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, 'cancel'), child: const Text('取消')),
-          TextButton(onPressed: () => Navigator.pop(ctx, 'unblock'), child: const Text('解除拦截')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, 'block'), child: const Text('添加拦截')),
+          TextButton(onPressed: () => Navigator.pop(ctx, 'cancel'), child: Text(I18n.t('取消'))),
+          TextButton(onPressed: () => Navigator.pop(ctx, 'unblock'), child: Text(I18n.t('解除拦截'))),
+          FilledButton(onPressed: () => Navigator.pop(ctx, 'block'), child: Text(I18n.t('添加拦截'))),
         ],
       ),
     );
@@ -5581,8 +5582,8 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     final r = await Native.netBlockAsync(jsonEncode({'action': act, 'target': target}));
     if (!context.mounted) return;
     final d = (r['data'] as Map?)?.cast<String, dynamic>() ?? {};
-    _toolsAlert(context, Icons.security_rounded, '网络访问拦截',
-        r['success'] == true ? '${r['message'] ?? ''}\n规则名：${d['name'] ?? '-'}\n类型：${d['kind'] == 'ip' ? 'IP 地址' : '程序路径'}' : (r['message']?.toString() ?? '操作失败'));
+    _toolsAlert(context, Icons.security_rounded, I18n.t('网络访问拦截'),
+        r['success'] == true ? '${r['message'] ?? ''}\n规则名：${d['name'] ?? '-'}\n类型：${d['kind'] == 'ip' ? 'IP 地址' : '程序路径'}' : (r['message']?.toString() ?? I18n.t('操作失败')));
   }
 
   /// 动态资源最大级压缩
@@ -5601,9 +5602,9 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       context: context,
       builder: (_) => QDialog(
         icon: Icons.compress_rounded,
-        title: 'QW 安全电脑管家 · 资源压缩',
-        body: '一次性压工作集、清临时文件、降低优先级并绑全核。',
-        okText: '知道了',
+        title: I18n.t('QW 安全电脑管家 · 资源压缩'),
+        body: I18n.t('一次性压工作集、清临时文件、降低优先级并绑全核。'),
+        okText: I18n.t('知道了'),
         child: SelectableText(body.toString(), style: const TextStyle(fontSize: 12, height: 1.6)),
       ),
     );
@@ -5619,9 +5620,9 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       context: context,
       builder: (_) => QDialog(
         icon: Icons.hub_rounded,
-        title: 'QW 安全电脑管家 · 多核调度',
-        body: '把当前进程调度绑到全部逻辑处理器，扫描引擎按逻辑核数并行。',
-        okText: '知道了',
+        title: I18n.t('QW 安全电脑管家 · 多核调度'),
+        body: I18n.t('把当前进程调度绑到全部逻辑处理器，扫描引擎按逻辑核数并行。'),
+        okText: I18n.t('知道了'),
         child: SelectableText(body, style: const TextStyle(fontSize: 12, height: 1.6)),
       ),
     );
@@ -5646,9 +5647,9 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       context: context,
       builder: (_) => QDialog(
         icon: Icons.developer_mode_rounded,
-        title: 'QW 安全电脑管家 · CPU 指令集',
-        body: '直接读 CPUID，不改系统、不装驱动。',
-        okText: '知道了',
+        title: I18n.t('QW 安全电脑管家 · CPU 指令集'),
+        body: I18n.t('直接读 CPUID，不改系统、不装驱动。'),
+        okText: I18n.t('知道了'),
         child: SelectableText(
           body.toString(),
           style: const TextStyle(fontSize: 12, height: 1.6),
@@ -5674,14 +5675,14 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       ..writeln('单核耗时：${d['single_ms']} ms')
       ..writeln('多核耗时：${d['multi_ms']} ms')
       ..writeln()
-      ..writeln('跑的是固定整数负载，同一台机器重复跑误差很小。');
+      ..writeln(I18n.t('跑的是固定整数负载，同一台机器重复跑误差很小。'));
     await showDialog<void>(
       context: context,
       builder: (_) => QDialog(
         icon: Icons.speed_rounded,
-        title: 'QW 安全电脑管家 · CPU 跑分',
-        body: '固定整数负载基准，只跑一次性计算，不改系统。',
-        okText: '知道了',
+        title: I18n.t('QW 安全电脑管家 · CPU 跑分'),
+        body: I18n.t('固定整数负载基准，只跑一次性计算，不改系统。'),
+        okText: I18n.t('知道了'),
         child: SelectableText(
           body.toString(),
           style: const TextStyle(fontSize: 12, height: 1.6),
@@ -5708,8 +5709,8 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       builder: (_) => QDialog(
         icon: Icons.memory_rounded,
         title: 'QW 安全电脑管家 · $title',
-        body: '只读检测，不会修改系统。',
-        okText: '知道了',
+        body: I18n.t('只读检测，不会修改系统。'),
+        okText: I18n.t('知道了'),
         child: Container(
           width: double.infinity,
           constraints: const BoxConstraints(maxHeight: 420),
@@ -5741,10 +5742,9 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       context: context,
       builder: (ctx) => QDialog(
         icon: Icons.delete_forever_rounded,
-        title: 'QW 安全电脑管家 · 文件粉碎机',
-        body: '把要粉碎的文件或文件夹路径粘进来，一行一个。\n'
-            '会先清只读属性并解除占用，再随机多遍覆写（随机 / 0xFF / 0x00），最后改名截断并删除。',
-        okText: '下一步',
+        title: I18n.t('QW 安全电脑管家 · 文件粉碎机'),
+        body: '${I18n.t('把要粉碎的文件或文件夹路径粘进来，一行一个。')}\n${I18n.t('会先清只读属性并解除占用，再随机多遍覆写（随机 / 0xFF / 0x00），最后改名截断并删除。')}',
+        okText: I18n.t('下一步'),
         cancelText: I18n.t('取消'),
         child: Padding(
           padding: const EdgeInsets.only(top: 12),
@@ -5764,8 +5764,8 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
             child: TextField(
               controller: ctrl,
               maxLines: 4,
-              decoration: const InputDecoration(
-                hintText: '一行一个路径，也可以直接把文件 / 文件夹拖进来',
+              decoration: InputDecoration(
+                hintText: I18n.t('一行一个路径，也可以直接把文件 / 文件夹拖进来'),
                 isDense: true,
               ),
             ),
@@ -5790,22 +5790,22 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       context: context,
       builder: (_) => QDialog(
         icon: Icons.warning_amber_rounded,
-        title: '粉碎后很难恢复',
+        title: I18n.t('粉碎后很难恢复'),
         body: '粉碎会覆写文件内容。即便拿专业的数据恢复工具来，也很难把它捞回来。\n\n'
             '确定要粉碎这 ${paths.length} 项吗？',
-        okText: '确定',
+        okText: I18n.t('确定'),
         cancelText: I18n.t('取消'),
       ),
     );
     if (sure != true || !context.mounted) return;
-    if (!await strictAuth(context, '使用文件粉碎机')) return;
+    if (!await strictAuth(context, I18n.t('使用文件粉碎机'))) return;
 
     final r = Api.shredderRun(paths);
     _toast(
       context,
       r['success'] == true
           ? '已粉碎 ${r['data']['files']} 个文件，释放 ${_size((r['data']['bytes'] as num?) ?? 0)}'
-          : (r['message']?.toString() ?? '粉碎失败'),
+          : (r['message']?.toString() ?? I18n.t('粉碎失败')),
     );
   }
 
@@ -5817,14 +5817,14 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
   ) {
     showDialog<void>(
       context: context,
-      builder: (_) => QDialog(icon: icon, title: title, body: body, okText: '知道了'),
+      builder: (_) => QDialog(icon: icon, title: title, body: body, okText: I18n.t('知道了')),
     );
   }
 
   Future<void> _popupBlocker(BuildContext context) async {
     final scan = Api.popupBlocker(false);
     if (scan['success'] != true) {
-      _toast(context, scan['message']?.toString() ?? '扫描失败');
+      _toast(context, scan['message']?.toString() ?? I18n.t('扫描失败'));
       return;
     }
     final data = (scan['data'] as Map?)?.cast<String, dynamic>() ?? {};
@@ -5832,7 +5832,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
         .map((e) => (e as Map).cast<String, dynamic>())
         .toList();
     if (wins.isEmpty) {
-      _toast(context, '未发现可疑广告弹窗');
+      _toast(context, I18n.t('未发现可疑广告弹窗'));
       return;
     }
     final ok = await showDialog<bool>(
@@ -5841,7 +5841,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
         icon: Icons.block_rounded,
         title: '发现 ${wins.length} 个可疑弹窗',
         body: wins.map((w) => '· ${w['title']}').take(8).join('\n'),
-        okText: '全部关闭',
+        okText: I18n.t('全部关闭'),
         cancelText: I18n.t('取消'),
       ),
     );
@@ -5851,7 +5851,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       context,
       r['success'] == true
           ? '已关闭 ${r['data']['closed']} 个弹窗'
-          : (r['message']?.toString() ?? '关闭失败'),
+          : (r['message']?.toString() ?? I18n.t('关闭失败')),
     );
   }
 
@@ -5860,10 +5860,9 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       context: context,
       builder: (_) => QDialog(
         icon: Icons.wifi_off_rounded,
-        title: '断网修复',
-        body: '将刷新 DNS、清空 ARP、重置 WinHTTP 代理、Winsock 与 TCP/IP 栈，并重新获取 IP。'
-            '\n部分改动重启后完全生效。',
-        okText: '开始修复',
+        title: I18n.t('断网修复'),
+        body: '${I18n.t('将刷新 DNS、清空 ARP、重置 WinHTTP 代理、Winsock 与 TCP/IP 栈，并重新获取 IP。')}\n${I18n.t('部分改动重启后完全生效。')}',
+        okText: I18n.t('开始修复'),
         cancelText: I18n.t('取消'),
       ),
     );
@@ -5876,12 +5875,12 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     _toolsAlert(
       context,
       Icons.wifi_off_rounded,
-      '断网修复结果',
+      I18n.t('断网修复结果'),
       r['success'] == true
           ? acts
               .map((a) => '${a['ok'] == true ? '✓' : '✗'} ${a['id']}${(a['note'] ?? '') == '' ? '' : '（${a['note']}）'}')
               .join('\n')
-          : (r['message']?.toString() ?? '修复失败'),
+          : (r['message']?.toString() ?? I18n.t('修复失败')),
     );
   }
 
@@ -5889,7 +5888,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     final r = await Api.vulnScan();
     if (!context.mounted) return;
     if (r['success'] != true) {
-      _toast(context, r['message']?.toString() ?? '扫描失败');
+      _toast(context, r['message']?.toString() ?? I18n.t('扫描失败'));
       return;
     }
     final d = (r['data'] as Map?)?.cast<String, dynamic>() ?? {};
@@ -5898,7 +5897,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
         .toList();
     final risky = items.where((e) => e['status'] != 'pass').toList();
     final lines = risky.isEmpty
-        ? ['未发现明显漏洞或可加固项。']
+        ? [I18n.t('未发现明显漏洞或可加固项。')]
         : risky
             .take(10)
             .map((e) => '· [${e['severity']}] ${e['name']}：${e['detail']}')
@@ -5923,9 +5922,9 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
         child: LiquidGlass(
           radius: 28,
           padding: const EdgeInsets.all(26),
-          child: const ScanFx(
-            stage: '正在扫描运行库',
-            detail: '核对 VC++ 运行时可再发行包 / DirectX 组件',
+          child: ScanFx(
+            stage: I18n.t('正在扫描运行库'),
+            detail: I18n.t('核对 VC++ 运行时可再发行包 / DirectX 组件'),
             size: 168,
           ),
         ),
@@ -5935,7 +5934,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
     await overlay;
     if (scan['success'] != true) {
-      _toast(context, scan['message']?.toString() ?? '扫描失败');
+      _toast(context, scan['message']?.toString() ?? I18n.t('扫描失败'));
       return;
     }
     final data =
@@ -5968,30 +5967,30 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     final dxCnt = (data['dx_data_missing'] as num?)?.toInt() ?? 0;
     final dxReady = data['dx_data_ready'] == true;
     final dxLine = !dxReady
-        ? 'DirectX Repair 清单比对：数据包不在，跳过这一重'
+        ? I18n.t('DirectX Repair 清单比对：数据包不在，跳过这一重')
         : (dxCnt == 0
-            ? 'DirectX Repair 清单比对：组件齐全'
+            ? I18n.t('DirectX Repair 清单比对：组件齐全')
             : 'DirectX Repair 清单比对：缺 $dxCnt 个（32 位 ${dx32.length} / 64 位 ${dx64.length}）');
 
     final body = '本机情况：\n$buf\n'
         '${missing.isEmpty ? '一项都不缺。' : '缺 ${missing.length} 项：${missing.join('、')}'}\n\n'
         '$dxLine\n\n'
-        '内置修复组件：随包自带，${(vcInfo?['verified'] == true && dxInfo?['verified'] == true) ? '校验通过' : '校验中'}，'
-        '缺什么补什么，不重复安装。';
+        '内置修复组件：随包自带，${(vcInfo?['verified'] == true && dxInfo?['verified'] == true) ? '校验通过' : '校验中'}，' +
+        I18n.t('缺什么补什么，不重复安装。');
 
     final go = await showDialog<bool>(
       context: context,
       builder: (ctx) => QDialog(
         icon: Icons.build_circle_rounded,
-        title: 'QW 安全电脑管家 · 运行库补全',
+        title: I18n.t('QW 安全电脑管家 · 运行库补全'),
         body: body,
-        okText: '开始修复',
-        cancelText: '先不修',
+        okText: I18n.t('开始修复'),
+        cancelText: I18n.t('先不修'),
         onOk: () => Navigator.of(ctx).pop(true),
       ),
     );
     if (go != true || !context.mounted) return;
-    if (!await strictAuth(context, '使用运行库补全')) return;
+    if (!await strictAuth(context, I18n.t('使用运行库补全'))) return;
 
     const dxKeys = ['dx9', 'xinput', 'd3dcompiler'];
     final needDx = items.any(
@@ -6005,7 +6004,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     final started = Api.runtimeFix(mode);
     if (started['success'] != true) {
       if (context.mounted) {
-        _toast(context, started['message']?.toString() ?? '启动失败');
+        _toast(context, started['message']?.toString() ?? I18n.t('启动失败'));
       }
       return;
     }
@@ -6016,7 +6015,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       barrierDismissible: false,
       builder: (ctx) {
         Timer? timer;
-        var stage = '正在准备…';
+        var stage = I18n.t('正在准备…');
         var tail = '';
         var done = false;
         var good = false;
@@ -6036,9 +6035,9 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
               if (!ctx2.mounted) return;
               setSt(() {
                 if (running) {
-                  stage = tool.isEmpty ? '正在准备…' : '正在跑 $tool';
+                  stage = tool.isEmpty ? I18n.t('正在准备…') : '正在跑 $tool';
                 } else if (finished) {
-                  stage = okRun ? '修复完成' : '跑完了，退出码 $code';
+                  stage = okRun ? I18n.t('修复完成') : '跑完了，退出码 $code';
                 }
                 tail = d['log_tail']?.toString() ?? tail;
                 done = finished;
@@ -6056,11 +6055,11 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
               icon: done
                   ? (good ? Icons.check_circle_rounded : Icons.info_rounded)
                   : Icons.hourglass_bottom_rounded,
-              title: 'QW 安全电脑管家 · 运行库补全',
+              title: I18n.t('QW 安全电脑管家 · 运行库补全'),
               body: done
                   ? (good
-                      ? '补全流程跑完了，建议重启一次让新装上的运行库生效。'
-                      : '流程跑完了但退出码不是 0，多半是没给管理员权限，或者被别的安全软件拦了。')
+                      ? I18n.t('补全流程跑完了，建议重启一次让新装上的运行库生效。')
+                      : I18n.t('流程跑完了但退出码不是 0，多半是没给管理员权限，或者被别的安全软件拦了。'))
                   : '$stage\n\n这一步交给内置工具自己做，不用管它。',
               child: tail.trim().isEmpty
                   ? const SizedBox.shrink()
@@ -6085,8 +6084,8 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
                         ),
                       ),
                     ),
-              okText: done ? '知道了' : '收起',
-              cancelText: done ? '关闭' : null,
+              okText: done ? I18n.t('知道了') : I18n.t('收起'),
+              cancelText: done ? I18n.t('关闭') : null,
               onOk: () {
                 timer?.cancel();
                 Navigator.of(ctx2).pop();
@@ -6168,7 +6167,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
             title: I18n.t('tools'),
             subtitle: I18n.lang == 'en'
                 ? 'More utilities will be added'
-                : '系统小工具按需接入，全部带 QW 前缀',
+                : I18n.t('系统小工具按需接入，全部带 QW 前缀'),
           ),
           const SizedBox(height: 14),
           Container(
@@ -6191,8 +6190,8 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
                 Expanded(
                   child: TextField(
                     controller: _search,
-                    decoration: const InputDecoration(
-                      hintText: '搜工具名或用途',
+                    decoration: InputDecoration(
+                      hintText: I18n.t('搜工具名或用途'),
                       border: InputBorder.none,
                       isDense: true,
                     ),
@@ -6216,7 +6215,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
             child: list.isEmpty
                 ? Center(
                     child: Text(
-                      '没找到这个工具',
+                      I18n.t('没找到这个工具'),
                       style: TextStyle(
                         fontSize: 12.5,
                         color: isDark ? Colors.white38 : Colors.black45,
@@ -6278,7 +6277,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
           const SizedBox(height: 10),
           Center(
             child: Text(
-              '新功能陆续推送，敬请期待',
+              I18n.t('新功能陆续推送，敬请期待'),
               style: TextStyle(
                 fontSize: 11,
                 color: isDark ? Colors.white30 : Colors.black.withOpacity(0.3),
@@ -7303,7 +7302,7 @@ class _SettingsPageState extends State<SettingsPage> {
                         cancelText: I18n.t('取消'),
                         child: TextField(
                           controller: ctrl,
-                          decoration: const InputDecoration(
+                          decoration: InputDecoration(
                             hintText: r'C:\Windows\Fonts\simhei.ttf',
                             isDense: true,
                           ),
@@ -8639,7 +8638,7 @@ class _SettingsPageState extends State<SettingsPage> {
           Expanded(
             child: TextField(
               controller: ctrl,
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 hintText: 'owner/repo',
                 isDense: true,
               ),
