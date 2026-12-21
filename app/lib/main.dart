@@ -154,6 +154,7 @@ Future<void> main(List<String> args) async {
       (a) => a.startsWith('--dir='),
       orElse: () => '',
     );
+    I18n.lang = await AppSettings.lang();
     await _setupWindow(silent: silent);
     runApp(
       SetupApp(
@@ -182,6 +183,7 @@ Future<void> main(List<String> args) async {
         (a) => a.startsWith('--dir='),
         orElse: () => '',
       );
+      I18n.lang = await AppSettings.lang();
       await _setupWindow(silent: silent);
       runApp(
         SetupApp(
@@ -194,6 +196,7 @@ Future<void> main(List<String> args) async {
       return;
     }
     if (exeName.contains('uninstall')) {
+      I18n.lang = await AppSettings.lang();
       await _setupWindow();
       runApp(const SetupApp(uninstall: true));
       return;

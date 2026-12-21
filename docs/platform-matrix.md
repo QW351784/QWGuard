@@ -77,6 +77,10 @@ macOS：`app/macos/Runner/Info.plist` 增加 `FLTEnableImpeller=true`。
 - 清理脚本记录 `qwguard_cleanup.log`，等待 2 秒后循环删除被锁的 `QWGuard.exe`、DLL 与安装目录，并保留 RunOnce 兜底。
 - 最新 `cc334c2`：`build-windows-task4` run `50657205441` 成功；`test-installer-task4` run `50659381549` 成功，卸载后目录与注册表均已清空，日志确认 `spawned pid`、`start`、`exists=False`。
 
+## 安装器多语言
+
+安装器/卸载器全部界面文案已接入 `I18n.ts`：支持简体中文、繁體中文、English、日本語、한국어 五套语言包；安装器启动时按系统区域自动选择（与主程序共用 `AppSettings.lang()` 偏好），安装/卸载耗时阶段的中文原始进度也会映射到当前语言显示。
+
 ## 下一步
 
 1. 第 4 项：真实 Windows 10/11 GPU 机器验证 `render-backend.txt=d3d12`、Impeller D3D12 窗口可创建、应用存活。
