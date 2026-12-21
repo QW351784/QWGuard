@@ -1029,13 +1029,13 @@ class _ScanPageState extends State<ScanPage> {
   int _wlCount = 0;
   Map<String, dynamic> _rules = {};
   // 扫描动效的实时数据（每次轮询刷新）
-  String _stage = '正在启动查杀引擎';
+  String _stage = I18n.t('正在启动查杀引擎');
   final ValueNotifier<ScanFxData> _fx = ValueNotifier(
-    const ScanFxData(stage: '正在启动查杀引擎'),
+    ScanFxData(stage: I18n.t('正在启动查杀引擎')),
   );
   // 硬件虚拟化探测 + 查杀网络驱动器 / 云查杀开关
   bool _virtSupported = false;
-  String _virtText = '检测中…';
+  String _virtText = I18n.t('检测中…');
   bool _scanNetDrives = false;
   bool _cloudScan = true;
 
@@ -1089,8 +1089,8 @@ class _ScanPageState extends State<ScanPage> {
         setState(() {
           _virtSupported = d['supported'] == true;
           _virtText = _virtSupported
-              ? '支持（${d['virt'] ?? '硬件虚拟化'}）'
-              : '不支持 / 未检测到';
+              ? I18n.ts('支持（{v}）', {'v': '${d['virt'] ?? I18n.t('硬件虚拟化')}'})
+              : I18n.t('不支持 / 未检测到');
         });
       }
     } catch (_) {}
@@ -1109,7 +1109,7 @@ class _ScanPageState extends State<ScanPage> {
   Future<void> _setScanOpt(String key, bool v) async {
     final r = Api.securitySet(key, v);
     if (r['success'] != true && mounted) {
-      _toastScan('保存失败：${r['message'] ?? '-'}');
+      _toastScan(I18n.ts('保存失败：{msg}', {'msg': '${r['message'] ?? '-'}'}));
     }
   }
 
@@ -1127,7 +1127,7 @@ class _ScanPageState extends State<ScanPage> {
     var pyasSet = d['cloud_pyas_key_set'] == true;
     var genericSet = d['cloud_generic_key_set'] == true;
     var privateSecretSet = d['cloud_private_secret_set'] == true;
-    var msg = '只发送 SHA-256 哈希，不发文件名、路径和文件内容；多源模式会分别发往已配置的服务商，结果缓存 24 小时。';
+    var msg = I18n.t('只发送 SHA-256 哈希，不发文件名、路径和文件内容；多源模式会分别发往已配置的服务商，结果缓存 24 小时。');
     final epCtrl = TextEditingController(text: d['cloud_endpoint']?.toString() ?? '');
     final keyCtrl = TextEditingController();
     final vtCtrl = TextEditingController();
@@ -1144,25 +1144,25 @@ class _ScanPageState extends State<ScanPage> {
         Future<void> save(String k, Object v) async {
           final r = Api.securitySet(k, v);
           if (r['success'] != true && ctx.mounted) {
-            setS(() => msg = '保存失败：${r['message'] ?? '-'}');
+            setS(() => msg = I18n.ts('保存失败：{msg}', {'msg': '${r['message'] ?? '-'}'}));
           }
         }
         return AlertDialog(
-          title: const Text('云查杀设置', style: TextStyle(fontSize: 16)),
+          title: Text(I18n.t('云查杀设置'), style: TextStyle(fontSize: 16)),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('服务商', style: TextStyle(fontSize: 12)),
+                Text(I18n.t('服务商'), style: TextStyle(fontSize: 12)),
                 DropdownButton<String>(
                   value: provider,
                   isExpanded: true,
-                  items: const [
+                  items: [
                     DropdownMenuItem(value: 'virustotal', child: Text('VirusTotal v3（/files/{sha256}）', style: TextStyle(fontSize: 12))),
-                    DropdownMenuItem(value: 'pyas', child: Text('PYAS 云查杀（/api/report/{sha256}）', style: TextStyle(fontSize: 12))),
-                    DropdownMenuItem(value: 'generic', child: Text('通用 HTTP 接口（{endpoint}/{sha256}）', style: TextStyle(fontSize: 12))),
-                    DropdownMenuItem(value: 'private', child: Text('私有云协议（POST /api/v1/query + HMAC-SHA256）', style: TextStyle(fontSize: 12))),
+                    DropdownMenuItem(value: 'pyas', child: Text(I18n.t('PYAS 云查杀（/api/report/{sha256}）'), style: TextStyle(fontSize: 12))),
+                    DropdownMenuItem(value: 'generic', child: Text(I18n.t('通用 HTTP 接口（{endpoint}/{sha256}）'), style: TextStyle(fontSize: 12))),
+                    DropdownMenuItem(value: 'private', child: Text(I18n.t('私有云协议（POST /api/v1/query + HMAC-SHA256）'), style: TextStyle(fontSize: 12))),
                   ],
                   onChanged: (v) async {
                     if (v == null) return;
@@ -1173,8 +1173,8 @@ class _ScanPageState extends State<ScanPage> {
                 SwitchListTile(
                   dense: true,
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('统一云查杀（多源聚合）', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-                  subtitle: const Text('合并 PYAS + VirusTotal + 通用接口 + 私有云；多源一致才直接判毒，分歧降为可疑。私有云支持自建/兼容网关的 HMAC-SHA256 协议。', style: TextStyle(fontSize: 10.5, height: 1.25)),
+                  title: Text(I18n.t('统一云查杀（多源聚合）'), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                  subtitle: Text(I18n.t('合并 PYAS + VirusTotal + 通用接口 + 私有云；多源一致才直接判毒，分歧降为可疑。私有云支持自建/兼容网关的 HMAC-SHA256 协议。'), style: TextStyle(fontSize: 10.5, height: 1.25)),
                   value: multi,
                   onChanged: (v) async {
                     setS(() => multi = v);
@@ -1185,27 +1185,27 @@ class _ScanPageState extends State<ScanPage> {
                   TextField(
                     controller: vtCtrl,
                     obscureText: true,
-                    decoration: InputDecoration(labelText: vtSet ? 'VirusTotal Key（已设置，留空不变）' : 'VirusTotal API Key', isDense: true),
+                    decoration: InputDecoration(labelText: vtSet ? I18n.t('VirusTotal Key（已设置，留空不变）') : 'VirusTotal API Key', isDense: true),
                     style: const TextStyle(fontSize: 12),
                   ),
                   const SizedBox(height: 6),
                   TextField(
                     controller: pyasCtrl,
                     obscureText: true,
-                    decoration: InputDecoration(labelText: pyasSet ? 'PYAS Key（已设置，留空不变）' : 'PYAS API Key', isDense: true),
+                    decoration: InputDecoration(labelText: pyasSet ? I18n.t('PYAS Key（已设置，留空不变）') : 'PYAS API Key', isDense: true),
                     style: const TextStyle(fontSize: 12),
                   ),
                   const SizedBox(height: 6),
                   TextField(
                     controller: gEpCtrl,
-                    decoration: const InputDecoration(labelText: '通用接口地址（可选，{hash} 模板）', isDense: true),
+                    decoration: InputDecoration(labelText: I18n.t('通用接口地址（可选，{hash} 模板）'), isDense: true),
                     style: const TextStyle(fontSize: 12),
                   ),
                   const SizedBox(height: 6),
                   TextField(
                     controller: gKeyCtrl,
                     obscureText: true,
-                    decoration: InputDecoration(labelText: genericSet ? '通用接口 Key（已设置，留空不变）' : '通用接口 Key（可选）', isDense: true),
+                    decoration: InputDecoration(labelText: genericSet ? I18n.t('通用接口 Key（已设置，留空不变）') : I18n.t('通用接口 Key（可选）'), isDense: true),
                     style: const TextStyle(fontSize: 12),
                   ),
                   const SizedBox(height: 6),
@@ -1214,7 +1214,7 @@ class _ScanPageState extends State<ScanPage> {
                   TextField(
                     controller: privSecretCtrl,
                     obscureText: true,
-                    decoration: InputDecoration(labelText: privateSecretSet ? 'HMAC 签名密钥（已设置，留空不变）' : 'HMAC 签名密钥（留空用 API Key）', isDense: true),
+                    decoration: InputDecoration(labelText: privateSecretSet ? I18n.t('HMAC 签名密钥（已设置，留空不变）') : I18n.t('HMAC 签名密钥（留空用 API Key）'), isDense: true),
                     style: const TextStyle(fontSize: 12),
                   ),
                   const SizedBox(height: 6),
@@ -1222,7 +1222,7 @@ class _ScanPageState extends State<ScanPage> {
                 const SizedBox(height: 6),
                 TextField(
                   controller: epCtrl,
-                  decoration: const InputDecoration(labelText: '接口地址（留空用服务商默认）', isDense: true),
+                  decoration: InputDecoration(labelText: I18n.t('接口地址（留空用服务商默认）'), isDense: true),
                   style: const TextStyle(fontSize: 12),
                   onSubmitted: (v) => save('cloud_endpoint', v.trim()),
                 ),
@@ -1230,22 +1230,22 @@ class _ScanPageState extends State<ScanPage> {
                 TextField(
                   controller: keyCtrl,
                   obscureText: true,
-                  decoration: InputDecoration(labelText: keySet ? 'API Key（已设置，留空不变）' : 'API Key', isDense: true),
+                  decoration: InputDecoration(labelText: keySet ? I18n.t('API Key（已设置，留空不变）') : 'API Key', isDense: true),
                   style: const TextStyle(fontSize: 12),
                   onSubmitted: (v) {
                     if (v.trim().isNotEmpty) save('cloud_api_key', v.trim());
                   },
                 ),
                 const SizedBox(height: 6),
-                const Text('查询范围', style: TextStyle(fontSize: 12)),
+                Text(I18n.t('查询范围'), style: TextStyle(fontSize: 12)),
                 DropdownButton<String>(
                   value: scope,
                   isExpanded: true,
-                  items: const [
-                    DropdownMenuItem(value: 'executables', child: Text('仅 PE 可执行文件（默认）', style: TextStyle(fontSize: 12))),
-                    DropdownMenuItem(value: 'suspicious', child: Text('仅本地引擎判可疑的文件', style: TextStyle(fontSize: 12))),
-                    DropdownMenuItem(value: 'all', child: Text('全部文件（仍只发哈希）', style: TextStyle(fontSize: 12))),
-                    DropdownMenuItem(value: 'off', child: Text('关闭查询（保留配置）', style: TextStyle(fontSize: 12))),
+                  items: [
+                    DropdownMenuItem(value: 'executables', child: Text(I18n.t('仅 PE 可执行文件（默认）'), style: TextStyle(fontSize: 12))),
+                    DropdownMenuItem(value: 'suspicious', child: Text(I18n.t('仅本地引擎判可疑的文件'), style: TextStyle(fontSize: 12))),
+                    DropdownMenuItem(value: 'all', child: Text(I18n.t('全部文件（仍只发哈希）'), style: TextStyle(fontSize: 12))),
+                    DropdownMenuItem(value: 'off', child: Text(I18n.t('关闭查询（保留配置）'), style: TextStyle(fontSize: 12))),
                   ],
                   onChanged: (v) async {
                     if (v == null) return;
@@ -1258,7 +1258,7 @@ class _ScanPageState extends State<ScanPage> {
                     child: TextField(
                       controller: maxCtrl,
                       keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(labelText: '单次上限(1-200)', isDense: true),
+                      decoration: InputDecoration(labelText: I18n.t('单次上限(1-200)'), isDense: true),
                       style: const TextStyle(fontSize: 12),
                     ),
                   ),
@@ -1267,7 +1267,7 @@ class _ScanPageState extends State<ScanPage> {
                     child: TextField(
                       controller: toCtrl,
                       keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(labelText: '超时秒(3-30)', isDense: true),
+                      decoration: InputDecoration(labelText: I18n.t('超时秒(3-30)'), isDense: true),
                       style: const TextStyle(fontSize: 12),
                     ),
                   ),
@@ -1282,18 +1282,18 @@ class _ScanPageState extends State<ScanPage> {
               onPressed: () {
                 final r = Api.cloudCacheClear();
                 setS(() => msg = r['success'] == true
-                    ? '已清除云查杀缓存 ${r['data']?['cleared'] ?? 0} 条，下次扫描重新查询'
-                    : (r['message']?.toString() ?? '清除缓存失败'));
+                    ? I18n.ts('已清除云查杀缓存 {n} 条，下次扫描重新查询', {'n': '${r['data']?['cleared'] ?? 0}'})
+                    : (r['message']?.toString() ?? I18n.t('清除缓存失败')));
               },
-              child: const Text('清除缓存'),
+              child: Text(I18n.t('清除缓存')),
             ),
             TextButton(
               onPressed: () async {
                 final r = await Native.cloudTestAsync();
                 if (!ctx.mounted) return;
-                setS(() => msg = '${r['success'] == true ? '测试通过：' : '测试失败：'}${r['message'] ?? '-'}');
+                setS(() => msg = '${r['success'] == true ? I18n.t('测试通过：') : I18n.t('测试失败：')}${r['message'] ?? '-'}');
               },
-              child: const Text('测试连接'),
+              child: Text(I18n.t('测试连接')),
             ),
             TextButton(
               onPressed: () async {
@@ -1323,13 +1323,13 @@ class _ScanPageState extends State<ScanPage> {
                 await save('cloud_max_files', int.tryParse(maxCtrl.text.trim()) ?? 40);
                 await save('cloud_timeout_secs', int.tryParse(toCtrl.text.trim()) ?? 8);
                 if (!ctx.mounted) return;
-                setS(() => msg = '已保存');
+                setS(() => msg = I18n.t('已保存'));
                 await _loadScanOpts();
                 if (ctx.mounted) Navigator.of(ctx).pop();
               },
-              child: const Text('保存'),
+              child: Text(I18n.t('保存')),
             ),
-            TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('关闭')),
+            TextButton(onPressed: () => Navigator.of(ctx).pop(), child: Text(I18n.t('关闭'))),
           ],
         );
       }),
@@ -1352,7 +1352,7 @@ class _ScanPageState extends State<ScanPage> {
     String stage,
   ) async {
     if (_busy) return;
-    if (!await strictAuth(context, '开始查杀')) return;
+    if (!await strictAuth(context, I18n.t('开始查杀'))) return;
     setState(() {
       _busy = true;
       _results.clear();
@@ -1375,10 +1375,10 @@ class _ScanPageState extends State<ScanPage> {
       final progress = total > 0 ? done / total : null;
       final hits = (d['hits'] as num?)?.toInt() ?? 0;
       final scope = d['scope']?.toString() ?? '';
-      var stageText = scope.isNotEmpty ? '$scope中' : _stage;
+      var stageText = scope.isNotEmpty ? I18n.ts('{scope}中', {'scope': scope}) : _stage;
       final found = (d['found'] as List?) ?? const [];
       if (found.isNotEmpty) {
-        stageText = '$scope中 · 已发现 ${found.length} 项';
+        stageText = I18n.ts('{scope}中 · 已发现 {n} 项', {'scope': scope, 'n': '${found.length}'});
         recent
           ..clear()
           ..addAll(
@@ -1436,7 +1436,7 @@ class _ScanPageState extends State<ScanPage> {
       setState(() {
         if (list.isEmpty) {
           _results.add({
-            'engine': 'QW 安全电脑管家 · 查杀引擎',
+            'engine': I18n.t('QW 安全电脑管家 · 查杀引擎'),
             'ok': true,
             'message': d['empty'] == true
                 ? I18n.t('noScannable')
@@ -1446,12 +1446,12 @@ class _ScanPageState extends State<ScanPage> {
           });
         } else {
           _results.add({
-            'engine': 'QW 安全电脑管家 · 查杀引擎',
+            'engine': I18n.t('QW 安全电脑管家 · 查杀引擎'),
             'ok': true,
             'message': '$scope · $scanFilesLabel $files $itemsLabel'
                 '${canceled ? " · $abortedLabel" : ""}'
                 '${infected ? " · $threatLabel ${threats.length} $itemsLabel" : " · $noThreatLabel"}'
-                '${warnings.isNotEmpty ? " · 可疑启动项/持久化点 ${warnings.length} 项" : ""}'
+                '${warnings.isNotEmpty ? I18n.ts(' · 可疑启动项/持久化点 {n} 项', {'n': '${warnings.length}'}) : ""}'
                 '${d['cloud'] is Map && ((d['cloud'] as Map)['message']?.toString() ?? '').isNotEmpty ? " · ${(d['cloud'] as Map)['message']}" : ""}',
             'infected': infected,
             'threats': threats,
@@ -1469,7 +1469,7 @@ class _ScanPageState extends State<ScanPage> {
     setState(() {
       _busy = false;
       _results.add({
-        'engine': 'QW 安全电脑管家 · 查杀引擎',
+        'engine': I18n.t('QW 安全电脑管家 · 查杀引擎'),
         'ok': false,
         'message': r['message']?.toString() ?? I18n.t('scanFailed'),
         'infected': false,
@@ -1519,22 +1519,22 @@ class _ScanPageState extends State<ScanPage> {
             kVer = dd['version']?.toString() ?? kVer;
             final ks1 = await Native.kernelStatusAsync();
             kHips = ((ks1['data'] as Map?)?['hips_enabled']) == true;
-            note = kOn ? '内核防护已开启${dd['self_protected'] == true ? '，进程自我保护已就绪' : '（自我保护未就绪）'}' : (dd['message']?.toString() ?? '内核驱动未加载，请确认管理员权限与测试签名模式');
+            note = kOn ? '${I18n.t('内核防护已开启')}${dd['self_protected'] == true ? I18n.t('，进程自我保护已就绪') : I18n.t('（自我保护未就绪）')}' : (dd['message']?.toString() ?? I18n.t('内核驱动未加载，请确认管理员权限与测试签名模式'));
           } else {
             final r = await Native.kernelUninstallAsync();
             final st = await Native.kernelStatusAsync();
             kOn = ((st['data'] as Map?)?['available']) == true;
             if (!kOn) kHips = false;
-            note = r['message']?.toString() ?? (kOn ? '卸载未完成' : '内核防护已关闭');
+            note = r['message']?.toString() ?? (kOn ? I18n.t('卸载未完成') : I18n.t('内核防护已关闭'));
           }
           if (ctx.mounted) setS(() => busy = false);
         }
         Future<void> toggleSec(String key, bool v) async {
           final r = Api.securitySet(key, v);
-          if (r['success'] != true) note = r['message']?.toString() ?? '保存失败';
+          if (r['success'] != true) note = r['message']?.toString() ?? I18n.t('保存失败');
         }
         return AlertDialog(
-          title: const Text('防护开关', style: TextStyle(fontSize: 16)),
+          title: Text(I18n.t('防护开关'), style: TextStyle(fontSize: 16)),
           content: SizedBox(
             width: 460,
             child: SingleChildScrollView(
@@ -1543,14 +1543,14 @@ class _ScanPageState extends State<ScanPage> {
                 children: [
                   SwitchListTile(
                     dense: true, contentPadding: EdgeInsets.zero,
-                    title: const Text('实时防护', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                    subtitle: const Text('轮询新进程/启动项/驱动并记录事件', style: TextStyle(fontSize: 11)),
+                    title: Text(I18n.t('实时防护'), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                    subtitle: Text(I18n.t('轮询新进程/启动项/驱动并记录事件'), style: TextStyle(fontSize: 11)),
                     value: rtOn, onChanged: busy ? null : (v) => toggleRt(v),
                   ),
                   SwitchListTile(
                     dense: true, contentPadding: EdgeInsets.zero,
-                    title: const Text('实时行为拦截（自动结束高危进程）', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                    subtitle: const Text('默认关闭；开启后实时防护对评分≥6的新进程执行 taskkill /F（需管理员权限，可能误伤）', style: TextStyle(fontSize: 11)),
+                    title: Text(I18n.t('实时行为拦截（自动结束高危进程）'), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                    subtitle: Text(I18n.t('默认关闭；开启后实时防护对评分≥6的新进程执行 taskkill /F（需管理员权限，可能误伤）'), style: TextStyle(fontSize: 11)),
                     value: rtBlock,
                     onChanged: busy ? null : (v) async {
                       setS(() => busy = true);
@@ -1561,8 +1561,8 @@ class _ScanPageState extends State<ScanPage> {
                   ),
                   SwitchListTile(
                     dense: true, contentPadding: EdgeInsets.zero,
-                    title: const Text('文档自动快照（每 6 小时）', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                    subtitle: const Text('开启后，实时防护在最近 6 小时无备份时自动备份桌面/文档/图片中的常见文档到本地快照区', style: TextStyle(fontSize: 11)),
+                    title: Text(I18n.t('文档自动快照（每 6 小时）'), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                    subtitle: Text(I18n.t('开启后，实时防护在最近 6 小时无备份时自动备份桌面/文档/图片中的常见文档到本地快照区'), style: TextStyle(fontSize: 11)),
                     value: rtAutoBackup,
                     onChanged: busy ? null : (v) async {
                       setS(() => busy = true);
@@ -1574,27 +1574,27 @@ class _ScanPageState extends State<ScanPage> {
                   ),
                   SwitchListTile(
                     dense: true, contentPadding: EdgeInsets.zero,
-                    title: Text('内核防护（WDM 驱动 ${kOn ? kVer : ''}）', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                    subtitle: const Text('进程创建回调拦截 + 进程自我保护；关闭会停止并卸载驱动', style: TextStyle(fontSize: 11)),
+                    title: Text(I18n.ts('内核防护（WDM 驱动 {ver}）', {'ver': kOn ? kVer : ''}), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                    subtitle: Text(I18n.t('进程创建回调拦截 + 进程自我保护；关闭会停止并卸载驱动'), style: TextStyle(fontSize: 11)),
                     value: kOn, onChanged: busy ? null : (v) => toggleKernel(v),
                   ),
                   SwitchListTile(
                     dense: true, contentPadding: EdgeInsets.zero,
-                    title: const Text('内核注册表防护（HIPS）', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                    subtitle: const Text('内核回调拦截 Run/RunOnce/Winlogon/IFEO/BHO 持久化键的写入与删除，需内核驱动在线', style: TextStyle(fontSize: 11)),
+                    title: Text(I18n.t('内核注册表防护（HIPS）'), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                    subtitle: Text(I18n.t('内核回调拦截 Run/RunOnce/Winlogon/IFEO/BHO 持久化键的写入与删除，需内核驱动在线'), style: TextStyle(fontSize: 11)),
                     value: kHips,
                     onChanged: (busy || !kOn) ? null : (v) async {
                       setS(() => busy = true);
                       final r = await Native.kernelSetHipsAsync(v);
                       kHips = (r['success'] == true) ? v : kHips;
-                      note = r['message']?.toString() ?? (kHips ? '已开启内核注册表防护' : '已关闭内核注册表防护');
+                      note = r['message']?.toString() ?? (kHips ? I18n.t('已开启内核注册表防护') : I18n.t('已关闭内核注册表防护'));
                       if (ctx.mounted) setS(() => busy = false);
                     },
                   ),
                   SwitchListTile(
                     dense: true, contentPadding: EdgeInsets.zero,
-                    title: Text('文件级 HIPS（Minifilter 驱动${fsOnline ? ' 1.0.0' : ''}）', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                    subtitle: const Text('拦截对文档/桌面/图片等受保护目录的写入、删除、重命名和覆盖；关闭仅停用规则不卸载驱动', style: TextStyle(fontSize: 11)),
+                    title: Text(I18n.ts('文件级 HIPS（Minifilter 驱动{ver}）', {'ver': fsOnline ? ' 1.0.0' : ''}), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                    subtitle: Text(I18n.t('拦截对文档/桌面/图片等受保护目录的写入、删除、重命名和覆盖；关闭仅停用规则不卸载驱动'), style: TextStyle(fontSize: 11)),
                     value: fsOn,
                     onChanged: busy ? null : (v) async {
                       setS(() => busy = true);
@@ -1616,7 +1616,7 @@ class _ScanPageState extends State<ScanPage> {
                         if (sd['rules'] is List) fsRules = (sd['rules'] as List).map((e) => e.toString()).toList();
                       } else {
                         final r = await Native.fsHipsConfigAsync(jsonEncode({'rules': fsRules, 'enabled': false}));
-                        note = r['success'] == true ? '已关闭文件级 HIPS 规则（驱动保持加载）' : (r['message']?.toString() ?? '关闭失败');
+                        note = r['success'] == true ? I18n.t('已关闭文件级 HIPS 规则（驱动保持加载）') : (r['message']?.toString() ?? I18n.t('关闭失败'));
                         fsOn = r['success'] == true ? false : fsOn;
                       }
                       if (ctx.mounted) setS(() => busy = false);
@@ -1625,8 +1625,8 @@ class _ScanPageState extends State<ScanPage> {
                   ListTile(
                     dense: true, contentPadding: EdgeInsets.zero,
                     leading: const Icon(Icons.folder_copy_rounded, size: 20),
-                    title: const Text('自定义受保护目录', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                    subtitle: Text(fsRules.isEmpty ? '尚未配置；开启文件级 HIPS 时默认保护文档/桌面/图片/公共文档' : fsRules.join('；'), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11)),
+                    title: Text(I18n.t('自定义受保护目录'), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                    subtitle: Text(fsRules.isEmpty ? I18n.t('尚未配置；开启文件级 HIPS 时默认保护文档/桌面/图片/公共文档') : fsRules.join('；'), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11)),
                     trailing: OutlinedButton(
                       onPressed: busy ? null : () async {
                         final edited = await _fsHipsRulesDialog(ctx, fsRules);
@@ -1635,39 +1635,39 @@ class _ScanPageState extends State<ScanPage> {
                         final r = await Native.fsHipsConfigAsync(jsonEncode({'rules': edited, 'enabled': fsOn}));
                         if (r['success'] == true) {
                           fsRules = edited;
-                          note = r['message']?.toString() ?? '保护目录已保存';
+                          note = r['message']?.toString() ?? I18n.t('保护目录已保存');
                           final st = await Native.fsHipsStatusAsync();
                           final sd = (st['data'] as Map?)?.cast<String, dynamic>() ?? {};
                           fsOnline = sd['available'] == true;
                           fsOn = fsOnline && sd['enabled'] == true;
                           if (sd['rules'] is List) fsRules = (sd['rules'] as List).map((e) => e.toString()).toList();
                         } else {
-                          note = r['message']?.toString() ?? '保存保护目录失败';
+                          note = r['message']?.toString() ?? I18n.t('保存保护目录失败');
                         }
                         if (ctx.mounted) setS(() => busy = false);
                       },
-                      child: const Text('编辑', style: TextStyle(fontSize: 12)),
+                      child: Text(I18n.t('编辑'), style: TextStyle(fontSize: 12)),
                     ),
                   ),
                   SwitchListTile(
                     dense: true, contentPadding: EdgeInsets.zero,
-                    title: const Text('云查杀', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                    subtitle: const Text('只发送 SHA-256 哈希，不上传文件', style: TextStyle(fontSize: 11)),
+                    title: Text(I18n.t('云查杀'), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                    subtitle: Text(I18n.t('只发送 SHA-256 哈希，不上传文件'), style: TextStyle(fontSize: 11)),
                     value: cloudOn, onChanged: busy ? null : (v) async { setS(() => cloudOn = v); await toggleSec('cloud_enabled', v); },
                   ),
                   SwitchListTile(
                     dense: true, contentPadding: EdgeInsets.zero,
-                    title: const Text('查杀网络驱动器', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                    subtitle: Text(_virtSupported ? '依赖硬件虚拟化加速' : '需要硬件虚拟化支持，当前不可用', style: TextStyle(fontSize: 11)),
+                    title: Text(I18n.t('查杀网络驱动器'), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                    subtitle: Text(_virtSupported ? I18n.t('依赖硬件虚拟化加速') : I18n.t('需要硬件虚拟化支持，当前不可用'), style: TextStyle(fontSize: 11)),
                     value: netOn, onChanged: (busy || !_virtSupported) ? null : (v) async { setS(() => netOn = v); await toggleSec('scan_network_drives', v); },
                   ),
                   const Divider(height: 16),
                   ListTile(
                     dense: true, contentPadding: EdgeInsets.zero,
                     leading: const Icon(Icons.memory_rounded, size: 20),
-                    title: const Text('核晶硬件虚拟化防护', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                    subtitle: Text(_virtSupported ? '已检测到 $_virtText；真正的虚拟化防护驱动尚未实现，目前仅用于解锁网络驱动器查杀/云查杀，因此没有可切换开关。' : '未检测到 VT-x/AMD-V，当前不可用；其独立防护驱动也尚未实现。', style: const TextStyle(fontSize: 11)),
-                    trailing: const Chip(label: Text('未实现', style: TextStyle(fontSize: 10)), visualDensity: VisualDensity.compact),
+                    title: Text(I18n.t('核晶硬件虚拟化防护'), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                    subtitle: Text(_virtSupported ? I18n.ts('已检测到 {v}；真正的虚拟化防护驱动尚未实现，目前仅用于解锁网络驱动器查杀/云查杀，因此没有可切换开关。', {'v': _virtText}) : I18n.t('未检测到 VT-x/AMD-V，当前不可用；其独立防护驱动也尚未实现。'), style: const TextStyle(fontSize: 11)),
+                    trailing: Chip(label: Text(I18n.t('未实现'), style: TextStyle(fontSize: 10)), visualDensity: VisualDensity.compact),
                   ),
                   if (note.isNotEmpty) Padding(
                     padding: const EdgeInsets.only(top: 6),
@@ -1677,7 +1677,7 @@ class _ScanPageState extends State<ScanPage> {
               ),
             ),
           ),
-          actions: [TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('关闭'))],
+          actions: [TextButton(onPressed: () => Navigator.of(ctx).pop(), child: Text(I18n.t('关闭')))],
         );
       }),
     );
@@ -1695,40 +1695,40 @@ class _ScanPageState extends State<ScanPage> {
           var t = ctrl.text.trim();
           while (t.endsWith('\\')) { t = t.substring(0, t.length - 1); }
           if (t.length < 4 || !RegExp(r'^[A-Za-z]:\\').hasMatch(t) || t.contains('*') || t.contains('?') || t.contains('"')) {
-            setS(() => err = '请输入盘符开头的绝对目录，例如 D:\\Work，不支持通配符');
+            setS(() => err = I18n.t('请输入盘符开头的绝对目录，例如 D:\\Work，不支持通配符'));
             return;
           }
-          if (items.contains(t)) { setS(() => err = '该目录已在列表中'); return; }
-          if (items.length >= 32) { setS(() => err = '最多 32 个受保护目录'); return; }
+          if (items.contains(t)) { setS(() => err = I18n.t('该目录已在列表中')); return; }
+          if (items.length >= 32) { setS(() => err = I18n.t('最多 32 个受保护目录')); return; }
           setS(() { items.add(t); ctrl.clear(); err = ''; });
         }
         return AlertDialog(
-          title: const Text('自定义受保护目录', style: TextStyle(fontSize: 16)),
+          title: Text(I18n.t('自定义受保护目录'), style: TextStyle(fontSize: 16)),
           content: SizedBox(
             width: 480,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('这些目录下的写入、删除、重命名、覆盖会被文件级 HIPS 拦截，只读打开不受影响。', style: TextStyle(fontSize: 12)),
+                Text(I18n.t('这些目录下的写入、删除、重命名、覆盖会被文件级 HIPS 拦截，只读打开不受影响。'), style: TextStyle(fontSize: 12)),
                 const SizedBox(height: 8),
                 Row(children: [
                   Expanded(child: TextField(controller: ctrl, decoration: const InputDecoration(hintText: r'D:\Work', isDense: true))),
                   const SizedBox(width: 8),
-                  FilledButton(onPressed: add, child: const Text('添加')),
+                  FilledButton(onPressed: add, child: Text(I18n.t('添加'))),
                 ]),
                 if (err.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text(err, style: const TextStyle(fontSize: 11, color: Colors.orange))),
                 const SizedBox(height: 8),
                 ConstrainedBox(
                   constraints: const BoxConstraints(maxHeight: 200),
                   child: items.isEmpty
-                      ? const Text('（暂无自定义目录）', style: TextStyle(fontSize: 12))
+                      ? Text(I18n.t('（暂无自定义目录）'), style: TextStyle(fontSize: 12))
                       : ListView(shrinkWrap: true, children: [
                           for (final p in items)
                             ListTile(
                               dense: true, contentPadding: EdgeInsets.zero,
                               title: Text(p, style: const TextStyle(fontSize: 12)),
-                              trailing: IconButton(icon: const Icon(Icons.delete_outline_rounded, size: 18), tooltip: '移除', onPressed: () => setS(() { items.remove(p); err = ''; })),
+                              trailing: IconButton(icon: const Icon(Icons.delete_outline_rounded, size: 18), tooltip: I18n.t('移除'), onPressed: () => setS(() { items.remove(p); err = ''; })),
                             ),
                         ]),
                 ),
@@ -1736,8 +1736,8 @@ class _ScanPageState extends State<ScanPage> {
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
-            FilledButton(onPressed: () => Navigator.pop(ctx, List<String>.from(items)), child: const Text('保存')),
+            TextButton(onPressed: () => Navigator.pop(ctx), child: Text(I18n.t('取消'))),
+            FilledButton(onPressed: () => Navigator.pop(ctx, List<String>.from(items)), child: Text(I18n.t('保存'))),
           ],
         );
       }),
@@ -1745,27 +1745,27 @@ class _ScanPageState extends State<ScanPage> {
   }
 
   Future<void> _scanQuick() =>
-      _runScan(() => Isolate.run(() => Api.scanByMode('quick', '')), '快速扫描');
+      _runScan(() => Isolate.run(() => Api.scanByMode('quick', '')), I18n.t('快速扫描'));
 
   Future<void> _scanStartup() =>
-      _runScan(() => Isolate.run(() => Api.scanByMode('startup', '')), '启动项查杀');
+      _runScan(() => Isolate.run(() => Api.scanByMode('startup', '')), I18n.t('启动项查杀'));
 
   Future<void> _defenseAudit() async {
-    _toastScan('正在做防御体检…');
+    _toastScan(I18n.t('正在做防御体检…'));
     final r = await Api.defenseAudit();
     if (!mounted) return;
     final d = (r['success'] == true && r['data'] is Map)
         ? (r['data'] as Map).cast<String, dynamic>()
         : <String, dynamic>{};
     if (d.isEmpty) {
-      _toastScan(r['message']?.toString() ?? '防御体检失败');
+      _toastScan(r['message']?.toString() ?? I18n.t('防御体检失败'));
       return;
     }
     final checks = ((d['checks'] as List?) ?? const []).cast<dynamic>();
     await showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('防御体检 · ${d['score'] ?? 0} 分', style: const TextStyle(fontSize: 16)),
+        title: Text(I18n.ts('防御体检 · {score} 分', {'score': '${d['score'] ?? 0}'}), style: const TextStyle(fontSize: 16)),
         content: SizedBox(
           width: 520,
           child: SingleChildScrollView(
@@ -1773,7 +1773,7 @@ class _ScanPageState extends State<ScanPage> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('${d['summary'] ?? ''}（通过 ${d['pass'] ?? 0} · 注意 ${d['warn'] ?? 0} · 风险 ${d['fail'] ?? 0} · 未知 ${d['unknown'] ?? 0}）',
+                Text(I18n.ts('{summary}（通过 {pass} · 注意 {warn} · 风险 {fail} · 未知 {unknown}）', {'summary': '${d['summary'] ?? ''}', 'pass': '${d['pass'] ?? 0}', 'warn': '${d['warn'] ?? 0}', 'fail': '${d['fail'] ?? 0}', 'unknown': '${d['unknown'] ?? 0}'}),
                     style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
                 const SizedBox(height: 4),
                 Text('${d['note'] ?? ''}', style: TextStyle(fontSize: 11, color: Colors.grey.shade600)),
@@ -1805,7 +1805,7 @@ class _ScanPageState extends State<ScanPage> {
                             Text('${c['name'] ?? c['id']}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
                             Text('${c['detail'] ?? ''}', style: const TextStyle(fontSize: 11)),
                             if ((c['recommendation'] ?? '').toString().isNotEmpty)
-                              Text('建议：${c['recommendation']}', style: TextStyle(fontSize: 10.5, color: Colors.grey.shade600)),
+                              Text(I18n.ts('建议：{rec}', {'rec': '${c['recommendation']}'}), style: TextStyle(fontSize: 10.5, color: Colors.grey.shade600)),
                             const SizedBox(height: 6),
                           ],
                         ),
@@ -1817,20 +1817,20 @@ class _ScanPageState extends State<ScanPage> {
             ),
           ),
         ),
-        actions: [TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('关闭'))],
+        actions: [TextButton(onPressed: () => Navigator.of(ctx).pop(), child: Text(I18n.t('关闭')))],
       ),
     );
   }
 
   Future<void> _systemCheck() async {
-    _toastScan('正在做系统加固体检…');
+    _toastScan(I18n.t('正在做系统加固体检…'));
     final r = await Api.systemCheck();
     if (!mounted) return;
     final d = (r['success'] == true && r['data'] is Map)
         ? (r['data'] as Map).cast<String, dynamic>()
         : <String, dynamic>{};
     if (d.isEmpty) {
-      _toastScan(r['message']?.toString() ?? '系统体检失败');
+      _toastScan(r['message']?.toString() ?? I18n.t('系统体检失败'));
       return;
     }
     final checks = ((d['checks'] as List?) ?? const []).cast<dynamic>();
@@ -1838,7 +1838,7 @@ class _ScanPageState extends State<ScanPage> {
     final act = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('系统加固体检 · ${d['score'] ?? 0} 分', style: const TextStyle(fontSize: 16)),
+        title: Text(I18n.ts('系统加固体检 · {score} 分', {'score': '${d['score'] ?? 0}'}), style: const TextStyle(fontSize: 16)),
         content: SizedBox(
           width: 540,
           child: SingleChildScrollView(
@@ -1846,7 +1846,7 @@ class _ScanPageState extends State<ScanPage> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('${d['summary'] ?? ''}（正常 ${d['pass'] ?? 0} · 注意 ${d['warn'] ?? 0} · 风险 ${d['fail'] ?? 0} · 未知 ${d['unknown'] ?? 0}）',
+                Text(I18n.ts('{summary}（正常 {pass} · 注意 {warn} · 风险 {fail} · 未知 {unknown}）', {'summary': '${d['summary'] ?? ''}', 'pass': '${d['pass'] ?? 0}', 'warn': '${d['warn'] ?? 0}', 'fail': '${d['fail'] ?? 0}', 'unknown': '${d['unknown'] ?? 0}'}),
                     style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
                 const SizedBox(height: 4),
                 Text('${d['note'] ?? ''}', style: TextStyle(fontSize: 11, color: Colors.grey.shade600)),
@@ -1878,7 +1878,7 @@ class _ScanPageState extends State<ScanPage> {
                             Text('${c['name'] ?? c['id']}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
                             Text('${c['detail'] ?? ''}', style: const TextStyle(fontSize: 11)),
                             if ((c['recommendation'] ?? '').toString().isNotEmpty && c['status'] != 'pass')
-                              Text('建议：${c['recommendation']}', style: TextStyle(fontSize: 10.5, color: Colors.grey.shade600)),
+                              Text(I18n.ts('建议：{rec}', {'rec': '${c['recommendation']}'}), style: TextStyle(fontSize: 10.5, color: Colors.grey.shade600)),
                             const SizedBox(height: 6),
                           ],
                         ),
@@ -1891,7 +1891,7 @@ class _ScanPageState extends State<ScanPage> {
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('关闭')),
+          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: Text(I18n.t('关闭'))),
           if (repairable.isNotEmpty)
             FilledButton(
               onPressed: () => Navigator.of(ctx).pop('repair'),
@@ -1909,26 +1909,26 @@ class _ScanPageState extends State<ScanPage> {
     final yes = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('修复系统体检项', style: TextStyle(fontSize: 16)),
-        content: const Text(
-          '将先备份 hosts 与相关注册表项到配置目录，再修复：hosts 敏感域名映射、系统代理/PAC、AppInit_DLLs、.exe 文件关联、LSP 重置（需重启）、IE 扩展与工具栏、浏览器主页/启动页策略、异常打印机映射、用户级右键菜单扩展、U 盘自动运行策略、摄像头/麦克风隐私授权，并刷新 DNS。\n\n不会修改 IFEO、WMI、Winlogon Notify、BootExecute 等高风险项。继续吗？',
-          style: TextStyle(fontSize: 12),
+        title: Text(I18n.t('修复系统体检项'), style: TextStyle(fontSize: 16)),
+        content: Text(
+          I18n.t('pScanRepairBody'),
+          style: const TextStyle(fontSize: 12),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('取消')),
-          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('确认修复')),
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: Text(I18n.t('取消'))),
+          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: Text(I18n.t('确认修复'))),
         ],
       ),
     );
     if (yes != true || !mounted) return;
-    _toastScan('正在备份并修复…');
+    _toastScan(I18n.t('正在备份并修复…'));
     final r = await Api.systemRepair();
     if (!mounted) return;
     final d = (r['success'] == true && r['data'] is Map)
         ? (r['data'] as Map).cast<String, dynamic>()
         : <String, dynamic>{};
     if (d.isEmpty) {
-      _toastScan(r['message']?.toString() ?? '系统修复失败');
+      _toastScan(r['message']?.toString() ?? I18n.t('系统修复失败'));
       return;
     }
     final acts = ((d['actions'] as List?) ?? const []).cast<dynamic>();
@@ -1937,7 +1937,7 @@ class _ScanPageState extends State<ScanPage> {
     await showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('系统修复结果', style: TextStyle(fontSize: 16)),
+        title: Text(I18n.t('系统修复结果'), style: TextStyle(fontSize: 16)),
         content: SizedBox(
           width: 460,
           child: SingleChildScrollView(
@@ -1945,26 +1945,26 @@ class _ScanPageState extends State<ScanPage> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('操作成功 $okN 项，失败 ${bad.length} 项；评分 ${d['before_score'] ?? '-'} → ${d['after_score'] ?? '-'}',
+                Text(I18n.ts('操作成功 {ok} 项，失败 {bad} 项；评分 {before} → {after}', {'ok': '$okN', 'bad': '${bad.length}', 'before': '${d['before_score'] ?? '-'}', 'after': '${d['after_score'] ?? '-'}'}),
                     style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
                 const SizedBox(height: 6),
-                Text('备份目录：${d['backup'] ?? ''}', style: TextStyle(fontSize: 11, color: Colors.grey.shade700)),
+                Text(I18n.ts('备份目录：{dir}', {'dir': '${d['backup'] ?? ''}'}), style: TextStyle(fontSize: 11, color: Colors.grey.shade700)),
                 const SizedBox(height: 8),
                 for (final a in acts.whereType<Map>()) ...[
-                  Text('${a['id']}：${a['ok'] == true ? '成功' : '失败 ${a['error'] ?? ''}'}${a['note'] != null ? '（${a['note']}）' : ''}',
+                  Text(I18n.ts('{id}：{ok}', {'id': '${a['id']}', 'ok': '${a['ok'] == true ? I18n.t('成功') : '${I18n.t('失败')} ${a['error'] ?? ''}'}${a['note'] != null ? '（${a['note']}）' : ''}'}),
                       style: TextStyle(fontSize: 11, color: a['ok'] == true ? const Color(0xFF34C759) : const Color(0xFFFF3B30))),
                 ],
               ],
             ),
           ),
         ),
-        actions: [TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('关闭'))],
+        actions: [TextButton(onPressed: () => Navigator.of(ctx).pop(), child: Text(I18n.t('关闭')))],
       ),
     );
   }
 
   Future<void> _trustRecheck() async {
-    _toastScan('正在复核信任区…');
+    _toastScan(I18n.t('正在复核信任区…'));
     final r = await Api.trustRecheck();
     if (!mounted) return;
     final d = (r['success'] == true && r['data'] is Map)
@@ -1983,22 +1983,22 @@ class _ScanPageState extends State<ScanPage> {
       if (targets.isNotEmpty) {
         setState(() {
           _results.add({
-            'engine': '信任区复核',
+            'engine': I18n.t('信任区复核'),
             'ok': true,
-            'message': '信任区复核发现 ${targets.length} 个可疑文件',
+            'message': I18n.ts('信任区复核发现 {n} 个可疑文件', {'n': '${targets.length}'}),
             'infected': true,
             'threats': targets,
           });
         });
-        await _handleThreats('信任区复核', targets);
+        await _handleThreats(I18n.t('信任区复核'), targets);
         return;
       }
     }
-    _toastScan(r['message']?.toString() ?? '信任区未发现威胁');
+    _toastScan(r['message']?.toString() ?? I18n.t('信任区未发现威胁'));
   }
 
   Future<void> _scanFull() =>
-      _runScan(() => Isolate.run(() => Api.scanByMode('full', '')), '全盘扫描');
+      _runScan(() => Isolate.run(() => Api.scanByMode('full', '')), I18n.t('全盘扫描'));
 
   Future<void> _scanUsb() async {
     if (_busy) return;
@@ -2009,13 +2009,13 @@ class _ScanPageState extends State<ScanPage> {
     final drives =
         raw.whereType<Map>().map((e) => e.cast<String, dynamic>()).toList();
     if (drives.isEmpty) {
-      _toastScan('没有检测到 U 盘，请插入后再试');
+      _toastScan(I18n.t('没有检测到 U 盘，请插入后再试'));
       return;
     }
     final picked = await showDialog<Map<String, dynamic>>(
       context: context,
       builder: (ctx) => SimpleDialog(
-        title: const Text('选择要扫描的 U 盘'),
+        title: Text(I18n.t('选择要扫描的 U 盘')),
         children: [
           for (final d in drives)
             SimpleDialogOption(
@@ -2034,7 +2034,7 @@ class _ScanPageState extends State<ScanPage> {
                         ),
                         Text(
                           '${d['size_gb'] ?? 0} GB · ${d['filesystem'] ?? ''}'
-                          '${d['risk'] == true ? ' · 有 autorun 风险' : ''}',
+                          '${d['risk'] == true ? I18n.t(' · 有 autorun 风险') : ''}',
                           style: const TextStyle(fontSize: 11),
                         ),
                       ],
@@ -2050,7 +2050,7 @@ class _ScanPageState extends State<ScanPage> {
     final root = '${picked['letter']}\\';
     await _runScan(
       () => Isolate.run(() => Api.scanByMode('usb', root)),
-      'U 盘扫描',
+      I18n.t('U 盘扫描'),
     );
   }
 
@@ -2059,15 +2059,15 @@ class _ScanPageState extends State<ScanPage> {
     if (t.isEmpty) return;
     await _runScan(
       () => Isolate.run(() => Api.scanByMode('custom', t)),
-      '指定位置扫描',
+      I18n.t('指定位置扫描'),
     );
   }
 
   Future<void> _cancelScan() async {
-    if (!await strictAuth(context, '停止查杀')) return;
+    if (!await strictAuth(context, I18n.t('停止查杀'))) return;
     Api.scanCancel();
     if (mounted) {
-      _fx.value = ScanFxData(stage: '正在停止…');
+      _fx.value = ScanFxData(stage: I18n.t('正在停止…'));
     }
   }
 
@@ -2085,21 +2085,25 @@ class _ScanPageState extends State<ScanPage> {
             children: [
               const Icon(Icons.dataset_rounded, size: 18),
               const SizedBox(width: 8),
-              const Text(
-                'QW 引擎 · 病毒库',
+              Text(
+                I18n.t('QW 引擎 · 病毒库'),
                 style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
               ),
               const Spacer(),
               TextButton.icon(
                 onPressed: _loadRules,
                 icon: const Icon(Icons.refresh_rounded, size: 16),
-                label: const Text('刷新', style: TextStyle(fontSize: 12)),
+                label: Text(I18n.t('刷新'), style: TextStyle(fontSize: 12)),
               ),
             ],
           ),
           Text(
-            '病毒库：哈希 $hashes 条 · 文件名规则 $names 条'
-            ' · 自定义 YARA ${(_rules['yara_custom_rules'] as num?)?.toInt() ?? 0} 条${_rulesUpdatedText()}',
+            I18n.ts('病毒库：哈希 {h} 条 · 文件名规则 {n} 条 · 自定义 YARA {y} 条{updated}', {
+              'h': '$hashes',
+              'n': '$names',
+              'y': '${(_rules['yara_custom_rules'] as num?)?.toInt() ?? 0}',
+              'updated': _rulesUpdatedText(),
+            }),
             style: TextStyle(
               fontSize: 11.5,
               color: isDark ? Colors.white54 : Colors.black54,
@@ -2113,17 +2117,17 @@ class _ScanPageState extends State<ScanPage> {
               FilledButton.tonalIcon(
                 onPressed: _importHashes,
                 icon: const Icon(Icons.file_open_rounded, size: 16),
-                label: const Text('导入哈希文件', style: TextStyle(fontSize: 12)),
+                label: Text(I18n.t('导入哈希文件'), style: TextStyle(fontSize: 12)),
               ),
               FilledButton.tonalIcon(
                 onPressed: _importYara,
                 icon: const Icon(Icons.rule_rounded, size: 16),
-                label: const Text('导入 YARA 规则', style: TextStyle(fontSize: 12)),
+                label: Text(I18n.t('导入 YARA 规则'), style: TextStyle(fontSize: 12)),
               ),
               FilledButton.tonalIcon(
                 onPressed: _updateRulesOnline,
                 icon: const Icon(Icons.cloud_download_rounded, size: 16),
-                label: const Text('在线更新', style: TextStyle(fontSize: 12)),
+                label: Text(I18n.t('在线更新'), style: TextStyle(fontSize: 12)),
               ),
             ],
           ),
@@ -2137,13 +2141,13 @@ class _ScanPageState extends State<ScanPage> {
     if (ms <= 0) return '';
     final d = DateTime.fromMillisecondsSinceEpoch(ms);
     String two(int v) => v.toString().padLeft(2, '0');
-    return ' · 上次在线更新 ${two(d.month)}-${two(d.day)} ${two(d.hour)}:${two(d.minute)}';
+    return I18n.ts(' · 上次在线更新 {date}', {'date': '${two(d.month)}-${two(d.day)} ${two(d.hour)}:${two(d.minute)}'});
   }
 
   /// 在线更新病毒库：一次拉三样（SHA-256 哈希、文件名规则、YARA 在线规则）
   Future<void> _updateRulesOnline() async {
-    if (!await strictAuth(context, '在线更新病毒库')) return;
-    _toastScan('正在从 GitHub 拉取最新特征库…');
+    if (!await strictAuth(context, I18n.t('在线更新病毒库'))) return;
+    _toastScan(I18n.t('正在从 GitHub 拉取最新特征库…'));
     final r = await Isolate.run(() => Api.rulesUpdate());
     if (!mounted) return;
     if (r['success'] == true) {
@@ -2152,27 +2156,27 @@ class _ScanPageState extends State<ScanPage> {
       final na = (d?['names']?['added'] as num?)?.toInt() ?? 0;
       final yn = (d?['yara']?['online'] as num?)?.toInt() ?? 0;
       final errs = ((d?['errors'] as List?) ?? const []).cast<dynamic>();
-      final tail = errs.isEmpty ? '' : '（部分失败：${errs.join('；')}）';
-      _toastScan('在线更新完成：哈希 +$ha、名称规则 +$na、YARA $yn 条$tail');
+      final tail = errs.isEmpty ? '' : I18n.ts('（部分失败：{errs}）', {'errs': errs.join(I18n.lang == 'zh' || I18n.lang == 'hant' ? '；' : '; ')});
+      _toastScan(I18n.ts('在线更新完成：哈希 +{ha}、名称规则 +{na}、YARA {yn} 条{tail}', {'ha': '$ha', 'na': '$na', 'yn': '$yn', 'tail': tail}));
     } else {
-      _toastScan(r['message']?.toString() ?? '在线更新失败');
+      _toastScan(r['message']?.toString() ?? I18n.t('在线更新失败'));
     }
     _loadRules();
   }
 
   Future<void> _importHashes() async {
-    if (!await strictAuth(context, '导入病毒哈希库')) return;
+    if (!await strictAuth(context, I18n.t('导入病毒哈希库'))) return;
     final ctrl = TextEditingController();
     final path = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('导入哈希文件', style: TextStyle(fontSize: 16)),
+        title: Text(I18n.t('导入哈希文件'), style: TextStyle(fontSize: 16)),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              '选一个 txt，一行一个 SHA-256（64 位十六进制），# 开头是注释',
+            Text(
+              I18n.t('选一个 txt，一行一个 SHA-256（64 位十六进制），# 开头是注释'),
               style: TextStyle(fontSize: 12),
             ),
             const SizedBox(height: 10),
@@ -2188,11 +2192,11 @@ class _ScanPageState extends State<ScanPage> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('取消'),
+            child: Text(I18n.t('取消')),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
-            child: const Text('导入'),
+            child: Text(I18n.t('导入')),
           ),
         ],
       ),
@@ -2202,26 +2206,26 @@ class _ScanPageState extends State<ScanPage> {
     if (r['success'] == true) {
       final a = (r['data']?['added'] as num?)?.toInt() ?? 0;
       final t = (r['data']?['total'] as num?)?.toInt() ?? 0;
-      _toastScan('已导入：新增 $a 条，库内共 $t 条');
+      _toastScan(I18n.ts('已导入：新增 {a} 条，库内共 {t} 条', {'a': '$a', 't': '$t'}));
     } else {
-      _toastScan(r['message']?.toString() ?? '导入失败');
+      _toastScan(r['message']?.toString() ?? I18n.t('导入失败'));
     }
     _loadRules();
   }
 
   Future<void> _importYara() async {
-    if (!await strictAuth(context, '导入 YARA 规则')) return;
+    if (!await strictAuth(context, I18n.t('导入 YARA 规则'))) return;
     final ctrl = TextEditingController();
     final path = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('导入 YARA 规则', style: TextStyle(fontSize: 16)),
+        title: Text(I18n.t('导入 YARA 规则'), style: TextStyle(fontSize: 16)),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              '选一个 .yar / .yara 文件，导入后会先编译校验；语法有错会直接提示，不会影响已有规则。',
+            Text(
+              I18n.t('选一个 .yar / .yara 文件，导入后会先编译校验；语法有错会直接提示，不会影响已有规则。'),
               style: TextStyle(fontSize: 12),
             ),
             const SizedBox(height: 10),
@@ -2232,10 +2236,10 @@ class _ScanPageState extends State<ScanPage> {
           ],
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(I18n.t('取消'))),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
-            child: const Text('导入'),
+            child: Text(I18n.t('导入')),
           ),
         ],
       ),
@@ -2245,9 +2249,9 @@ class _ScanPageState extends State<ScanPage> {
     if (r['success'] == true) {
       final a = (r['data']?['rules_added'] as num?)?.toInt() ?? 0;
       final t = (r['data']?['custom_rules'] as num?)?.toInt() ?? 0;
-      _toastScan('YARA 规则已导入：+$a 条，自定义规则共 $t 条');
+      _toastScan(I18n.ts('YARA 规则已导入：+{a} 条，自定义规则共 {t} 条', {'a': '$a', 't': '$t'}));
     } else {
-      _toastScan(r['message']?.toString() ?? 'YARA 导入失败');
+      _toastScan(r['message']?.toString() ?? I18n.t('YARA 导入失败'));
     }
     _loadRules();
   }
@@ -2277,19 +2281,19 @@ class _ScanPageState extends State<ScanPage> {
         : 'ask';
 
     if (action == 'record') {
-      _toastScan('已记录 ${targets.length} 项威胁，没有动文件');
+      _toastScan(I18n.ts('已记录 {n} 项威胁，没有动文件', {'n': '${targets.length}'}));
       return;
     }
     if (action == 'auto') {
-      if (!await strictAuth(context, '将威胁移入隔离库')) {
-        _toastScan('严格模式：已取消自动隔离');
+      if (!await strictAuth(context, I18n.t('将威胁移入隔离库'))) {
+        _toastScan(I18n.t('严格模式：已取消自动隔离'));
         return;
       }
       var okCount = 0;
       var failCount = 0;
       String? lastErr;
       for (final t in targets.take(32)) {
-        final r = Api.quarantineAdd(t, 'multi', '查杀命中，自动隔离');
+        final r = Api.quarantineAdd(t, 'multi', I18n.t('查杀命中，自动隔离'));
         if (r['success'] == true) {
           okCount++;
         } else {
@@ -2298,8 +2302,8 @@ class _ScanPageState extends State<ScanPage> {
         }
       }
       _toastScan(
-        '已自动隔离 $okCount 项'
-        '${failCount > 0 ? '，失败 $failCount 项${lastErr != null ? '：$lastErr' : ''}' : '，原目录里看不到它了'}',
+        '${I18n.ts('已自动隔离 {ok} 项', {'ok': '$okCount'})}'
+        '${failCount > 0 ? '${I18n.ts('，失败 {n} 项{err}', {'n': '$failCount', 'err': lastErr != null ? I18n.ts('：{err}', {'err': lastErr}) : ''})}' : I18n.t('，原目录里看不到它了')}',
       );
       return;
     }
@@ -2344,7 +2348,7 @@ class _ScanPageState extends State<ScanPage> {
                   ),
                   const SizedBox(height: 12),
                   Text(
-                    allTargets.length > 1 ? '$target 等 ${allTargets.length} 项' : target,
+                    allTargets.length > 1 ? I18n.ts('{target} 等 {n} 项', {'target': target, 'n': '${allTargets.length}'}) : target,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontSize: 11.5),
@@ -2391,13 +2395,13 @@ class _ScanPageState extends State<ScanPage> {
                       child: Column(
                         children: [
                           _wideBtn(
-                            '仅允许这一次',
+                            I18n.t('仅允许这一次'),
                             Icons.check_rounded,
                             () => Navigator.of(ctx).pop('once'),
                           ),
                           const SizedBox(height: 8),
                           _wideBtn(
-                            '把这个文件放进信任区（以后不再扫它）',
+                            I18n.t('把这个文件放进信任区（以后不再扫它）'),
                             Icons.shield_rounded,
                             () => Navigator.of(ctx).pop('trust'),
                           ),
@@ -2410,11 +2414,11 @@ class _ScanPageState extends State<ScanPage> {
                     children: [
                       TextButton(
                         onPressed: () => Navigator.of(ctx).pop('later'),
-                        child: const Text('稍后'),
+                        child: Text(I18n.t('稍后')),
                       ),
                       const SizedBox(width: 8),
                       LiquidButton(
-                        text: '立即处理',
+                        text: I18n.t('立即处理'),
                         icon: Icons.security_rounded,
                         onTap: () => Navigator.of(ctx).pop('handle'),
                       ),
@@ -2431,12 +2435,12 @@ class _ScanPageState extends State<ScanPage> {
     if (!mounted) return;
     switch (act) {
       case 'handle':
-        if (!await strictAuth(context, '将威胁移入隔离库')) break;
+        if (!await strictAuth(context, I18n.t('将威胁移入隔离库'))) break;
         var okCount = 0;
         var failCount = 0;
         String? lastErr;
         for (final t in allTargets.take(32)) {
-          final r = Api.quarantineAdd(t, 'multi', '用户选择立即处理');
+          final r = Api.quarantineAdd(t, 'multi', I18n.t('用户选择立即处理'));
           if (r['success'] == true) {
             okCount++;
           } else {
@@ -2446,19 +2450,19 @@ class _ScanPageState extends State<ScanPage> {
         }
         _toastScan(
           failCount == 0
-              ? '已移入隔离库 $okCount 项，原目录里看不到它们了，要还原去隔离库点恢复'
-              : '已移入隔离库 $okCount 项，失败 $failCount 项${lastErr != null ? '：$lastErr' : ''}',
+              ? I18n.ts('已移入隔离库 {ok} 项，原目录里看不到它们了，要还原去隔离库点恢复', {'ok': '$okCount'})
+              : I18n.ts('已移入隔离库 {ok} 项，失败 {fail} 项{err}', {'ok': '$okCount', 'fail': '$failCount', 'err': lastErr != null ? I18n.ts('：{err}', {'err': lastErr}) : ''}),
         );
         break;
       case 'once':
-        _toastScan('已放行这一次');
+        _toastScan(I18n.t('已放行这一次'));
         break;
       case 'trust':
-        if (!await strictAuth(context, '加入信任区')) break;
+        if (!await strictAuth(context, I18n.t('加入信任区'))) break;
         for (final t in allTargets.take(32)) {
           Api.whitelistAdd(t);
         }
-        _toastScan('已把 ${allTargets.length.clamp(1, 32)} 项加入信任区，以后不再扫它');
+        _toastScan(I18n.ts('已把 {n} 项加入信任区，以后不再扫它', {'n': '${allTargets.length.clamp(1, 32)}'}));
         break;
       default:
         break;
@@ -2499,7 +2503,7 @@ class _ScanPageState extends State<ScanPage> {
             title: I18n.t('scan'),
             subtitle: I18n.lang == 'en'
                 ? 'Built-in engines scan, external tools launch in one click'
-                : '内置引擎扫描，外部工具可一键唤起',
+                : I18n.t('内置引擎扫描，外部工具可一键唤起'),
           ),
           const SizedBox(height: 16),
           LiquidGlass(
@@ -2507,13 +2511,13 @@ class _ScanPageState extends State<ScanPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'QW 安全电脑管家 · 查杀引擎',
+                Text(
+                  I18n.t('QW 安全电脑管家 · 查杀引擎'),
                   style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  '四个子引擎合并工作：特征库 · 启发式 · Defender · YARA —— 全部内置，无需另装',
+                  I18n.t('四个子引擎合并工作：特征库 · 启发式 · Defender · YARA —— 全部内置，无需另装'),
                   style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
                 ),
                 const SizedBox(height: 10),
@@ -2530,9 +2534,7 @@ class _ScanPageState extends State<ScanPage> {
                 TextField(
                   controller: _pathCtrl,
                   decoration: InputDecoration(
-                    hintText: I18n.lang == 'en'
-                        ? 'e.g. C:\\Users\\me\\Downloads'
-                        : '例如 C:\\Users\\me\\Downloads',
+                    hintText: I18n.t('例如 C:\\Users\\me\\Downloads'),
                     isDense: true,
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
@@ -2546,30 +2548,30 @@ class _ScanPageState extends State<ScanPage> {
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     LiquidButton(
-                      text: '快速扫描',
+                      text: I18n.t('快速扫描'),
                       icon: Icons.bolt_rounded,
                       onTap: _busy ? null : _scanQuick,
                     ),
                     LiquidButton(
-                      text: '全盘扫描',
+                      text: I18n.t('全盘扫描'),
                       icon: Icons.storage_rounded,
                       primary: false,
                       onTap: _busy ? null : _scanFull,
                     ),
                     LiquidButton(
-                      text: '启动项查杀',
+                      text: I18n.t('启动项查杀'),
                       icon: Icons.power_settings_new_rounded,
                       primary: false,
                       onTap: _busy ? null : _scanStartup,
                     ),
                     LiquidButton(
-                      text: '防御体检',
+                      text: I18n.t('防御体检'),
                       icon: Icons.health_and_safety_rounded,
                       primary: false,
                       onTap: _busy ? null : _defenseAudit,
                     ),
                     LiquidButton(
-                      text: '防护开关',
+                      text: I18n.t('防护开关'),
                       icon: Icons.toggle_on_rounded,
                       primary: false,
                       onTap: _busy ? null : () => _protectionCenter(context),
@@ -2587,20 +2589,20 @@ class _ScanPageState extends State<ScanPage> {
                       onTap: _busy ? null : _trustRecheck,
                     ),
                     LiquidButton(
-                      text: 'U 盘扫描',
+                      text: I18n.t('U 盘扫描'),
                       icon: Icons.usb_rounded,
                       primary: false,
                       onTap: _busy ? null : _scanUsb,
                     ),
                     LiquidButton(
-                      text: '指定位置扫描',
+                      text: I18n.t('指定位置扫描'),
                       icon: Icons.folder_open_rounded,
                       primary: false,
                       onTap: _busy ? null : _scanCustom,
                     ),
                     if (_busy)
                       LiquidButton(
-                        text: '停止',
+                        text: I18n.t('停止'),
                         icon: Icons.stop_circle_rounded,
                         primary: false,
                         onTap: () {
@@ -2623,8 +2625,10 @@ class _ScanPageState extends State<ScanPage> {
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(
-                        '硬件虚拟化：$_virtText'
-                        '${_virtSupported ? ' · 已解锁网络驱动器查杀与云查杀' : ''}',
+                        I18n.ts('硬件虚拟化：{v}{s}', {
+                          'v': _virtText,
+                          's': _virtSupported ? I18n.t(' · 已解锁网络驱动器查杀与云查杀') : '',
+                        }),
                         style: TextStyle(
                           fontSize: 12,
                           color: isDark ? Colors.white60 : Colors.black54,
@@ -2632,7 +2636,7 @@ class _ScanPageState extends State<ScanPage> {
                       ),
                     ),
                     if (_virtSupported) ...[
-                      const Text('查杀网络驱动器', style: TextStyle(fontSize: 12)),
+                      Text(I18n.t('查杀网络驱动器'), style: TextStyle(fontSize: 12)),
                       Switch.adaptive(
                         value: _scanNetDrives,
                         onChanged: _busy
@@ -2643,7 +2647,7 @@ class _ScanPageState extends State<ScanPage> {
                               },
                       ),
                       const SizedBox(width: 6),
-                      const Text('云查杀', style: TextStyle(fontSize: 12)),
+                      Text(I18n.t('云查杀'), style: TextStyle(fontSize: 12)),
                       Switch.adaptive(
                         value: _cloudScan,
                         onChanged: _busy
@@ -2654,7 +2658,7 @@ class _ScanPageState extends State<ScanPage> {
                               },
                       ),
                       IconButton(
-                        tooltip: '云查杀设置（PYAS / VirusTotal / 通用接口）',
+                        tooltip: I18n.t('云查杀设置（PYAS / VirusTotal / 通用接口）'),
                         icon: const Icon(Icons.cloud_queue_rounded, size: 18),
                         onPressed: _busy ? null : () => _cloudConfigDialog(),
                         padding: const EdgeInsets.only(left: 2),
