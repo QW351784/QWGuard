@@ -180,8 +180,10 @@ jobs:
           [ -f "$EXE" ] || { echo "missing $EXE"; exit 1; }
           echo "app: $(lipo -archs "$EXE")"
           echo "native: $(lipo -archs "$APP/Contents/Frameworks/libtoolkit_native.dylib")"
-          lipo -archs "$EXE" | grep -qw "${{ matrix.flutter_arch }}"
-          lipo -archs "$APP/Contents/Frameworks/libtoolkit_native.dylib" | grep -qw "${{ matrix.flutter_arch }}"
+          WANT_ARCH="${{ matrix.flutter_arch }}"
+          [ "$WANT_ARCH" = "x64" ] && WANT_ARCH="x86_64"
+          lipo -archs "$EXE" | grep -qw "$WANT_ARCH"
+          lipo -archs "$APP/Contents/Frameworks/libtoolkit_native.dylib" | grep -qw "$WANT_ARCH"
 
       - name: Stage Windows x64 native libs into bundle
         if: matrix.platform == 'windows'
