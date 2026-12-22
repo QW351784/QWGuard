@@ -2001,6 +2001,12 @@ class I18n {
     '智能 · 浅色模式': '智能 · 浅色模式',
     '夜间自动切换 · 星夜深蓝': '夜间自动切换 · 星夜深蓝',
     '白天自动切换 · 通透晨光': '白天自动切换 · 通透晨光',
+    '下载线程异常：{e}': '下载线程异常：{e}',
+    '下载更新包失败': '下载更新包失败',
+    'Release 里缺少 SHA256SUMS.txt，已跳过自动更新': 'Release 里缺少 SHA256SUMS.txt，已跳过自动更新',
+    '无法计算下载包的 SHA-256': '无法计算下载包的 SHA-256',
+    '安装包校验失败，已丢弃（期望 {expect}，实际 {got}）': '安装包校验失败，已丢弃（期望 {expect}，实际 {got}）',
+    '正在准备你的安全环境': '正在准备你的安全环境',
   };
   static const Map<String, String> _moreEn = {
     'mExitTitle': 'Quit QWGuard?',
@@ -3090,6 +3096,12 @@ class I18n {
     '智能 · 浅色模式': 'Smart · Light mode',
     '夜间自动切换 · 星夜深蓝': 'Auto-switch at night · Starry deep blue',
     '白天自动切换 · 通透晨光': 'Auto-switch by day · Clear morning light',
+    '下载线程异常：{e}': 'Download thread error: {e}',
+    '下载更新包失败': 'Failed to download update package',
+    'Release 里缺少 SHA256SUMS.txt，已跳过自动更新': 'Release is missing SHA256SUMS.txt; auto-update skipped',
+    '无法计算下载包的 SHA-256': 'Cannot compute SHA-256 of the downloaded package',
+    '安装包校验失败，已丢弃（期望 {expect}，实际 {got}）': 'Installer verification failed and was discarded (expected {expect}, got {got})',
+    '正在准备你的安全环境': 'Preparing your secure environment',
   };
   static const Map<String, String> _moreJa = {
     'mExitTitle': '終了しますか？',
@@ -4179,6 +4191,12 @@ class I18n {
     '智能 · 浅色模式': 'スマート · ライトモード',
     '夜间自动切换 · 星夜深蓝': '夜間に自動切替 · 星夜の深い青',
     '白天自动切换 · 通透晨光': '昼間に自動切替 · 澄んだ朝の光',
+    '下载线程异常：{e}': 'ダウンロードスレッド異常：{e}',
+    '下载更新包失败': '更新パッケージのダウンロードに失敗しました',
+    'Release 里缺少 SHA256SUMS.txt，已跳过自动更新': 'Release に SHA256SUMS.txt がないため自動更新をスキップしました',
+    '无法计算下载包的 SHA-256': 'ダウンロードしたパッケージの SHA-256 を計算できません',
+    '安装包校验失败，已丢弃（期望 {expect}，实际 {got}）': 'インストーラーの検証に失敗したため破棄しました（期待 {expect}、実際 {got}）',
+    '正在准备你的安全环境': '安全な環境を準備しています',
   };
   static const Map<String, String> _moreKo = {
     'mExitTitle': '종료하시겠습니까?',
@@ -5268,6 +5286,12 @@ class I18n {
     '智能 · 浅色模式': '스마트 · 라이트 모드',
     '夜间自动切换 · 星夜深蓝': '야간 자동 전환 · 별밤의 짙은 파랑',
     '白天自动切换 · 通透晨光': '주간 자동 전환 · 맑은 아침빛',
+    '下载线程异常：{e}': '다운로드 스레드 오류: {e}',
+    '下载更新包失败': '업데이트 패키지 다운로드 실패',
+    'Release 里缺少 SHA256SUMS.txt，已跳过自动更新': 'Release에 SHA256SUMS.txt가 없어 자동 업데이트를 건너뜀',
+    '无法计算下载包的 SHA-256': '다운로드한 패키지의 SHA-256을 계산할 수 없음',
+    '安装包校验失败，已丢弃（期望 {expect}，实际 {got}）': '설치 패키지 검증 실패로 폐기됨(예상 {expect}, 실제 {got})',
+    '正在准备你的安全环境': '안전한 환경을 준비하는 중',
   };
   // <<< MORE_I18N_END
 

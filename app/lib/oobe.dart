@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import 'i18n.dart';
+
 /// 启动 / 完成引导后的入场动画。
 ///
 /// 参考澎湃 OS 开机完成那一下的观感：光环先聚、logo 定住、
@@ -136,7 +138,7 @@ class _OobeIntroState extends State<OobeIntro> with SingleTickerProviderStateMix
                         child: Transform.translate(
                           offset: Offset(0, 12 * (1 - textT)),
                           child: Text(
-                            'QW 安全电脑管家',
+                            I18n.t('app'),
                             style: TextStyle(
                               fontSize: 25,
                               fontWeight: FontWeight.w700,
@@ -151,7 +153,7 @@ class _OobeIntroState extends State<OobeIntro> with SingleTickerProviderStateMix
                         child: Transform.translate(
                           offset: Offset(0, 12 * (1 - textT)),
                           child: Text(
-                            '正在准备你的安全环境',
+                            I18n.t('正在准备你的安全环境'),
                             style: TextStyle(
                               fontSize: 12.5,
                               letterSpacing: 2.4,

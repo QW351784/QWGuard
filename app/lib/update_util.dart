@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:isolate';
 
 import 'api.dart';
+import 'i18n.dart';
 
 /// 自动更新的版本/时间判断。
 ///
@@ -101,10 +102,10 @@ class UpdateUtil {
     try {
       dl = await Isolate.run(() => Api.downloadUpdate(url, dst));
     } catch (e) {
-      return '下载线程异常：$e';
+      return I18n.ts('下载线程异常：{e}', {'e': '$e'});
     }
     if (dl['success'] != true) {
-      return dl['message']?.toString() ?? '下载更新包失败';
+      return dl['message']?.toString() ?? I18n.t('下载更新包失败');
     }
     final bad = verifyDownload(check, dl);
     if (bad == null) return null;
@@ -125,9 +126,9 @@ class UpdateUtil {
   ) {
     final expect = (check['sha256'] ?? '').toString().trim().toLowerCase();
     final got = (dl['sha256'] ?? '').toString().trim().toLowerCase();
-    if (expect.isEmpty) return 'Release 里缺少 SHA256SUMS.txt，已跳过自动更新';
-    if (got.isEmpty) return '无法计算下载包的 SHA-256';
-    if (got != expect) return '安装包校验失败，已丢弃（期望 $expect，实际 $got）';
+    if (expect.isEmpty) return I18n.t('Release 里缺少 SHA256SUMS.txt，已跳过自动更新');
+    if (got.isEmpty) return I18n.t('无法计算下载包的 SHA-256');
+    if (got != expect) return I18n.ts('安装包校验失败，已丢弃（期望 {expect}，实际 {got}）', {'expect': expect, 'got': got});
     return null;
   }
 

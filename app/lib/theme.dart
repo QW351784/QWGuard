@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' hide Image;
 
 import 'glass_shader.dart';
+import 'i18n.dart';
 import 'state.dart';
 
 /// 界面材质档
@@ -2367,7 +2368,7 @@ class QDialog extends StatelessWidget {
                   // 语义等同取消，不改变原来的按钮布局。
                   if (cancelText != null)
                     IconButton(
-                      tooltip: '关闭',
+                      tooltip: I18n.t('关闭'),
                       visualDensity: VisualDensity.compact,
                       padding: EdgeInsets.zero,
                       constraints: const BoxConstraints(
