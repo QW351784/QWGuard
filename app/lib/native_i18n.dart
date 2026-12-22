@@ -230,6 +230,10 @@ class NativeI18n {
     'path 不能为空': ['path cannot be empty', 'path は空にできません', 'path는 비워 둘 수 없습니다'],
     'engine 只支持 signature/heuristic/yara/defender': ['engine supports only signature/heuristic/yara/defender', 'engine は signature/heuristic/yara/defender のみ対応しています', 'engine은 signature/heuristic/yara/defender만 지원합니다'],
     '路径包含非法字符': ['Path contains invalid characters', 'パスに無効な文字が含まれています', '경로에 잘못된 문자가 포함되어 있습니다'],
+    '字段来自 SMBIOS 固件表（WMI Win32_PhysicalMemory，即 SPD 的固件映射）；原始 SPD 字节需 SMBus 内核访问': ['Fields come from the SMBIOS firmware table (WMI Win32_PhysicalMemory, the firmware mapping of SPD); raw SPD bytes require SMBus kernel access', 'フィールドは SMBIOS ファームウェアテーブル（WMI Win32_PhysicalMemory、SPD のファームウェアマッピング）から取得しています。生の SPD バイトには SMBus カーネルアクセスが必要です', '필드는 SMBIOS 펌웨어 테이블(WMI Win32_PhysicalMemory, SPD의 펌웨어 매핑)에서 가져옵니다. 원시 SPD 바이트는 SMBus 커널 접근이 필요합니다'],
+    '备份失败，未修改原文件': ['Backup failed; the original file was not modified', 'バックアップに失敗したため、元ファイルは変更されていません', '백업 실패, 원본 파일은 수정되지 않았습니다'],
+    '摄像头访问': ['Camera access', 'カメラへのアクセス', '카메라 접근'],
+    '麦克风访问': ['Microphone access', 'マイクへのアクセス', '마이크 접근'],
   };
 
   static const Set<String> _translatableFields = {
@@ -1512,6 +1516,26 @@ class NativeI18n {
       'all-cores · {1} processor groups (main process bound to group 0, {2} cores; scan/cleanup pools parallelize across all {3} logical cores)',
       'all-cores · {1} プロセッサグループ（メインプロセスはグループ 0 の {2} コアに固定、スキャン/整理プールは全 {3} 論理コアで並列）',
       'all-cores · 프로세서 그룹 {1}개(메인 프로세스는 그룹 0의 {2}코어에 바인딩, 검사/정리 풀은 전체 논리 코어 {3}개로 병렬)',
+    ]),
+    (RegExp(r'^(.+?)（磁盘 (.+?)，剩余 (.+?) GB，系统盘）$'), [
+      '{1} (Disk {2}, {3} GB free, system drive)',
+      '{1}（ディスク {2}、残り {3} GB、システムドライブ）',
+      '{1}(디스크 {2}, {3}GB 남음, 시스템 드라이브)',
+    ]),
+    (RegExp(r'^(.+?)（磁盘 (.+?)，剩余 (.+?) GB）$'), [
+      '{1} (Disk {2}, {3} GB free)',
+      '{1}（ディスク {2}、残り {3} GB）',
+      '{1}(디스크 {2}, {3}GB 남음)',
+    ]),
+    (RegExp(r'^(.+?)（(.+?) (.+?)，剩余 (.+?) GB，系统盘）$'), [
+      '{1} ({2} {3}, {4} GB free, system drive)',
+      '{1}（{2} {3}、残り {4} GB、システムドライブ）',
+      '{1}({2} {3}, {4}GB 남음, 시스템 드라이브)',
+    ]),
+    (RegExp(r'^(.+?)（(.+?) (.+?)，剩余 (.+?) GB）$'), [
+      '{1} ({2} {3}, {4} GB free)',
+      '{1}（{2} {3}、残り {4} GB）',
+      '{1}({2} {3}, {4}GB 남음)',
     ]),
   ];
 
