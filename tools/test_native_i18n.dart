@@ -42,6 +42,12 @@ void main() {
       'ko': '백업 실패, 원본 파일은 수정되지 않았습니다',
       'hant': '備份失敗，未修改原文件',
     },
+    '系统概览': {
+      'en': 'System overview',
+      'ja': 'システム概要',
+      'ko': '시스템 개요',
+      'hant': '系統概覽',
+    },
   };
 
   for (final lang in ['en', 'ja', 'ko', 'hant']) {
@@ -66,6 +72,13 @@ void main() {
       }
     });
   }
+  I18n.lang = 'en';
+  expectEq(I18n.t('磁盘'), 'Disk', 'en value alias 磁盘');
+  expectEq(I18n.t('隔离库'), 'Quarantine', 'en value alias 隔离库');
+  I18n.lang = 'ja';
+  expectEq(I18n.t('磁盘'), 'ディスク', 'ja value alias 磁盘');
+  I18n.lang = 'ko';
+  expectEq(I18n.t('隔离库'), '격리소', 'ko value alias 隔离库');
   I18n.lang = 'zh';
-  print('NativeI18n test OK: ${cases.length} cases × 4 languages');
+  print('NativeI18n test OK: ${cases.length} cases × 4 languages + value aliases');
 }

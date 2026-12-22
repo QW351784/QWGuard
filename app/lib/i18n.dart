@@ -3027,17 +3027,27 @@ class I18n {
     return buf.toString();
   }
 
+  /// 中文值反查语义 key：后端/脚本直接返回“磁盘”“隔离库”等中文标签时也能复用现有词条。
+  static final Map<String, String> _zhValueAlias = {
+    for (final e in _moreZh.entries)
+      if (e.value != e.key) e.value: e.key,
+    for (final e in _zh.entries) e.value: e.key,
+  };
+
   static String t(String key) {
-    final zh = _moreZh[key] ?? _zh[key] ?? key;
+    final k = (_moreZh.containsKey(key) || _zh.containsKey(key))
+        ? key
+        : (_zhValueAlias[key] ?? key);
+    final zh = _moreZh[k] ?? _zh[k] ?? key;
     switch (lang) {
       case 'en':
-        return _moreEn[key] ?? _en[key] ?? zh;
+        return _moreEn[k] ?? _en[k] ?? zh;
       case 'hant':
         return _toHant(zh);
       case 'ja':
-        return _moreJa[key] ?? _moreEn[key] ?? _ja[key] ?? _en[key] ?? zh;
+        return _moreJa[k] ?? _moreEn[k] ?? _ja[k] ?? _en[k] ?? zh;
       case 'ko':
-        return _moreKo[key] ?? _moreEn[key] ?? _ko[key] ?? _en[key] ?? zh;
+        return _moreKo[k] ?? _moreEn[k] ?? _ko[k] ?? _en[k] ?? zh;
       default:
         return zh;
     }
