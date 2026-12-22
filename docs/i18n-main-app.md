@@ -7,7 +7,7 @@
   - 原有语义 key 表 `_zh/_en/_ja/_ko` 保留；
   - 新增 `// >>> MORE_I18N_BEGIN` 至 `// <<< MORE_I18N_END` 区间，生成 `_moreZh/_moreEn/_moreJa/_moreKo` 四张表（当前 1093 条）；
   - `I18n.t(key)` 先查 `_more*` 再查原表；`I18n.ts(key, {vars})` 支持 `{name}` 占位符，用于拼接动态文案；
-  - ja/ko 尚未逐条人工翻译的词条自动回退英文。
+  - ja/ko 已逐条翻译全部界面词条；仅语言中立项（OK/Mica、DNS 地址、UAC/TPM 等技术标签、占位符模板）保留英文。
 - `app/lib/pages.dart` / `main.dart`：界面字面量直接以中文原文作为 key 调用 `I18n.t`，动态文案使用 `I18n.ts` 占位符模板。
 - 注意：Dart `const` 表达式不能调用 `I18n.t`，相关 `const Text/InputDecoration/Dialog/Padding/ScanFx` 已按需改为非 const。
 
@@ -24,4 +24,5 @@
 - 语言选择器保留各语言原生名称，设置搜索关键词保留中文锚点；
 - 离线 AI 搜索的停用词与同义词表仍是中文输入法导向（英文/日韩可按本地化标题匹配）；
 - Rust 后端返回的 `message/detail/note` 仍为中文，前端目前透传；
+- 日语/韩语 1093 条词条已全部完成，后续新增词条需同步补齐 ja/ko，避免回退英文；
 - 完成后重新打包 Windows 安装器并做五语言冒烟验证。
