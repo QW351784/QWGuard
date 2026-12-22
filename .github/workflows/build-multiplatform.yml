@@ -63,6 +63,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Validate i18n tables
+        if: matrix.name == 'linux-x64'
+        run: python3 tools/check_i18n.py
+
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
