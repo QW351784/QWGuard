@@ -216,8 +216,203 @@ class NativeI18n {
         _ => -1,
       };
 
-  static final List<RegExp> _blockedIpPatterns = [
-    RegExp(r'^最多 (\d+) 个拦截 IP$'),
+  // 动态消息模板：按正则捕获参数，再按语言拼接。
+  static final List<(RegExp, List<String>)> _templates = [
+    (RegExp(r'^最多 (\d+) 个拦截 IP$'), [
+      'Up to {1} blocked IPs',
+      'ブロックできる IP は最大 {1} 件',
+      '차단 가능한 IP 최대 {1}개',
+    ]),
+    (RegExp(r'^写入失败[:：]\s*(.+)$'), [
+      'Write failed: {1}',
+      '書き込みに失敗しました: {1}',
+      '쓰기 실패: {1}',
+    ]),
+    (RegExp(r'^路径不存在[:：]\s*(.+)$'), [
+      'Path does not exist: {1}',
+      'パスが存在しません: {1}',
+      '경로가 존재하지 않습니다: {1}',
+    ]),
+    (RegExp(r'^无效 IPv4 地址[:：]\s*(.+)$'), [
+      'Invalid IPv4 address: {1}',
+      '無効な IPv4 アドレス: {1}',
+      '잘못된 IPv4 주소: {1}',
+    ]),
+    (RegExp(r'^调用 PowerShell 失败[:：]\s*(.+)$'), [
+      'Failed to call PowerShell: {1}',
+      'PowerShell の呼び出しに失敗しました: {1}',
+      'PowerShell 호출 실패: {1}',
+    ]),
+    (RegExp(r'^调用火绒失败[:：]\s*(.+)$'), [
+      'Failed to call Huorong: {1}',
+      'Huorong の呼び出しに失敗しました: {1}',
+      'Huorong 호출 실패: {1}',
+    ]),
+    (RegExp(r'^安装文件完整性校验失败[:：]\s*(.+)$'), [
+      'Installer integrity check failed: {1}',
+      'インストーラーの整合性チェックに失敗しました: {1}',
+      '설치 파일 무결성 검사 실패: {1}',
+    ]),
+    (RegExp(r'^数字签名校验失败（状态 (.+)）：(.+)$'), [
+      'Digital signature check failed (status {1}): {2}',
+      'デジタル署名の検証に失敗しました（状態 {1}）: {2}',
+      '디지털 서명 검증 실패(상태 {1}): {2}',
+    ]),
+    (RegExp(r'^安装后文件校验失败[:：]\s*(.+?)。.*$'), [
+      'Post-install file check failed: {1}. The file may have been modified by another program; please reinstall.',
+      'インストール後のファイルチェックに失敗しました: {1}。他のプログラムにより変更された可能性があります。再インストールしてください。',
+      '설치 후 파일 검사 실패: {1}. 다른 프로그램이 파일을 변경했을 수 있으니 다시 설치하세요.',
+    ]),
+    (RegExp(r'^渲染后端配置写入失败[:：]\s*(.+)$'), [
+      'Failed to write render backend config: {1}',
+      'レンダーバックエンド設定の書き込みに失敗しました: {1}',
+      '렌더 백엔드 설정 쓰기 실패: {1}',
+    ]),
+    (RegExp(r'^启动失败[:：]\s*(.+)$'), [
+      'Failed to start: {1}',
+      '起動に失敗しました: {1}',
+      '시작 실패: {1}',
+    ]),
+    (RegExp(r'^PCIe 查询失败[:：]\s*(.+)$'), [
+      'PCIe query failed: {1}',
+      'PCIe の取得に失敗しました: {1}',
+      'PCIe 조회 실패: {1}',
+    ]),
+    (RegExp(r'^SMART 查询失败[:：]\s*(.+)$'), [
+      'SMART query failed: {1}',
+      'SMART の取得に失敗しました: {1}',
+      'SMART 조회 실패: {1}',
+    ]),
+    (RegExp(r'^pnputil 失败[:：]\s*(.+)$'), [
+      'pnputil failed: {1}',
+      'pnputil に失敗しました: {1}',
+      'pnputil 실패: {1}',
+    ]),
+    (RegExp(r'^无法执行 pnputil[:：]\s*(.+)$'), [
+      'Cannot run pnputil: {1}',
+      'pnputil を実行できません: {1}',
+      'pnputil을 실행할 수 없습니다: {1}',
+    ]),
+    (RegExp(r'^安全体检失败[:：]\s*(.+)$'), [
+      'Security checkup failed: {1}',
+      'セキュリティ診断に失敗しました: {1}',
+      '보안 점검 실패: {1}',
+    ]),
+    (RegExp(r'^驱动枚举失败[:：]\s*(.+)$'), [
+      'Driver enumeration failed: {1}',
+      'ドライバーの列挙に失敗しました: {1}',
+      '드라이버 열거 실패: {1}',
+    ]),
+    (RegExp(r'^内存读取失败[:：]\s*(.+)$'), [
+      'Memory read failed: {1}',
+      'メモリの読み取りに失敗しました: {1}',
+      '메모리 읽기 실패: {1}',
+    ]),
+    (RegExp(r'^路径不可读[:：]\s*(.+)$'), [
+      'Path is unreadable: {1}',
+      'パスを読み取れません: {1}',
+      '경로를 읽을 수 없습니다: {1}',
+    ]),
+    (RegExp(r'^资源压缩失败[:：]\s*(.+)$'), [
+      'Resource compression failed: {1}',
+      'リソース圧縮に失敗しました: {1}',
+      '리소스 압축 실패: {1}',
+    ]),
+    (RegExp(r'^GPU 降耗失败[:：]\s*(.+)$'), [
+      'GPU power saving failed: {1}',
+      'GPU 省電力の適用に失敗しました: {1}',
+      'GPU 절전 적용 실패: {1}',
+    ]),
+    (RegExp(r'^多 GPU 调度失败[:：]\s*(.+)$'), [
+      'Multi-GPU scheduling failed: {1}',
+      'マルチ GPU スケジューリングに失敗しました: {1}',
+      '멀티 GPU 스케줄링 실패: {1}',
+    ]),
+    (RegExp(r'^亮度设置失败[:：]\s*(.+)$'), [
+      'Failed to set brightness: {1}',
+      '明るさの設定に失敗しました: {1}',
+      '밝기 설정 실패: {1}',
+    ]),
+    (RegExp(r'^读取文件级 HIPS 状态失败[:：]\s*(.+)$'), [
+      'Failed to read file-level HIPS status: {1}',
+      'ファイルレベル HIPS 状態の読み取りに失敗しました: {1}',
+      '파일 수준 HIPS 상태 읽기 실패: {1}',
+    ]),
+    (RegExp(r'^无效的保护路径[:：]\s*(.+)$'), [
+      'Invalid protected path: {1}',
+      '無効な保護パス: {1}',
+      '잘못된 보호 경로: {1}',
+    ]),
+    (RegExp(r'^读取 WFP 驱动状态失败[:：]\s*(.+)$'), [
+      'Failed to read WFP driver status: {1}',
+      'WFP ドライバー状態の読み取りに失敗しました: {1}',
+      'WFP 드라이버 상태 읽기 실패: {1}',
+    ]),
+    (RegExp(r'^读取 ELAM 驱动状态失败[:：]\s*(.+)$'), [
+      'Failed to read ELAM driver status: {1}',
+      'ELAM ドライバー状態の読み取りに失敗しました: {1}',
+      'ELAM 드라이버 상태 읽기 실패: {1}',
+    ]),
+    (RegExp(r'^登记 ELAM 服务失败[:：]\s*(.+)$'), [
+      'Failed to register ELAM service: {1}',
+      'ELAM サービスの登録に失敗しました: {1}',
+      'ELAM 서비스 등록 실패: {1}',
+    ]),
+    (RegExp(r'^设置内核注册表防护失败[:：]\s*(.+?)（需要内核驱动 1\.2\.0）$'), [
+      'Failed to set kernel registry protection: {1} (kernel driver 1.2.0 required)',
+      'カーネルレジストリ保護の設定に失敗しました: {1}（カーネルドライバー 1.2.0 が必要）',
+      '커널 레지스트리 보호 설정 실패: {1}(커널 드라이버 1.2.0 필요)',
+    ]),
+    (RegExp(r'^启用自我保护失败[:：]\s*(.+)$'), [
+      'Failed to enable self-protection: {1}',
+      '自己保護の有効化に失敗しました: {1}',
+      '자체 보호 활성화 실패: {1}',
+    ]),
+    (RegExp(r'^写入隔离区失败[:：]\s*(.+)$'), [
+      'Failed to write quarantine: {1}',
+      '隔離領域への書き込みに失敗しました: {1}',
+      '격리 영역 쓰기 실패: {1}',
+    ]),
+    (RegExp(r'^隔离后删原文件失败（(.+?)）[:：]\s*(.+)$'), [
+      'Failed to delete original after quarantine ({1}): {2}',
+      '隔離後の元ファイル削除に失敗しました（{1}）: {2}',
+      '격리 후 원본 삭제 실패({1}): {2}',
+    ]),
+    (RegExp(r'^恢复失败[:：]\s*(.+)$'), [
+      'Restore failed: {1}',
+      '復元に失敗しました: {1}',
+      '복원 실패: {1}',
+    ]),
+    (RegExp(r'^漏洞扫描失败[:：]\s*(.+)$'), [
+      'Vulnerability scan failed: {1}',
+      '脆弱性スキャンに失敗しました: {1}',
+      '취약점 검사 실패: {1}',
+    ]),
+    (RegExp(r'^修复前备份失败，已中止[:：]\s*(.+)$'), [
+      'Pre-repair backup failed; aborted: {1}',
+      '修復前のバックアップに失敗したため中止しました: {1}',
+      '복구 전 백업 실패로 중단됨: {1}',
+    ]),
+    (RegExp(r'^不是有效的 DNS 服务器地址[:：]\s*(.+)$'), [
+      'Not a valid DNS server address: {1}',
+      '有効な DNS サーバーアドレスではありません: {1}',
+      '유효한 DNS 서버 주소가 아닙니다: {1}',
+    ]),
+    (RegExp(r'^创建备份目录失败[:：]\s*(.+)$'), [
+      'Failed to create backup directory: {1}',
+      'バックアップディレクトリの作成に失敗しました: {1}',
+      '백업 디렉터리 생성 실패: {1}',
+    ]),
+    (RegExp(r'^防火墙规则操作失败[:：]\s*(.+)$'), [
+      'Firewall rule operation failed: {1}',
+      'ファイアウォールルールの操作に失敗しました: {1}',
+      '방화벽 규칙 작업 실패: {1}',
+    ]),
+    (RegExp(r'^解析结果失败[:：]\s*(.+)$'), [
+      'Failed to parse result: {1}',
+      '結果の解析に失敗しました: {1}',
+      '결과 구문 분석 실패: {1}',
+    ]),
   ];
 
   static String tr(String s) {
@@ -226,14 +421,13 @@ class NativeI18n {
     final idx = _langIndex;
     final row = _messages[s];
     if (row != null) return row[idx];
-    final m = _blockedIpPatterns[0].firstMatch(s);
-    if (m != null) {
-      final n = m.group(1);
-      return idx == 0
-          ? 'Up to $n blocked IPs'
-          : idx == 1
-              ? 'ブロックできる IP は最大 $n 件'
-              : '차단 가능한 IP 최대 $n개';
+    for (final (pattern, templates) in _templates) {
+      final m = pattern.firstMatch(s);
+      if (m == null) continue;
+      return templates[idx].replaceAllMapped(
+        RegExp(r'\{(\d+)\}'),
+        (x) => m.group(int.parse(x.group(1)!)) ?? '',
+      );
     }
     return I18n.t(s);
   }
