@@ -53,12 +53,16 @@ void main() {
         'nested': {
           'detail': '路径不存在：C:\\x',
           'items': ['未知工具: foo'],
+          'steps': [
+            {'name': '写入驱动文件', 'detail': '10 个受保护目录'},
+          ],
         },
       }));
       expectEq(out['message'], expected[lang], '$lang message');
       if (lang == 'en') {
         expectEq(out['nested']['detail'], 'Path does not exist: C:\\x', 'en nested detail');
         expectEq(out['nested']['items'][0], 'Unknown tool: foo', 'en list message');
+        expectEq(out['nested']['steps'][0]['name'], 'Write driver file', 'en step name');
       }
     });
   }
