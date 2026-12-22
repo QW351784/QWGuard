@@ -2314,7 +2314,7 @@ class QDialog extends StatelessWidget {
     required this.icon,
     required this.title,
     required this.body,
-    this.okText = '好',
+    this.okText = '',
     this.cancelText,
     this.child,
     this.onOk,
@@ -2322,7 +2322,7 @@ class QDialog extends StatelessWidget {
   });
 
   Widget _okButton(BuildContext context) => LiquidButton(
-        text: okText,
+        text: okText.isEmpty ? I18n.t('pHwOk') : okText,
         onTap: () {
           if (onOk != null) {
             onOk!();

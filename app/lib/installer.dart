@@ -97,7 +97,7 @@ class _SetupAppState extends State<SetupApp> {
   // 校验、写入各一条细进度条，主进度条显示整体；用户之前明确要求第二条。
   double _verifyProg = 0.0;
   double _copyProg = 0.0;
-  String _phase = '准备中';
+  String _phase = I18n.ts('setupPhaseReady');
   String _file = '';
   String _hint = '';
   String _result = '';
@@ -479,7 +479,7 @@ class _SetupAppState extends State<SetupApp> {
     _prog = 0;
     _verifyProg = 0;
     _copyProg = 0;
-    _phase = '正在校验安装文件';
+    _phase = I18n.ts('setupPhaseVerify');
     // 每 120ms 读一次 Rust 侧的计数器：文件数 + 当前阶段
     final timer = Timer.periodic(const Duration(milliseconds: 120), (_) {
       final p = Api.installProgress();

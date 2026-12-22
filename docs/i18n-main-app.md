@@ -5,7 +5,7 @@
 - 语言：简体中文 `zh`、繁体中文 `hant`（字符映射）、英文 `en`、日文 `ja`、韩文 `ko`。
 - `app/lib/i18n.dart`：
   - 原有语义 key 表 `_zh/_en/_ja/_ko` 保留；
-  - 新增 `// >>> MORE_I18N_BEGIN` 至 `// <<< MORE_I18N_END` 区间，生成 `_moreZh/_moreEn/_moreJa/_moreKo` 四张表（当前 935 条）；
+  - 新增 `// >>> MORE_I18N_BEGIN` 至 `// <<< MORE_I18N_END` 区间，生成 `_moreZh/_moreEn/_moreJa/_moreKo` 四张表（当前 1093 条）；
   - `I18n.t(key)` 先查 `_more*` 再查原表；`I18n.ts(key, {vars})` 支持 `{name}` 占位符，用于拼接动态文案；
   - ja/ko 尚未逐条人工翻译的词条自动回退英文。
 - `app/lib/pages.dart` / `main.dart`：界面字面量直接以中文原文作为 key 调用 `I18n.t`，动态文案使用 `I18n.ts` 占位符模板。
@@ -14,13 +14,14 @@
 ## 已完成
 
 - `main.dart`：窗口标题、退出/验证/系统版本过低/缺文件/自检对话框、托盘、搜索面板。
-- `pages.dart`：helpers、硬件、清理、白名单、隔离库、欢迎向导、杂项、设置页、病毒查杀页。
-- 工具合集页：工具网格名称/描述、全部静态对话框与提示、动态提示/结果/确认弹窗（占位符模板）；体检/驱动/GPU 加速查杀/烤机/内存 SPD/证书报告、GPU 降耗与调度、GPU 计算适配器、内核防护面板、MBR/文件关联/图标修复、自动垃圾清理、DNS 优化、PE 感染查杀与进程注入扫描结果。
+- `pages.dart`：helpers、硬件、清理、白名单、隔离库、欢迎向导、杂项、设置页、病毒查杀页、工具合集页静态与动态报告（含 USB 快查/清理、内核 HIPS/WFP/ELAM 状态、资源压缩、多核调度、CPU 指令集与跑分、漏洞扫描、运行库补全、DirectX Repair 清单）。
+- 附属界面：`desktop_monitor.dart`、`floating_monitor.dart`、`scan_fx.dart`、`theme_transition.dart`、`theme.dart`（弹窗关闭 tooltip 与默认“好”按钮）、`update_util.dart`、`oobe.dart`、`installer.dart`（安装/卸载阶段状态）。
+- 安装器/卸载器五语言（zh/hant/en/ja/ko）自动选择已完成。
 
-## 待完成
+## 待完成与边界
 
-- 工具合集页部分 PowerShell 脚本片段内的中文（属于命令/脚本正文，不直接替换）；
-- 工具合集页其余长报告正文（调优、网络拦截、内存优化、CPU 跑分、粉碎机、弹窗拦截、漏洞扫描、DirectX 修复等）仍为中文；
-- 工具合集页嵌入的 PowerShell 脚本输出标签（如脚本里写死的“电脑/系统/主板”）属于脚本正文；
-- Rust 后端返回的错误/提示消息尚未本地化（前端可透传或按错误码映射）；
+- 工具合集页内嵌 PowerShell 脚本里的中文标签属于脚本正文，未替换；
+- 语言选择器保留各语言原生名称，设置搜索关键词保留中文锚点；
+- 离线 AI 搜索的停用词与同义词表仍是中文输入法导向（英文/日韩可按本地化标题匹配）；
+- Rust 后端返回的 `message/detail/note` 仍为中文，前端目前透传；
 - 完成后重新打包 Windows 安装器并做五语言冒烟验证。
