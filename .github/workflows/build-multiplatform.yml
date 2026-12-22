@@ -34,21 +34,30 @@ jobs:
             platform: windows
             artifact: windows-x64
             flutter_arch: x64
+            rust_target: ''
           - name: linux-x64
             os: ubuntu-latest
             platform: linux
             artifact: linux-x64
             flutter_arch: x64
+            rust_target: ''
           - name: macos-x64
             os: macos-15-intel
             platform: macos
             artifact: macos-x64
             flutter_arch: x64
+            sdk_arch: x64
+            rust_target: ''
           - name: macos-arm64
-            os: macos-15
+            # GitHub 托管 macOS arm64 runner 容量紧张，改在 Intel runner 交叉构建：
+            # Flutter 3.50 release 默认产出 universal（arm64+x86_64）主程序，
+            # Rust 核心用 rustup 的 aarch64-apple-darwin 目标单独编译后在 CI 校验架构。
+            os: macos-15-intel
             platform: macos
             artifact: macos-arm64
             flutter_arch: arm64
+            sdk_arch: x64
+            rust_target: aarch64-apple-darwin
 
     steps:
       - name: Checkout
@@ -59,7 +68,7 @@ jobs:
         with:
           channel: stable
           flutter-version: "3.50.3"
-          architecture: ${{ matrix.flutter_arch }}
+          architecture: ${{ matrix.sdk_arch || matrix.flutter_arch }}
           cache: true
 
       - name: Setup Rust
@@ -113,10 +122,19 @@ jobs:
             Write-Host "import check passed: $name"
           }
 
+      - name: Add Rust cross target（macOS ARM64）
+        if: matrix.rust_target != ''
+        run: rustup target add ${{ matrix.rust_target }}
+
       - name: Build Rust core
         if: matrix.platform != 'windows'
         working-directory: native
-        run: cargo build --release --locked
+        run: |
+          if [ -n "${{ matrix.rust_target }}" ]; then
+            cargo build --release --locked --target "${{ matrix.rust_target }}"
+          else
+            cargo build --release --locked
+          fi
 
       - name: Flutter pub get
         working-directory: app
@@ -138,11 +156,28 @@ jobs:
           elif [ "${{ matrix.platform }}" = "macos" ]; then
             B=app/build/macos/Build/Products/Release
             APP=$(ls -d "$B"/*.app | head -1)
+            RUST_OUT="native/target/release"
+            if [ -n "${{ matrix.rust_target }}" ]; then
+              RUST_OUT="native/target/${{ matrix.rust_target }}/release"
+            fi
             mkdir -p "$APP/Contents/Frameworks"
-            cp native/target/release/libtoolkit_native.dylib "$APP/Contents/Frameworks/" || true
-            [ -f native/target/release/qw_mcp ] && cp native/target/release/qw_mcp "$APP/Contents/MacOS/" || true
+            cp "$RUST_OUT/libtoolkit_native.dylib" "$APP/Contents/Frameworks/"
+            [ -f "$RUST_OUT/qw_mcp" ] && cp "$RUST_OUT/qw_mcp" "$APP/Contents/MacOS/" || true
           fi
           ls -la app/build || true
+
+      - name: Verify macOS bundle architectures
+        if: matrix.platform == 'macos'
+        shell: bash
+        run: |
+          set -e
+          APP=$(ls -d app/build/macos/Build/Products/Release/*.app | head -1)
+          EXE="$APP/Contents/MacOS/system_toolbox"
+          [ -f "$EXE" ] || { echo "missing $EXE"; exit 1; }
+          echo "app: $(lipo -archs "$EXE")"
+          echo "native: $(lipo -archs "$APP/Contents/Frameworks/libtoolkit_native.dylib")"
+          lipo -archs "$EXE" | grep -qw "${{ matrix.flutter_arch }}"
+          lipo -archs "$APP/Contents/Frameworks/libtoolkit_native.dylib" | grep -qw "${{ matrix.flutter_arch }}"
 
       - name: Stage Windows x64 native libs into bundle
         if: matrix.platform == 'windows'
@@ -189,4 +224,5 @@ jobs:
           path: |
             app/build
             native/target/release
+            native/target/aarch64-apple-darwin/release
             native/target/x86_64-pc-windows-msvc/release
