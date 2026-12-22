@@ -1,0 +1,67 @@
+// 纯 Dart 回归测试：不依赖 Flutter 运行时，可在 CI 中直接 dart run。
+import 'dart:convert';
+
+import '../app/lib/i18n.dart';
+import '../app/lib/native_i18n.dart';
+
+void expectEq(Object? got, Object? want, String label) {
+  if (got != want) {
+    throw StateError('$label: expected <$want>, got <$got>');
+  }
+}
+
+void main() {
+  final cases = <String, Map<String, String>>{
+    '写入失败: 拒绝访问': {
+      'en': 'Write failed: 拒绝访问',
+      'ja': '書き込みに失敗しました: 拒绝访问',
+      'ko': '쓰기 실패: 拒绝访问',
+      'hant': '寫入失敗: 拒絕訪問',
+    },
+    '最多 12 个拦截 IP': {
+      'en': 'Up to 12 blocked IPs',
+      'ja': 'ブロックできる IP は最大 12 件',
+      'ko': '차단 가능한 IP 최대 12개',
+      'hant': '最多 12 個攔截 IP',
+    },
+    '文件校验不通过：a.dll\n期望 11\n实际 22': {
+      'en': 'File verification failed: a.dll\nExpected 11\nActual 22',
+      'ja': 'ファイル検証に失敗しました: a.dll\n期待値 11\n実際値 22',
+      'ko': '파일 검증 실패: a.dll\n예상 11\n실제 22',
+      'hant': '文件校驗不通過：a.dll\n期望 11\n實際 22',
+    },
+    '摄像头访问': {
+      'en': 'Camera access',
+      'ja': 'カメラへのアクセス',
+      'ko': '카메라 접근',
+      'hant': '攝像頭訪問',
+    },
+    '备份失败，未修改原文件': {
+      'en': 'Backup failed; the original file was not modified',
+      'ja': 'バックアップに失敗したため、元ファイルは変更されていません',
+      'ko': '백업 실패, 원본 파일은 수정되지 않았습니다',
+      'hant': '備份失敗，未修改原文件',
+    },
+  };
+
+  for (final lang in ['en', 'ja', 'ko', 'hant']) {
+    I18n.lang = lang;
+    cases.forEach((zh, expected) {
+      final out = NativeI18n.decode(jsonEncode({
+        'ok': false,
+        'message': zh,
+        'nested': {
+          'detail': '路径不存在：C:\\x',
+          'items': ['未知工具: foo'],
+        },
+      }));
+      expectEq(out['message'], expected[lang], '$lang message');
+      if (lang == 'en') {
+        expectEq(out['nested']['detail'], 'Path does not exist: C:\\x', 'en nested detail');
+        expectEq(out['nested']['items'][0], 'Unknown tool: foo', 'en list message');
+      }
+    });
+  }
+  I18n.lang = 'zh';
+  print('NativeI18n test OK: ${cases.length} cases × 4 languages');
+}

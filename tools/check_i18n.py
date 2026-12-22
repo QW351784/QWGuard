@@ -5,7 +5,8 @@
 1. 四张表 key 集合完全一致、数量不少于 1000；
 2. 每条词条非空，且各语言占位符（{name}）集合与中文/英文一致；
 3. 日语、韩语不得残留未翻译的英文回退（语言中立项在白名单内）；
-4. NativeI18n 动态模板正则有效、三语占位符集合一致且捕获组编号存在。
+4. NativeI18n 动态模板正则有效、三语占位符集合一致且捕获组编号存在；
+5. 繁体字映射表不少于 2000 字，避免退回零散字符转换。
 """
 from pathlib import Path
 import re
@@ -86,6 +87,17 @@ def check_native_templates() -> list[str]:
     return errors
 
 
+def check_hant_map() -> list[str]:
+    text = SRC.read_text(encoding="utf-8")
+    match = re.search(r"static const Map<String, String> _hantChar = \{(.*?)\n  \};", text, re.S)
+    if not match:
+        return ["找不到 _hantChar 繁体字映射表"]
+    count = len(re.findall(r"'((?:\\.|[^'\\])*)': '((?:\\.|[^'\\])*)'", match.group(1)))
+    if count < 2000:
+        return [f"_hantChar 映射字数量异常偏少: {count}"]
+    return []
+
+
 def main() -> int:
     text = SRC.read_text(encoding="utf-8")
     tables = {lang: parse_map(text, f"_more{lang}") for lang in LANGS}
@@ -120,11 +132,12 @@ def main() -> int:
                 f"_more{lang} 仍有 {len(untranslated)} 条回退英文，例如 {untranslated[:8]}"
             )
     errors.extend(check_native_templates())
+    errors.extend(check_hant_map())
     if errors:
         print("\n".join(f"ERROR: {e}" for e in errors))
         return 1
     print(
-        f"i18n OK: {len(base)} 条词条，4 种语言 key 一致、占位符一致，ja/ko 无未翻译回退；NativeI18n 动态模板校验通过"
+        f"i18n OK: {len(base)} 条词条，4 种语言 key 一致、占位符一致，ja/ko 无未翻译回退；NativeI18n 动态模板校验通过，繁体字表完整"
     )
     return 0
 

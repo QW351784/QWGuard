@@ -1571,7 +1571,9 @@ class NativeI18n {
       });
       return out;
     }
-    if (value is List) return value.map(_walk).toList();
+    if (value is List) {
+      return value.map((e) => e is String ? tr(e) : _walk(e)).toList();
+    }
     return value;
   }
 

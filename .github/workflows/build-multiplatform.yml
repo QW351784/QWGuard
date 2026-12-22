@@ -11,7 +11,7 @@ on:
       - 'installer/linux/**'
       - 'installer/macos/**'
       - 'platform/**'
-      - 'tools/validate_profiles.py'
+      - 'tools/**'
       - '.github/workflows/build-multiplatform.yml'
   workflow_dispatch:
 
@@ -74,6 +74,10 @@ jobs:
           flutter-version: "3.50.3"
           architecture: ${{ matrix.sdk_arch || matrix.flutter_arch }}
           cache: true
+
+      - name: Test NativeI18n
+        if: matrix.name == 'linux-x64'
+        run: dart run tools/test_native_i18n.dart
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
