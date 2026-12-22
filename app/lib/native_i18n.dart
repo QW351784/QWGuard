@@ -413,6 +413,856 @@ class NativeI18n {
       '結果の解析に失敗しました: {1}',
       '결과 구문 분석 실패: {1}',
     ]),
+    (RegExp(r'^网络请求失败[:：]\s*(.+)$'), [
+      'Network request failed: {1}',
+      'ネットワーク要求に失敗しました: {1}',
+      '네트워크 요청 실패: {1}',
+    ]),
+    (RegExp(r'^读取响应失败[:：]\s*(.+)$'), [
+      'Failed to read response: {1}',
+      '応答の読み取りに失敗しました: {1}',
+      '응답 읽기 실패: {1}',
+    ]),
+    (RegExp(r'^解析失败[:：]\s*(.+)$'), [
+      'Parse failed: {1}',
+      '解析に失敗しました: {1}',
+      '구문 분석 실패: {1}',
+    ]),
+    (RegExp(r'^报告生成时间：\s*(.+)$'), [
+      'Report generated at: {1}',
+      'レポート生成時刻: {1}',
+      '보고서 생성 시간: {1}',
+    ]),
+    (RegExp(r'^读不了规则文件[:：]\s*(.+)$'), [
+      'Cannot read rules file: {1}',
+      'ルールファイルを読み込めません: {1}',
+      '규칙 파일을 읽을 수 없습니다: {1}',
+    ]),
+    (RegExp(r'^PowerShell 探测失败[:：]\s*(.+)$'), [
+      'PowerShell detection failed: {1}',
+      'PowerShell の検出に失敗しました: {1}',
+      'PowerShell 감지 실패: {1}',
+    ]),
+    (RegExp(r'^(?:内置 )?YARA (?:规则)?编译失败[:：]\s*(.+)$'), [
+      'YARA compilation failed: {1}',
+      'YARA のコンパイルに失敗しました: {1}',
+      'YARA 컴파일 실패: {1}',
+    ]),
+    (RegExp(r'^读取类型失败[:：]\s*(.+)$'), [
+      'Failed to read type: {1}',
+      '種類の読み取りに失敗しました: {1}',
+      '유형 읽기 실패: {1}',
+    ]),
+    (RegExp(r'^安装包内发现符号链接/联接点，已拒绝[:：]\s*(.+)$'), [
+      'Symlink/junction found in installer; rejected: {1}',
+      'インストーラー内にシンボリックリンク/ジャンクションが見つかったため拒否しました: {1}',
+      '설치 파일에 심볼릭 링크/정션을 발견해 거부함: {1}',
+    ]),
+    (RegExp(r'^(.+)[:：]\s*不存在$'), [
+      '{1}: does not exist',
+      '{1}: 存在しません',
+      '{1}: 존재하지 않습니다',
+    ]),
+    (RegExp(r'^随机数生成失败[:：]\s*(.+)$'), [
+      'Random number generation failed: {1}',
+      '乱数の生成に失敗しました: {1}',
+      '난수 생성 실패: {1}',
+    ]),
+    (RegExp(r'^隔离后删原文件失败（可能被占用）[:：]\s*(.+)$'), [
+      'Failed to delete original after quarantine (may be in use): {1}',
+      '隔離後の元ファイル削除に失敗しました（使用中の可能性）: {1}',
+      '격리 후 원본 삭제 실패(사용 중일 수 있음): {1}',
+    ]),
+    (RegExp(r'^读取 SPD 信息失败[:：]\s*(.+)$'), [
+      'Failed to read SPD information: {1}',
+      'SPD 情報の読み取りに失敗しました: {1}',
+      'SPD 정보 읽기 실패: {1}',
+    ]),
+    (RegExp(r'^写入报告失败[:：]\s*(.+)$'), [
+      'Failed to write report: {1}',
+      'レポートの書き込みに失敗しました: {1}',
+      '보고서 쓰기 실패: {1}',
+    ]),
+    (RegExp(r'^采集硬件信息失败[:：]\s*(.+)$'), [
+      'Failed to collect hardware information: {1}',
+      'ハードウェア情報の収集に失敗しました: {1}',
+      '하드웨어 정보 수집 실패: {1}',
+    ]),
+    (RegExp(r'^读取失败[:：]\s*(.+)$'), [
+      'Read failed: {1}',
+      '読み取りに失敗しました: {1}',
+      '읽기 실패: {1}',
+    ]),
+    (RegExp(r'^创建规则目录失败[:：]\s*(.+)$'), [
+      'Failed to create rules directory: {1}',
+      'ルールディレクトリの作成に失敗しました: {1}',
+      '규칙 디렉터리 생성 실패: {1}',
+    ]),
+    (RegExp(r'^写入规则失败[:：]\s*(.+)$'), [
+      'Failed to write rules: {1}',
+      'ルールの書き込みに失敗しました: {1}',
+      '규칙 쓰기 실패: {1}',
+    ]),
+    (RegExp(r'^私有云返回 HTTP (\d+)$'), [
+      'Private cloud returned HTTP {1}',
+      'プライベートクラウドから HTTP {1} が返されました',
+      '프라이빗 클라우드에서 HTTP {1} 반환',
+    ]),
+    (RegExp(r'^云查杀返回 HTTP (\d+)$'), [
+      'Cloud scan returned HTTP {1}',
+      'クラウドスキャンから HTTP {1} が返されました',
+      '클라우드 검사에서 HTTP {1} 반환',
+    ]),
+    (RegExp(r'^计算哈希失败[:：]\s*(.+)$'), [
+      'Failed to compute hash: {1}',
+      'ハッシュの計算に失敗しました: {1}',
+      '해시 계산 실패: {1}',
+    ]),
+    (RegExp(r'^云查杀查询 (\d+) 个文件，命中 (\d+)，错误 (\d+)$'), [
+      'Cloud scan queried {1} files: {2} hits, {3} errors',
+      'クラウドスキャンで {1} ファイルを照会、ヒット {2}、エラー {3}',
+      '클라우드 검사에서 파일 {1}개 조회, 검출 {2}개, 오류 {3}개',
+    ]),
+    (RegExp(r'^删除缓存文件失败[:：]\s*(.+)$'), [
+      'Failed to delete cache file: {1}',
+      'キャッシュファイルの削除に失敗しました: {1}',
+      '캐시 파일 삭제 실패: {1}',
+    ]),
+    (RegExp(r'^HTTP (\d+) 通过$'), [
+      'HTTP {1} passed',
+      'HTTP {1} 成功',
+      'HTTP {1} 통과',
+    ]),
+    (RegExp(r'^服务返回 HTTP (\d+)$'), [
+      'Service returned HTTP {1}',
+      'サービスから HTTP {1} が返されました',
+      '서비스에서 HTTP {1} 반환',
+    ]),
+    (RegExp(r'^统一云查杀连接正常[:：]\s*(.+)$'), [
+      'Unified cloud scan connection OK: {1}',
+      '統合クラウドスキャンの接続は正常です: {1}',
+      '통합 클라우드 검사 연결 정상: {1}',
+    ]),
+    (RegExp(r'^全部失败[:：]\s*(.+)$'), [
+      'All failed: {1}',
+      'すべて失敗しました: {1}',
+      '모두 실패: {1}',
+    ]),
+    (RegExp(r'^部分可用[:：]\s*(.+?)；失败[:：]\s*(.+)$'), [
+      'Partially available: {1}; failed: {2}',
+      '一部利用可能: {1}、失敗: {2}',
+      '일부 사용 가능: {1}; 실패: {2}',
+    ]),
+    (RegExp(r'^实时保护=(.+?)，行为监控=(.+?)，篡改保护=(.+)$'), [
+      'Real-time protection={1}, behavior monitoring={2}, tamper protection={3}',
+      'リアルタイム保護={1}、行動監視={2}、改ざん防止={3}',
+      '실시간 보호={1}, 행위 모니터링={2}, 변조 방지={3}',
+    ]),
+    (RegExp(r'^Defender 病毒库 (\d+) 天前更新$'), [
+      'Defender definitions updated {1} days ago',
+      'Defender のウイルス定義は {1} 日前に更新されました',
+      'Defender 바이러스 정의 {1}일 전 업데이트',
+    ]),
+    (RegExp(r'^(\d+) 个网络配置均已启用$'), [
+      'All {1} network configurations are enabled',
+      '{1} 個のネットワーク設定はすべて有効です',
+      '네트워크 설정 {1}개 모두 활성화됨',
+    ]),
+    (RegExp(r'^以下配置未启用[:：]\s*(.+)$'), [
+      'Disabled configurations: {1}',
+      '無効な設定: {1}',
+      '비활성화된 설정: {1}',
+    ]),
+    (RegExp(r'^当前平台 (.+?) 暂不支持防御状态探测$'), [
+      'Defense status detection is not yet supported on platform {1}',
+      '現在のプラットフォーム {1} では防御状態の検出に対応していません',
+      '현재 플랫폼 {1}에서는 방어 상태 감지를 아직 지원하지 않습니다',
+    ]),
+    (RegExp(r'^写规则库失败[:：]\s*(.+)$'), [
+      'Failed to write rule database: {1}',
+      'ルールデータベースの書き込みに失敗しました: {1}',
+      '규칙 데이터베이스 쓰기 실패: {1}',
+    ]),
+    (RegExp(r'^规则文件必须是 UTF-8 文本[:：]\s*(.+)$'), [
+      'Rules file must be UTF-8 text: {1}',
+      'ルールファイルは UTF-8 テキストである必要があります: {1}',
+      '규칙 파일은 UTF-8 텍스트여야 합니다: {1}',
+    ]),
+    (RegExp(r'^创建自定义规则目录失败[:：]\s*(.+)$'), [
+      'Failed to create custom rules directory: {1}',
+      'カスタムルールディレクトリの作成に失敗しました: {1}',
+      '사용자 지정 규칙 디렉터리 생성 실패: {1}',
+    ]),
+    (RegExp(r'^保存规则失败[:：]\s*(.+)$'), [
+      'Failed to save rules: {1}',
+      'ルールの保存に失敗しました: {1}',
+      '규칙 저장 실패: {1}',
+    ]),
+    (RegExp(r'^读不了这个文件[:：]\s*(.+)$'), [
+      'Cannot read this file: {1}',
+      'このファイルを読み込めません: {1}',
+      '이 파일을 읽을 수 없습니다: {1}',
+    ]),
+    (RegExp(r'^写临时文件失败[:：]\s*(.+)$'), [
+      'Failed to write temporary file: {1}',
+      '一時ファイルの書き込みに失敗しました: {1}',
+      '임시 파일 쓰기 실패: {1}',
+    ]),
+    (RegExp(r'^下载中断[:：]\s*(.+)$'), [
+      'Download interrupted: {1}',
+      'ダウンロードが中断されました: {1}',
+      '다운로드 중단됨: {1}',
+    ]),
+    (RegExp(r'^写名称规则失败[:：]\s*(.+)$'), [
+      'Failed to write name rules: {1}',
+      '名称ルールの書き込みに失敗しました: {1}',
+      '이름 규칙 쓰기 실패: {1}',
+    ]),
+    (RegExp(r'^写在线 YARA 失败[:：]\s*(.+)$'), [
+      'Failed to write online YARA rules: {1}',
+      'オンライン YARA ルールの書き込みに失敗しました: {1}',
+      '온라인 YARA 규칙 쓰기 실패: {1}',
+    ]),
+    (RegExp(r'^哈希[:：]\s*(.+)$'), [
+      'Hash: {1}',
+      'ハッシュ: {1}',
+      '해시: {1}',
+    ]),
+    (RegExp(r'^名称规则[:：]\s*(.+)$'), [
+      'Name rule: {1}',
+      '名称ルール: {1}',
+      '이름 규칙: {1}',
+    ]),
+    (RegExp(r'^信任区复核完成：检查 (\d+) 个文件，未发现威胁$'), [
+      'Trusted-area recheck complete: checked {1} files, no threats found',
+      '信頼領域の再チェック完了: {1} ファイルを検査、脅威なし',
+      '신뢰 영역 재검사 완료: 파일 {1}개 검사, 위협 없음',
+    ]),
+    (RegExp(r'^信任区复核发现 (\d+) 个可疑文件（已检查 (\d+) 个）$'), [
+      'Trusted-area recheck found {1} suspicious files (checked {2})',
+      '信頼領域の再チェックで {1} 個の不審なファイルを検出（{2} 個検査）',
+      '신뢰 영역 재검사에서 의심 파일 {1}개 발견(검사 {2}개)',
+    ]),
+    (RegExp(r'^正在枚举目录 · (.+)$'), [
+      'Enumerating directories · {1}',
+      'ディレクトリを列挙中 · {1}',
+      '디렉터리 열거 중 · {1}',
+    ]),
+    (RegExp(r'^深度复核 · (.+)$'), [
+      'Deep recheck · {1}',
+      '詳細再チェック · {1}',
+      '정밀 재검사 · {1}',
+    ]),
+    (RegExp(r'^云查杀 · 查询 (\d+) 个文件哈希$'), [
+      'Cloud scan · querying hashes for {1} files',
+      'クラウドスキャン · {1} ファイルのハッシュを照会',
+      '클라우드 검사 · 파일 {1}개 해시 조회',
+    ]),
+    (RegExp(r'^哈希库比对 (\d+) 个文件，命中 (\d+)$'), [
+      'Hash database compared {1} files, {2} hits',
+      'ハッシュ DB で {1} ファイルを照合、ヒット {2}',
+      '해시 DB로 파일 {1}개 대조, 검출 {2}개',
+    ]),
+    (RegExp(r'^启发式解析 (\d+) 个文件，可疑 (\d+)$'), [
+      'Heuristic analysis parsed {1} files, {2} suspicious',
+      'ヒューリスティック解析で {1} ファイルを解析、不審 {2}',
+      '휴리스틱 분석으로 파일 {1}개 분석, 의심 {2}개',
+    ]),
+    (RegExp(r'^YARA 深度复核 (\d+) 个可疑文件，命中 (\d+)$'), [
+      'YARA deep recheck of {1} suspicious files, {2} hits',
+      'YARA 詳細再チェックで {1} 個の不審ファイルを検査、ヒット {2}',
+      'YARA 정밀 재검사로 의심 파일 {1}개 검사, 검출 {2}개',
+    ]),
+    (RegExp(r'^启动项查杀完成：检查 (\d+) 个启动项，高风险 (\d+) 个、中风险 (\d+) 个，本地引擎命中 (\d+) 个$'), [
+      'Startup scan complete: checked {1} items, {2} high risk, {3} medium risk, {4} local engine hits',
+      'スタートアップスキャン完了: {1} 項目を検査、高リスク {2}、中リスク {3}、ローカルエンジン検出 {4}',
+      '시작 프로그램 검사 완료: 항목 {1}개 검사, 고위험 {2}개, 중위험 {3}개, 로컬 엔진 검출 {4}개',
+    ]),
+    (RegExp(r'^本机没有 (.+?) 显卡，无法切换$'), [
+      'No {1} GPU on this PC; cannot switch',
+      'この PC には {1} グラフィックカードがないため切り替えられません',
+      '이 PC에는 {1} 그래픽 카드가 없어 전환할 수 없습니다',
+    ]),
+    (RegExp(r'^GPU 设备初始化失败[:：]\s*(.+)$'), [
+      'GPU device initialization failed: {1}',
+      'GPU デバイスの初期化に失敗しました: {1}',
+      'GPU 장치 초기화 실패: {1}',
+    ]),
+    (RegExp(r'^文件超过 GPU 单次扫描上限 (\d+) MB$'), [
+      'File exceeds the GPU single-scan limit of {1} MB',
+      'ファイルが GPU の 1 回のスキャン上限 {1} MB を超えています',
+      '파일이 GPU 1회 검사 한도 {1}MB를 초과했습니다',
+    ]),
+    (RegExp(r'^PowerShell 无法启动[:：]\s*(.+)$'), [
+      'Cannot start PowerShell: {1}',
+      'PowerShell を起動できません: {1}',
+      'PowerShell을 시작할 수 없습니다: {1}',
+    ]),
+    (RegExp(r'^PowerShell 输出读取失败[:：]\s*(.+)$'), [
+      'Failed to read PowerShell output: {1}',
+      'PowerShell の出力読み取りに失敗しました: {1}',
+      'PowerShell 출력 읽기 실패: {1}',
+    ]),
+    (RegExp(r'^PowerShell 等待失败[:：]\s*(.+)$'), [
+      'Failed waiting for PowerShell: {1}',
+      'PowerShell の待機に失敗しました: {1}',
+      'PowerShell 대기 실패: {1}',
+    ]),
+    (RegExp(r'^读取目录失败[:：]\s*(.+)$'), [
+      'Failed to read directory: {1}',
+      'ディレクトリの読み取りに失敗しました: {1}',
+      '디렉터리 읽기 실패: {1}',
+    ]),
+    (RegExp(r'^读取目录项失败[:：]\s*(.+)$'), [
+      'Failed to read directory entry: {1}',
+      'ディレクトリ項目の読み取りに失敗しました: {1}',
+      '디렉터리 항목 읽기 실패: {1}',
+    ]),
+    (RegExp(r'^安装文件缺失[:：]\s*(.+)$'), [
+      'Installation file missing: {1}',
+      'インストールファイルがありません: {1}',
+      '설치 파일 누락: {1}',
+    ]),
+    (RegExp(r'^读取 (.+?) 失败[:：]\s*(.+)$'), [
+      'Failed to read {1}: {2}',
+      '{1} の読み取りに失敗しました: {2}',
+      '{1} 읽기 실패: {2}',
+    ]),
+    (RegExp(r'^签名检测无法执行[:：]\s*(.+)$'), [
+      'Signature check cannot run: {1}',
+      '署名チェックを実行できません: {1}',
+      '서명 검사를 실행할 수 없습니다: {1}',
+    ]),
+    (RegExp(r'^签名检测未执行[:：]\s*(.+)$'), [
+      'Signature check did not run: {1}',
+      '署名チェックが実行されませんでした: {1}',
+      '서명 검사가 실행되지 않았습니다: {1}',
+    ]),
+    (RegExp(r'^开始菜单快捷方式失败[:：]\s*(.+)$'), [
+      'Start menu shortcut failed: {1}',
+      'スタートメニューのショートカット作成に失敗しました: {1}',
+      '시작 메뉴 바로 가기 실패: {1}',
+    ]),
+    (RegExp(r'^引擎调用失败[:：]\s*(.+)$'), [
+      'Engine call failed: {1}',
+      'エンジンの呼び出しに失敗しました: {1}',
+      '엔진 호출 실패: {1}',
+    ]),
+    (RegExp(r'^防火墙 (\d+) 档未开启$'), [
+      'Firewall profile {1} is not enabled',
+      'ファイアウォール プロファイル {1} が有効ではありません',
+      '방화벽 프로필 {1}이(가) 비활성화됨',
+    ]),
+    (RegExp(r'^病毒库已 (\d+) 天未更新$'), [
+      'Virus definitions have not been updated for {1} days',
+      'ウイルス定義が {1} 日間更新されていません',
+      '바이러스 정의가 {1}일 동안 업데이트되지 않음',
+    ]),
+    (RegExp(r'^厂商不在官方白名单（(.+?)）$'), [
+      'Vendor is not on the official allowlist ({1})',
+      'ベンダーが公式ホワイトリストにありません（{1}）',
+      '제조사가 공식 허용 목록에 없습니다({1})',
+    ]),
+    (RegExp(r'^发现 autorun\.inf[:：]\s*(.+)$'), [
+      'autorun.inf found: {1}',
+      'autorun.inf を検出: {1}',
+      'autorun.inf 발견: {1}',
+    ]),
+    (RegExp(r'^文件名命中规则[:：]?\s*(.+)$'), [
+      'File name matched rule: {1}',
+      'ファイル名がルールに一致: {1}',
+      '파일 이름이 규칙과 일치: {1}',
+    ]),
+    (RegExp(r'^哈希命中内置黑名单[:：]\s*(.+)$'), [
+      'Hash matched built-in blocklist: {1}',
+      'ハッシュが組み込みブラックリストに一致: {1}',
+      '해시가 내장 차단 목록과 일치: {1}',
+    ]),
+    (RegExp(r'^启发式判定可疑（(.+?) 分，阈值 6）$'), [
+      'Heuristic verdict: suspicious ({1} points, threshold 6)',
+      'ヒューリスティック判定: 不審（{1} 点、しきい値 6）',
+      '휴리스틱 판정: 의심({1}점, 임계값 6)',
+    ]),
+    (RegExp(r'^弱信号 (.+?) 分，未达阈值$'), [
+      'Weak signal: {1} points, below threshold',
+      '弱いシグナル: {1} 点、しきい値未満',
+      '약한 신호: {1}점, 임계값 미만',
+    ]),
+    (RegExp(r'^扫描 (\d+) 个文件，未发现可疑$'), [
+      'Scanned {1} files; nothing suspicious found',
+      '{1} ファイルをスキャンしましたが、不審なものは見つかりませんでした',
+      '파일 {1}개 검사, 의심 항목 없음',
+    ]),
+    (RegExp(r'^扫描 (\d+) 个文件，未发现威胁$'), [
+      'Scanned {1} files; no threats found',
+      '{1} ファイルをスキャンしましたが、脅威は見つかりませんでした',
+      '파일 {1}개 검사, 위협 없음',
+    ]),
+    (RegExp(r'^发现 (\d+) 个可疑文件$'), [
+      'Found {1} suspicious files',
+      '不審なファイルが {1} 個見つかりました',
+      '의심 파일 {1}개 발견',
+    ]),
+    (RegExp(r'^启动项检查完成：共 (\d+) 项，高风险 (\d+)，中风险 (\d+)$'), [
+      'Startup check complete: {1} items total, {2} high risk, {3} medium risk',
+      'スタートアップ検査完了: 合計 {1} 項目、高リスク {2}、中リスク {3}',
+      '시작 프로그램 검사 완료: 총 {1}개, 고위험 {2}개, 중위험 {3}개',
+    ]),
+    (RegExp(r'^系统体检完成：风险 (\d+) 项，注意 (\d+) 项，正常 (\d+) 项$'), [
+      'System checkup complete: {1} risks, {2} warnings, {3} normal',
+      'システム診断完了: リスク {1} 件、注意 {2} 件、正常 {3} 件',
+      '시스템 점검 완료: 위험 {1}개, 주의 {2}개, 정상 {3}개',
+    ]),
+    (RegExp(r'^修复完成：评分 (\d+) → (\d+)，备份位于 (.+)$'), [
+      'Repair complete: score {1} → {2}, backup at {3}',
+      '修復完了: スコア {1} → {2}、バックアップ: {3}',
+      '복구 완료: 점수 {1} → {2}, 백업 위치 {3}',
+    ]),
+    (RegExp(r'^下发保护规则失败[:：]\s*(.+)$'), [
+      'Failed to apply protection rules: {1}',
+      '保護ルールの適用に失敗しました: {1}',
+      '보호 규칙 적용 실패: {1}',
+    ]),
+    (RegExp(r'^设置开关失败[:：]\s*(.+)$'), [
+      'Failed to change switch: {1}',
+      'スイッチの設定に失敗しました: {1}',
+      '스위치 설정 실패: {1}',
+    ]),
+    (RegExp(r'^(\d+) 个受保护目录$'), [
+      '{1} protected directories',
+      '保護ディレクトリ {1} 個',
+      '보호 디렉터리 {1}개',
+    ]),
+    (RegExp(r'^(\d+) 个拦截 IP$'), [
+      '{1} blocked IPs',
+      'ブロック中の IP {1} 件',
+      '차단된 IP {1}개',
+    ]),
+    (RegExp(r'^DeviceIoControl 失败（错误码 (\d+)）$'), [
+      'DeviceIoControl failed (error code {1})',
+      'DeviceIoControl に失敗しました（エラーコード {1}）',
+      'DeviceIoControl 실패(오류 코드 {1})',
+    ]),
+    (RegExp(r'^写入失败（需要管理员权限）[:：]\s*(.+)$'), [
+      'Write failed (administrator rights required): {1}',
+      '書き込みに失敗しました（管理者権限が必要）: {1}',
+      '쓰기 실패(관리자 권한 필요): {1}',
+    ]),
+    (RegExp(r'^已保护当前进程 PID (\d+)（终止/写入内存句柄被剥离）$'), [
+      'Protected current process PID {1} (terminate/write-memory handles stripped)',
+      '現在のプロセス PID {1} を保護しました（終了/メモリ書き込みハンドルを剥奪）',
+      '현재 프로세스 PID {1} 보호됨(종료/메모리 쓰기 핸들 제거)',
+    ]),
+    (RegExp(r'^驱动已加载但自我保护回调不可用[:：]\s*(.+)$'), [
+      'Driver loaded but self-protection callback is unavailable: {1}',
+      'ドライバーはロードされましたが、自己保護コールバックを利用できません: {1}',
+      '드라이버는 로드되었지만 자체 보호 콜백을 사용할 수 없습니다: {1}',
+    ]),
+    (RegExp(r'^GPU 加速查杀完成：扫描 (.+?) 个文件，候选 (.+?) 个，确认威胁 (.+?) 个$'), [
+      'GPU-accelerated scan complete: scanned {1} files, {2} candidates, {3} confirmed threats',
+      'GPU 加速スキャン完了: {1} ファイルをスキャン、候補 {2}、確定脅威 {3}',
+      'GPU 가속 검사 완료: 파일 {1}개 검사, 후보 {2}개, 확정 위협 {3}개',
+    ]),
+    (RegExp(r'^发现 (.+?) 张 GPU（独显 (.+?) / 核显 (.+?)），支持后端[:：]\s*(.+)$'), [
+      'Found {1} GPUs ({2} discrete / {3} integrated), supported backends: {4}',
+      '{1} 個の GPU を検出（外付け {2} / 内蔵 {3}）、対応バックエンド: {4}',
+      'GPU {1}개 발견(외장 {2} / 내장 {3}), 지원 백엔드: {4}',
+    ]),
+    (RegExp(r'^读取到 (\d+) 条内存插槽信息$'), [
+      'Read information for {1} memory slots',
+      'メモリスロット {1} 件の情報を読み取りました',
+      '메모리 슬롯 {1}개 정보를 읽었습니다',
+    ]),
+    (RegExp(r'^硬件报告已导出[:：]\s*(.+?)（(\d+) 字节）$'), [
+      'Hardware report exported: {1} ({2} bytes)',
+      'ハードウェアレポートを書き出しました: {1}（{2} バイト）',
+      '하드웨어 보고서 내보내기 완료: {1}({2}바이트)',
+    ]),
+    (RegExp(r'^本地引擎命中 (\d+) 条$'), [
+      '{1} local engine hits',
+      'ローカルエンジン検出 {1} 件',
+      '로컬 엔진 검출 {1}건',
+    ]),
+    (RegExp(r'^命令执行失败[:：]\s*(.+)$'), [
+      'Command execution failed: {1}',
+      'コマンドの実行に失敗しました: {1}',
+      '명령 실행 실패: {1}',
+    ]),
+    (RegExp(r'^初始化加密失败[:：]\s*(.+)$'), [
+      'Encryption initialization failed: {1}',
+      '暗号化の初期化に失敗しました: {1}',
+      '암호화 초기화 실패: {1}',
+    ]),
+    (RegExp(r'^加密失败[:：]\s*(.+)$'), [
+      'Encryption failed: {1}',
+      '暗号化に失敗しました: {1}',
+      '암호화 실패: {1}',
+    ]),
+    (RegExp(r'^初始化解密失败[:：]\s*(.+)$'), [
+      'Decryption initialization failed: {1}',
+      '復号の初期化に失敗しました: {1}',
+      '복호화 초기화 실패: {1}',
+    ]),
+    (RegExp(r'^日志打不开[:：]\s*(.+)$'), [
+      'Cannot open log: {1}',
+      'ログを開けません: {1}',
+      '로그를 열 수 없습니다: {1}',
+    ]),
+    (RegExp(r'^等待失败[:：]\s*(.+)$'), [
+      'Wait failed: {1}',
+      '待機に失敗しました: {1}',
+      '대기 실패: {1}',
+    ]),
+    (RegExp(r'^运行库补全结束，mode=(.+)$'), [
+      'Runtime completion finished, mode={1}',
+      'ランタイム補完が完了しました、mode={1}',
+      '런타임 보완 완료, mode={1}',
+    ]),
+    (RegExp(r'^严格模式：执行「(.+?)」前需要先验证密码$'), [
+      'Strict mode: verify your password before “{1}”',
+      '厳格モード:「{1}」を実行する前にパスワードを確認してください',
+      '엄격 모드: “{1}”을 실행하기 전에 비밀번호를 확인해야 합니다',
+    ]),
+    (RegExp(r'^\[(.+?)\] 后台清理完成，释放 (\d+) 字节，删除 (\d+) 个文件$'), [
+      '[{1}] Background cleanup complete: freed {2} bytes, deleted {3} files',
+      '[{1}] バックグラウンド整理完了: {2} バイト解放、{3} ファイル削除',
+      '[{1}] 백그라운드 정리 완료: {2}바이트 확보, 파일 {3}개 삭제',
+    ]),
+    (RegExp(r'^\[(.+?)\] 后台查杀完成，命中 (\d+) 项$'), [
+      '[{1}] Background scan complete: {2} hits',
+      '[{1}] バックグラウンドスキャン完了: {2} 件検出',
+      '[{1}] 백그라운드 검사 완료: {2}건 검출',
+    ]),
+    (RegExp(r'^\[(.+?)\] 手动执行一轮：释放 (\d+) 字节，删除 (\d+) 个文件，命中 (\d+) 项$'), [
+      '[{1}] Manual run: freed {2} bytes, deleted {3} files, {4} hits',
+      '[{1}] 手動実行: {2} バイト解放、{3} ファイル削除、{4} 件検出',
+      '[{1}] 수동 실행: {2}바이트 확보, 파일 {3}개 삭제, {4}건 검출',
+    ]),
+    (RegExp(r'^关键域名被 hosts 映射（(\d+) 条）[:：]\s*(.+)$'), [
+      'Critical domains mapped in hosts ({1}): {2}',
+      '重要なドメインが hosts にマッピングされています（{1} 件）: {2}',
+      '주요 도메인이 hosts에 매핑됨({1}건): {2}',
+    ]),
+    (RegExp(r'^hosts 存在 (\d+) 条自定义映射[:：]\s*(.+)$'), [
+      'hosts has {1} custom mappings: {2}',
+      'hosts にカスタムマッピングが {1} 件あります: {2}',
+      'hosts에 사용자 지정 매핑 {1}건 있음: {2}',
+    ]),
+    (RegExp(r'^hosts 仅包含本机/屏蔽条目 (\d+) 条$'), [
+      'hosts contains only {1} localhost/blocked entries',
+      'hosts にはローカル/ブロック項目のみ {1} 件あります',
+      'hosts에 로컬/차단 항목 {1}건만 있음',
+    ]),
+    (RegExp(r'^系统代理已启用[:：]\s*(.+)$'), [
+      'System proxy enabled: {1}',
+      'システムプロキシが有効です: {1}',
+      '시스템 프록시 활성화됨: {1}',
+    ]),
+    (RegExp(r'^发现 Notify 子项[:：]\s*(.+)$'), [
+      'Notify subkey entries found: {1}',
+      'Notify サブキーを検出: {1}',
+      'Notify 하위 키 발견: {1}',
+    ]),
+    (RegExp(r'^发现可疑 Debugger 劫持[:：]\s*(.+)$'), [
+      'Suspicious Debugger hijack found: {1}',
+      '不審な Debugger ハイジャックを検出: {1}',
+      '의심스러운 Debugger 탈취 발견: {1}',
+    ]),
+    (RegExp(r'^存在 IFEO Debugger[:：]\s*(.+)$'), [
+      'IFEO Debugger present: {1}',
+      'IFEO Debugger が存在します: {1}',
+      'IFEO Debugger 존재: {1}',
+    ]),
+    (RegExp(r'^发现 WMI 消费者/绑定[:：]\s*(.+)$'), [
+      'WMI consumer/binding found: {1}',
+      'WMI コンシューマー/バインドを検出: {1}',
+      'WMI 소비자/바인딩 발견: {1}',
+    ]),
+    (RegExp(r'^存在 WMI 事件过滤器 (\d+) 个但无消费者$'), [
+      '{1} WMI event filters exist but no consumers',
+      'WMI イベントフィルターが {1} 個ありますが、コンシューマーがありません',
+      'WMI 이벤트 필터 {1}개가 있지만 소비자가 없습니다',
+    ]),
+    (RegExp(r'^存在非系统自检项[:：]\s*(.+)$'), [
+      'Non-system self-check entry present: {1}',
+      'システム以外の自己検査項目が存在します: {1}',
+      '비시스템 자체 검사 항목 존재: {1}',
+    ]),
+    (RegExp(r'^主页为 (.+)$'), [
+      'Homepage is {1}',
+      'ホームページは {1} です',
+      '홈페이지: {1}',
+    ]),
+    (RegExp(r'^主页被设为 (.+)$'), [
+      'Homepage set to {1}',
+      'ホームページが {1} に設定されました',
+      '홈페이지가 {1}(으)로 설정됨',
+    ]),
+    (RegExp(r'^发现被启用的限制策略[:：]\s*(.+)$'), [
+      'Enabled restriction policy found: {1}',
+      '有効な制限ポリシーを検出: {1}',
+      '활성화된 제한 정책 발견: {1}',
+    ]),
+    (RegExp(r'^发现 (\d+) 个 BHO[:：]\s*(.+)$'), [
+      'Found {1} BHOs: {2}',
+      'BHO が {1} 個見つかりました: {2}',
+      'BHO {1}개 발견: {2}',
+    ]),
+    (RegExp(r'^发现可疑快捷方式[:：]\s*(.+)$'), [
+      'Suspicious shortcut found: {1}',
+      '不審なショートカットを検出: {1}',
+      '의심스러운 바로 가기 발견: {1}',
+    ]),
+    (RegExp(r'^发现非系统 LSP[:：]\s*(.+)$'), [
+      'Non-system LSP found: {1}',
+      'システム以外の LSP を検出: {1}',
+      '비시스템 LSP 발견: {1}',
+    ]),
+    (RegExp(r'^发现浏览器策略[:：]\s*(.+)$'), [
+      'Browser policy found: {1}',
+      'ブラウザーポリシーを検出: {1}',
+      '브라우저 정책 발견: {1}',
+    ]),
+    (RegExp(r'^发现异常打印机映射[:：]\s*(.+)$'), [
+      'Abnormal printer mapping found: {1}',
+      '異常なプリンターマッピングを検出: {1}',
+      '비정상 프린터 매핑 발견: {1}',
+    ]),
+    (RegExp(r'^已登记 (\d+) 个打印机/端口映射，未见临时目录路径$'), [
+      '{1} printer/port mappings registered; no temp-directory paths found',
+      'プリンター/ポートマッピングを {1} 件登録、一時ディレクトリのパスは見つかりませんでした',
+      '프린터/포트 매핑 {1}개 등록됨, 임시 디렉터리 경로 없음',
+    ]),
+    (RegExp(r'^发现 (\d+) 个用户级右键菜单扩展[:：]\s*(.+)$'), [
+      'Found {1} user-level context-menu extensions: {2}',
+      'ユーザーレベルの右クリックメニュー拡張が {1} 個見つかりました: {2}',
+      '사용자 수준 우클릭 메뉴 확장 {1}개 발견: {2}',
+    ]),
+    (RegExp(r'^仅发现 (\d+) 个系统/软件安装的右键扩展，未发现用户级注入$'), [
+      'Found only {1} system/software-installed context-menu extensions; no user-level injection',
+      'システム/ソフトウェアがインストールした右クリック拡張が {1} 個のみで、ユーザーレベルの注入は見つかりませんでした',
+      '시스템/소프트웨어가 설치한 우클릭 확장 {1}개만 발견됨, 사용자 수준 주입 없음',
+    ]),
+    (RegExp(r'^NoDriveTypeAutoRun=0x(.+?)，已禁用可移动盘自动运行$'), [
+      'NoDriveTypeAutoRun=0x{1}; removable-drive autorun is disabled',
+      'NoDriveTypeAutoRun=0x{1}、リムーバブルドライブの自動実行は無効です',
+      'NoDriveTypeAutoRun=0x{1}, 이동식 드라이브 자동 실행 비활성화됨',
+    ]),
+    (RegExp(r'^NoDriveTypeAutoRun=0x(.+?)，可移动盘自动运行未禁用$'), [
+      'NoDriveTypeAutoRun=0x{1}; removable-drive autorun is not disabled',
+      'NoDriveTypeAutoRun=0x{1}、リムーバブルドライブの自動実行は無効になっていません',
+      'NoDriveTypeAutoRun=0x{1}, 이동식 드라이브 자동 실행이 비활성화되지 않음',
+    ]),
+    (RegExp(r'^摄像头=(.+?)，麦克风=(.+)$'), [
+      'Camera={1}, microphone={2}',
+      'カメラ={1}、マイク={2}',
+      '카메라={1}, 마이크={2}',
+    ]),
+    (RegExp(r'^已设置[:：]\s*(.+)$'), [
+      'Set: {1}',
+      '設定しました: {1}',
+      '설정됨: {1}',
+    ]),
+    (RegExp(r'^(.+?) 退出码 (.+)$'), [
+      '{1} exit code {2}',
+      '{1} 終了コード {2}',
+      '{1} 종료 코드 {2}',
+    ]),
+    (RegExp(r'^读不到 (.+?)[:：]\s*(.+)$'), [
+      'Cannot read {1}: {2}',
+      '{1} を読み取れません: {2}',
+      '{1}을 읽을 수 없습니다: {2}',
+    ]),
+    (RegExp(r'^打不开（可能被占用）[:：]\s*(.+)$'), [
+      'Cannot open (may be in use): {1}',
+      '開けません（使用中の可能性）: {1}',
+      '열 수 없음(사용 중일 수 있음): {1}',
+    ]),
+    (RegExp(r'^定位失败[:：]\s*(.+)$'), [
+      'Failed to locate: {1}',
+      '位置の特定に失敗しました: {1}',
+      '위치 찾기 실패: {1}',
+    ]),
+    (RegExp(r'^删除失败[:：]\s*(.+)$'), [
+      'Delete failed: {1}',
+      '削除に失敗しました: {1}',
+      '삭제 실패: {1}',
+    ]),
+    (RegExp(r'^(.+?): 目录层级过深，已跳过$'), [
+      '{1}: directory nesting too deep; skipped',
+      '{1}: ディレクトリ階層が深すぎるためスキップしました',
+      '{1}: 디렉터리 깊이가 너무 깊어 건너뜀',
+    ]),
+    (RegExp(r'^(.+?): 本程序自己的文件，拒绝粉碎$'), [
+      '{1}: this app’s own file; refusing to shred',
+      '{1}: このアプリ自身のファイルのため完全削除を拒否しました',
+      '{1}: 이 앱의 파일이므로 완전 삭제 거부',
+    ]),
+    (RegExp(r'^(.+?): 被占用且无法解除$'), [
+      '{1}: in use and cannot be released',
+      '{1}: 使用中で解除できません',
+      '{1}: 사용 중이며 해제할 수 없음',
+    ]),
+    (RegExp(r'^(.+?): 系统关键位置，禁止粉碎$'), [
+      '{1}: critical system location; shredding prohibited',
+      '{1}: システムの重要な場所のため完全削除は禁止されています',
+      '{1}: 시스템 중요 위치이므로 완전 삭제 금지',
+    ]),
+    (RegExp(r'^打开物理磁盘 0 失败（需要管理员权限）[:：]\s*(.+)$'), [
+      'Failed to open physical disk 0 (administrator rights required): {1}',
+      '物理ディスク 0 を開けません（管理者権限が必要）: {1}',
+      '물리 디스크 0 열기 실패(관리자 권한 필요): {1}',
+    ]),
+    (RegExp(r'^读取 MBR 失败[:：]\s*(.+)$'), [
+      'Failed to read MBR: {1}',
+      'MBR の読み取りに失敗しました: {1}',
+      'MBR 읽기 실패: {1}',
+    ]),
+    (RegExp(r'^写入 MBR 备份失败[:：]\s*(.+)$'), [
+      'Failed to write MBR backup: {1}',
+      'MBR バックアップの書き込みに失敗しました: {1}',
+      'MBR 백업 쓰기 실패: {1}',
+    ]),
+    (RegExp(r'^无法启动 bootrec\.exe[:：]\s*(.+)$'), [
+      'Cannot start bootrec.exe: {1}',
+      'bootrec.exe を起動できません: {1}',
+      'bootrec.exe를 시작할 수 없습니다: {1}',
+    ]),
+    (RegExp(r'^截断失败[:：]\s*(.+)$'), [
+      'Truncation failed: {1}',
+      '切り詰めに失敗しました: {1}',
+      '잘라내기 실패: {1}',
+    ]),
+    (RegExp(r'^打开写入失败[:：]\s*(.+)$'), [
+      'Failed to open for writing: {1}',
+      '書き込み用に開けません: {1}',
+      '쓰기용으로 열기 실패: {1}',
+    ]),
+    (RegExp(r'^反注入扫描：发现 (\d+) 个可疑注入线索，请查看明细$'), [
+      'Anti-injection scan: found {1} suspicious injection leads; see details',
+      '注入対策スキャン: 不審な注入の手がかりが {1} 件見つかりました。詳細を確認してください',
+      '주입 방지 검사: 의심스러운 주입 단서 {1}건 발견, 세부 정보를 확인하세요',
+    ]),
+    (RegExp(r'^已结束 (\d+) 个可疑进程，失败 (\d+) 个$'), [
+      'Terminated {1} suspicious processes, {2} failed',
+      '不審なプロセスを {1} 個終了、{2} 個失敗',
+      '의심 프로세스 {1}개 종료, {2}개 실패',
+    ]),
+    (RegExp(r'^文档防勒索备份完成：(\d+) 个文件，(\d+) MB$'), [
+      'Document anti-ransomware backup complete: {1} files, {2} MB',
+      'ドキュメントのランサムウェア対策バックアップ完了: {1} ファイル、{2} MB',
+      '문서 랜섬웨어 방지 백업 완료: 파일 {1}개, {2}MB',
+    ]),
+    (RegExp(r'^文档快照恢复完成：成功 (\d+) 个，失败 (\d+) 个$'), [
+      'Document snapshot restore complete: {1} succeeded, {2} failed',
+      'ドキュメントスナップショットの復元完了: 成功 {1} 件、失敗 {2} 件',
+      '문서 스냅샷 복원 완료: 성공 {1}개, 실패 {2}개',
+    ]),
+    (RegExp(r'^U 盘检查完成：清理 (\d+) 个 autorun\.inf$'), [
+      'USB check complete: cleaned {1} autorun.inf files',
+      'USB チェック完了: autorun.inf を {1} 個削除',
+      'USB 검사 완료: autorun.inf {1}개 정리',
+    ]),
+    (RegExp(r'^U 盘检查：发现 (\d+) 个 autorun\.inf$'), [
+      'USB check: found {1} autorun.inf files',
+      'USB チェック: autorun.inf を {1} 個検出',
+      'USB 검사: autorun.inf {1}개 발견',
+    ]),
+    (RegExp(r'^已添加出站拦截规则：(.+)$'), [
+      'Outbound block rule added: {1}',
+      '送信ブロックルールを追加しました: {1}',
+      '아웃바운드 차단 규칙 추가됨: {1}',
+    ]),
+    (RegExp(r'^已解除拦截规则：(.+)（移除 (\d+) 条）$'), [
+      'Block rule removed: {1} ({2} removed)',
+      'ブロックルールを解除しました: {1}（{2} 件削除）',
+      '차단 규칙 해제됨: {1}({2}개 제거)',
+    ]),
+    (RegExp(r'^缺少 (.+)$'), [
+      'Missing {1}',
+      '{1} が不足しています',
+      '{1} 누락',
+    ]),
+    (RegExp(r'^JSON 解析失败[:：]\s*(.+)$'), [
+      'JSON parse failed: {1}',
+      'JSON の解析に失敗しました: {1}',
+      'JSON 구문 분석 실패: {1}',
+    ]),
+    (RegExp(r'^未知方法[:：]\s*(.+)$'), [
+      'Unknown method: {1}',
+      '不明なメソッド: {1}',
+      '알 수 없는 메서드: {1}',
+    ]),
+    (RegExp(r'^原生层返回无法解析（rc=(.+?)）[:：]\s*(.+)$'), [
+      'Cannot parse native response (rc={1}): {2}',
+      'ネイティブ層の応答を解析できません（rc={1}）: {2}',
+      '네이티브 계층 응답을 구문 분석할 수 없습니다(rc={1}): {2}',
+    ]),
+    (RegExp(r'^高熵 (.+?) / 疑似加壳或加密$'), [
+      'High entropy {1} / likely packed or encrypted',
+      '高エントロピー {1} / パックまたは暗号化の疑い',
+      '높은 엔트로피 {1} / 패킹 또는 암호화 의심',
+    ]),
+    (RegExp(r'^高熵 (.+?)（疑似加壳/加密）$'), [
+      'High entropy {1} (likely packed/encrypted)',
+      '高エントロピー {1}（パック/暗号化の疑い）',
+      '높은 엔트로피 {1}(패킹/암호화 의심)',
+    ]),
+    (RegExp(r'^脚本关键字[:：]\s*(.+)$'), [
+      'Script keyword: {1}',
+      'スクリプトキーワード: {1}',
+      '스크립트 키워드: {1}',
+    ]),
+    (RegExp(r'^双扩展名伪装[:：]\s*(.+)$'), [
+      'Double-extension disguise: {1}',
+      '二重拡張子の偽装: {1}',
+      '이중 확장자 위장: {1}',
+    ]),
+    (RegExp(r'^文件名命中[:：]\s*(.+)$'), [
+      'File name matched: {1}',
+      'ファイル名が一致: {1}',
+      '파일 이름 일치: {1}',
+    ]),
+    (RegExp(r'^哈希库命中[:：]\s*(.+)$'), [
+      'Hash database matched: {1}',
+      'ハッシュ DB が一致: {1}',
+      '해시 DB 일치: {1}',
+    ]),
+    (RegExp(r'^特征码命中[:：]\s*(.+)$'), [
+      'Signature matched: {1}',
+      'シグネチャが一致: {1}',
+      '시그니처 일치: {1}',
+    ]),
+    (RegExp(r'^YARA 命中[:：]\s*(.+)$'), [
+      'YARA matched: {1}',
+      'YARA が一致: {1}',
+      'YARA 일치: {1}',
+    ]),
+    (RegExp(r'^特征[:：]\s*(.+)$'), [
+      'Feature: {1}',
+      '特徴: {1}',
+      '특징: {1}',
+    ]),
+    (RegExp(r'^(.+?) \| 命令行命中 (.+)$'), [
+      '{1} | command line matched {2}',
+      '{1} | コマンドラインが一致 {2}',
+      '{1} | 명령줄 일치 {2}',
+    ]),
+    (RegExp(r'^(.+?) \[已自动结束 PID (\d+)\]$'), [
+      '{1} [automatically terminated PID {2}]',
+      '{1} [PID {2} を自動終了しました]',
+      '{1} [PID {2} 자동 종료됨]',
+    ]),
+    (RegExp(r'^进程 (.+?)\[(.+?)\] 加载 (.+)$'), [
+      'Process {1}[{2}] loaded {3}',
+      'プロセス {1}[{2}] が {3} をロードしました',
+      '프로세스 {1}[{2}]이(가) {3}을(를) 로드함',
+    ]),
+    (RegExp(r'^60 秒内 (\d+) 个文档被修改$'), [
+      '{1} documents modified within 60 seconds',
+      '60 秒以内に {1} 個のドキュメントが変更されました',
+      '60초 내에 문서 {1}개 수정됨',
+    ]),
   ];
 
   static String tr(String s) {

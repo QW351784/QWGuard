@@ -4,7 +4,8 @@
 检查项：
 1. 四张表 key 集合完全一致、数量不少于 1000；
 2. 每条词条非空，且各语言占位符（{name}）集合与中文/英文一致；
-3. 日语、韩语不得残留未翻译的英文回退（语言中立项在白名单内）。
+3. 日语、韩语不得残留未翻译的英文回退（语言中立项在白名单内）；
+4. NativeI18n 动态模板正则有效、三语占位符集合一致且捕获组编号存在。
 """
 from pathlib import Path
 import re
@@ -12,6 +13,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "app" / "lib" / "i18n.dart"
+NATIVE_SRC = ROOT / "app" / "lib" / "native_i18n.dart"
 LANGS = ("Zh", "En", "Ja", "Ko")
 PLACEHOLDER = re.compile(r"\{[A-Za-z0-9_]+\}")
 
@@ -51,6 +53,39 @@ def placeholders(value: str) -> set[str]:
     return set(PLACEHOLDER.findall(value))
 
 
+def check_native_templates() -> list[str]:
+    text = NATIVE_SRC.read_text(encoding="utf-8")
+    match = re.search(r"_templates = \[(.*?)\n  \];", text, re.S)
+    if not match:
+        return ["找不到 NativeI18n._templates"]
+    item_re = re.compile(
+        r"\(RegExp\(r'((?:\\.|[^'\\])*)'\), \[\s*"
+        r"'((?:\\.|[^'\\])*)',\s*"
+        r"'((?:\\.|[^'\\])*)',\s*"
+        r"'((?:\\.|[^'\\])*)',\s*"
+        r"\]\),"
+    )
+    items = item_re.findall(match.group(1))
+    if len(items) < 100:
+        return [f"NativeI18n 动态模板数量异常偏少: {len(items)}"]
+    errors: list[str] = []
+    for pattern, en, ja, ko in items:
+        try:
+            groups = re.compile(pattern).groups
+        except re.error as exc:
+            errors.append(f"NativeI18n 正则无效 {pattern!r}: {exc}")
+            continue
+        sets = []
+        for lang, value in (("en", en), ("ja", ja), ("ko", ko)):
+            nums = {int(x) for x in re.findall(r"\{(\d+)\}", value)}
+            sets.append(nums)
+            if any(i < 1 or i > groups for i in nums):
+                errors.append(f"NativeI18n {lang} 占位符越界 {pattern!r}: 捕获组 {groups}，占位符 {sorted(nums)}")
+        if len({frozenset(x) for x in sets}) != 1:
+            errors.append(f"NativeI18n 三语占位符不一致 {pattern!r}: {sets}")
+    return errors
+
+
 def main() -> int:
     text = SRC.read_text(encoding="utf-8")
     tables = {lang: parse_map(text, f"_more{lang}") for lang in LANGS}
@@ -84,11 +119,12 @@ def main() -> int:
             errors.append(
                 f"_more{lang} 仍有 {len(untranslated)} 条回退英文，例如 {untranslated[:8]}"
             )
+    errors.extend(check_native_templates())
     if errors:
         print("\n".join(f"ERROR: {e}" for e in errors))
         return 1
     print(
-        f"i18n OK: {len(base)} 条词条，4 种语言 key 一致、占位符一致，ja/ko 无未翻译回退"
+        f"i18n OK: {len(base)} 条词条，4 种语言 key 一致、占位符一致，ja/ko 无未翻译回退；NativeI18n 动态模板校验通过"
     )
     return 0
 
