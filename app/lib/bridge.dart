@@ -5,6 +5,7 @@ import 'package:ffi/ffi.dart';
 import 'dart:io';
 
 import 'package:shared_preferences/shared_preferences.dart';
+import 'native_i18n.dart';
 
 typedef _IntFn = ffi.Int32 Function();
 typedef _BufFn = ffi.Int32 Function(ffi.Pointer<ffi.Uint8>, ffi.Size);
@@ -60,13 +61,13 @@ class Native {
       if (ret < 0 && ret != -1) {
         final text = raw.cast<Utf8>().toDartString();
         if (text.trim().isNotEmpty)
-          return jsonDecode(text) as Map<String, dynamic>;
+          return NativeI18n.decode(text);
       }
       final text = raw.cast<Utf8>().toDartString();
       if (text.trim().isEmpty) {
         return {'success': false, 'code': ret, 'message': 'empty response'};
       }
-      return jsonDecode(text) as Map<String, dynamic>;
+      return NativeI18n.decode(text);
     } catch (e) {
       return {'success': false, 'message': e.toString()};
     } finally {
@@ -370,7 +371,7 @@ class Native {
       final ret = f(arg, buf, 8192);
       final text = buf.cast<ffi.Char>().cast<Utf8>().toDartString();
       if (text.trim().isEmpty) return {'success': false, 'code': ret};
-      return jsonDecode(text) as Map<String, dynamic>;
+      return NativeI18n.decode(text);
     } catch (e) {
       return {'success': false, 'message': e.toString()};
     } finally {
@@ -392,7 +393,7 @@ class Native {
       final ret = f(a.cast(), buf, cap);
       final text = buf.cast<ffi.Char>().cast<Utf8>().toDartString();
       if (text.trim().isEmpty) return {'success': false, 'code': ret};
-      return jsonDecode(text) as Map<String, dynamic>;
+      return NativeI18n.decode(text);
     } catch (e) {
       return {'success': false, 'message': e.toString()};
     } finally {
@@ -421,7 +422,7 @@ class Native {
       final ret = f(s1.cast(), s2.cast(), buf, cap);
       final text = buf.cast<ffi.Char>().cast<Utf8>().toDartString();
       if (text.trim().isEmpty) return {'success': false, 'code': ret};
-      return jsonDecode(text) as Map<String, dynamic>;
+      return NativeI18n.decode(text);
     } catch (e) {
       return {'success': false, 'message': e.toString()};
     } finally {
@@ -453,7 +454,7 @@ class Native {
       final ret = f(cstr.cast(), buf, 8192);
       final text = buf.cast<ffi.Char>().cast<Utf8>().toDartString();
       if (text.trim().isEmpty) return {'success': false, 'code': ret};
-      return jsonDecode(text) as Map<String, dynamic>;
+      return NativeI18n.decode(text);
     } finally {
       calloc.free(cstr);
       calloc.free(buf);
@@ -480,7 +481,7 @@ class Native {
       final ret = f(a.cast(), b.cast(), buf, 16384);
       final text = buf.cast<ffi.Char>().cast<Utf8>().toDartString();
       if (text.trim().isEmpty) return {'success': false, 'code': ret};
-      return jsonDecode(text) as Map<String, dynamic>;
+      return NativeI18n.decode(text);
     } finally {
       calloc.free(a);
       calloc.free(b);
@@ -511,7 +512,7 @@ class Native {
       final ret = f(e.cast(), t.cast(), buf, 16384);
       final text = buf.cast<ffi.Char>().cast<Utf8>().toDartString();
       if (text.trim().isEmpty) return {'success': false, 'code': ret};
-      return jsonDecode(text) as Map<String, dynamic>;
+      return NativeI18n.decode(text);
     } finally {
       calloc.free(e);
       calloc.free(t);
@@ -538,7 +539,7 @@ class Native {
       final ret = f(t.cast(), buf, 16384);
       final text = buf.cast<ffi.Char>().cast<Utf8>().toDartString();
       if (text.trim().isEmpty) return {'success': false, 'code': ret};
-      return jsonDecode(text) as Map<String, dynamic>;
+      return NativeI18n.decode(text);
     } finally {
       calloc.free(t);
       calloc.free(buf);
@@ -564,7 +565,7 @@ class Native {
       final ret = f(t.cast(), buf, 16384);
       final text = buf.cast<ffi.Char>().cast<Utf8>().toDartString();
       if (text.trim().isEmpty) return {'success': false, 'code': ret};
-      return jsonDecode(text) as Map<String, dynamic>;
+      return NativeI18n.decode(text);
     } finally {
       calloc.free(t);
       calloc.free(buf);
@@ -589,7 +590,7 @@ class Native {
       final ret = f(n.cast(), buf, 4096);
       final text = buf.cast<ffi.Char>().cast<Utf8>().toDartString();
       if (text.trim().isEmpty) return {'success': false, 'code': ret};
-      return jsonDecode(text) as Map<String, dynamic>;
+      return NativeI18n.decode(text);
     } finally {
       calloc.free(n);
       calloc.free(buf);

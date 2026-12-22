@@ -4,6 +4,7 @@ import 'dart:ffi' as ffi;
 import 'package:ffi/ffi.dart';
 
 import 'bridge.dart';
+import 'native_i18n.dart';
 
 /// 扩展能力：显卡 / 设置 / 自启动 / U盘 / 安装目录 / 运行库 / 更新 / 白名单 / 多线程
 class Api {
@@ -26,7 +27,7 @@ class Api {
         final ret = f(buf, cap);
         final text = buf.cast<ffi.Char>().cast<Utf8>().toDartString();
         if (text.trim().isEmpty) return {'success': false, 'code': ret};
-        return jsonDecode(text) as Map<String, dynamic>;
+        return NativeI18n.decode(text);
       } finally {
         calloc.free(buf);
       }
@@ -70,7 +71,7 @@ class Api {
         final ret = f(a.cast(), b.cast(), buf, cap);
         final text = buf.cast<ffi.Char>().cast<Utf8>().toDartString();
         if (text.trim().isEmpty) return {'success': false, 'code': ret};
-        return jsonDecode(text) as Map<String, dynamic>;
+        return NativeI18n.decode(text);
       } finally {
         calloc.free(a);
         calloc.free(b);
@@ -101,7 +102,7 @@ class Api {
         final ret = f(a.cast(), buf, cap);
         final text = buf.cast<ffi.Char>().cast<Utf8>().toDartString();
         if (text.trim().isEmpty) return {'success': false, 'code': ret};
-        return jsonDecode(text) as Map<String, dynamic>;
+        return NativeI18n.decode(text);
       } finally {
         calloc.free(a);
         calloc.free(buf);
@@ -200,7 +201,7 @@ class Api {
         final ret = f(n.cast(), e.cast(), on ? 1 : 0, buf, 4096);
         final text = buf.cast<ffi.Char>().cast<Utf8>().toDartString();
         if (text.trim().isEmpty) return {'success': false, 'code': ret};
-        return jsonDecode(text) as Map<String, dynamic>;
+        return NativeI18n.decode(text);
       } finally {
         calloc.free(n);
         calloc.free(e);
@@ -273,7 +274,7 @@ class Api {
         final ret = f(a.cast(), b.cast(), c.cast(), buf, cap);
         final text = buf.cast<ffi.Char>().cast<Utf8>().toDartString();
         if (text.trim().isEmpty) return {'success': false, 'code': ret};
-        return jsonDecode(text) as Map<String, dynamic>;
+        return NativeI18n.decode(text);
       } finally {
         calloc.free(a);
         calloc.free(b);
@@ -371,7 +372,7 @@ class Api {
         final ret = f(a.cast(), passes, dryRun ? 1 : 0, buf, 8192);
         final text = buf.cast<ffi.Char>().cast<Utf8>().toDartString();
         if (text.trim().isEmpty) return {'success': false, 'code': ret};
-        return jsonDecode(text) as Map<String, dynamic>;
+        return NativeI18n.decode(text);
       } finally {
         calloc.free(a);
         calloc.free(buf);
@@ -436,7 +437,7 @@ class Api {
         );
         final text = buf.cast<ffi.Char>().cast<Utf8>().toDartString();
         if (text.trim().isEmpty) return {'success': false, 'code': ret};
-        return jsonDecode(text) as Map<String, dynamic>;
+        return NativeI18n.decode(text);
       } finally {
         calloc.free(a);
         calloc.free(b);
@@ -479,7 +480,7 @@ class Api {
         final ret = f(a.cast(), keepConfig ? 1 : 0, p.cast(), buf, 8192);
         final text = buf.cast<ffi.Char>().cast<Utf8>().toDartString();
         if (text.trim().isEmpty) return {'success': false, 'code': ret};
-        return jsonDecode(text) as Map<String, dynamic>;
+        return NativeI18n.decode(text);
       } finally {
         calloc.free(a);
         calloc.free(buf);
