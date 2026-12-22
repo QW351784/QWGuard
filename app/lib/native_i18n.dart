@@ -1298,6 +1298,221 @@ class NativeI18n {
       '60 秒以内に {1} 個のドキュメントが変更されました',
       '60초 내에 문서 {1}개 수정됨',
     ]),
+    (RegExp(r'^（日志过长，只保留尾部）\n([\s\S]+)$'), [
+      '(Log too long; keeping only the tail)\n{1}',
+      '（ログが長すぎるため末尾のみ表示）\n{1}',
+      '(로그가 너무 길어 끝부분만 유지)\n{1}',
+    ]),
+    (RegExp(r'^跳过旧目录清理：(.+?) 不像本程序安装目录（可能是注册表残留）$'), [
+      'Skipping old directory cleanup: {1} does not look like this app’s install directory (possibly a registry leftover)',
+      '旧ディレクトリの削除をスキップ: {1} はこのアプリのインストール先ではないようです（レジストリ残骸の可能性）',
+      '이전 디렉터리 정리 건너뜀: {1}은(는) 이 앱의 설치 디렉터리가 아닙니다(레지스트리 잔여물일 수 있음)',
+    ]),
+    (RegExp(r'^读取失败 (.+?)[:：]\s*(.+)$'), [
+      'Failed to read {1}: {2}',
+      '{1} の読み取りに失敗しました: {2}',
+      '{1} 읽기 실패: {2}',
+    ]),
+    (RegExp(r'^绑定=(.+)$'), [
+      'Binding={1}',
+      'バインド={1}',
+      '바인딩={1}',
+    ]),
+    (RegExp(r'^用户级 AppInit_DLLs=(.+)$'), [
+      'User-level AppInit_DLLs={1}',
+      'ユーザーレベル AppInit_DLLs={1}',
+      '사용자 수준 AppInit_DLLs={1}',
+    ]),
+    (RegExp(r'^清理加速分析完成：(\d+) 个文件 / (.+?) MB，全零空洞 (.+?) 字节，重复缓存 (.+?) 字节$'), [
+      'Cleanup acceleration analysis complete: {1} files / {2} MB, {3} zero bytes, {4} duplicate-cache bytes',
+      '整理加速分析完了: {1} ファイル / {2} MB、全ゼロ領域 {3} バイト、重複キャッシュ {4} バイト',
+      '정리 가속 분석 완료: 파일 {1}개 / {2}MB, 전부 0인 영역 {3}바이트, 중복 캐시 {4}바이트',
+    ]),
+    (RegExp(r'^桌面快捷方式没建成（(.+?)）$'), [
+      'Desktop shortcut was not created ({1})',
+      'デスクトップショートカットを作成できませんでした（{1}）',
+      '바탕 화면 바로 가기를 만들지 못했습니다({1})',
+    ]),
+    (RegExp(r'^校验清单里的路径不合法[:：]\s*(.+)$'), [
+      'Invalid path in verification manifest: {1}',
+      '検証マニフェストのパスが無効です: {1}',
+      '검증 매니페스트의 경로가 잘못되었습니다: {1}',
+    ]),
+    (RegExp(r'^校验清单里 (.+?) 缺少 sha256$'), [
+      'Verification manifest entry {1} is missing sha256',
+      '検証マニフェストの {1} に sha256 がありません',
+      '검증 매니페스트의 {1}에 sha256이 없습니다',
+    ]),
+    (RegExp(r'^校验清单格式损坏[:：]\s*(.+)$'), [
+      'Verification manifest is malformed: {1}',
+      '検証マニフェストの形式が壊れています: {1}',
+      '검증 매니페스트 형식이 손상되었습니다: {1}',
+    ]),
+    (RegExp(r'^本安装程序缺少校验清单 manifest\.json（(.+?)）$'), [
+      'This installer is missing its verification manifest manifest.json ({1})',
+      'このインストーラーには検証マニフェスト manifest.json がありません（{1}）',
+      '이 설치 프로그램에 검증 매니페스트 manifest.json이 없습니다({1})',
+    ]),
+    (RegExp(r'^未知工具[:：]\s*(.+)$'), [
+      'Unknown tool: {1}',
+      '不明なツール: {1}',
+      '알 수 없는 도구: {1}',
+    ]),
+    (RegExp(r'^未知优先级：(.+?)（可选 realtime/high/abovenormal/normal/belownormal/idle 或 1-6）$'), [
+      'Unknown priority: {1} (use realtime/high/abovenormal/normal/belownormal/idle or 1-6)',
+      '不明な優先度: {1}（realtime/high/abovenormal/normal/belownormal/idle または 1-6 を指定）',
+      '알 수 없는 우선순위: {1}(realtime/high/abovenormal/normal/belownormal/idle 또는 1-6 선택)',
+    ]),
+    (RegExp(r'^文档防勒索备份完成：(\d+) 个文件，(.+?) MB$'), [
+      'Document anti-ransomware backup complete: {1} files, {2} MB',
+      'ドキュメントのランサムウェア対策バックアップ完了: {1} ファイル、{2} MB',
+      '문서 랜섬웨어 방지 백업 완료: 파일 {1}개, {2}MB',
+    ]),
+    (RegExp(r'^文件校验不通过：(.+?)\n期望 (.+?)\n实际 (.+)$'), [
+      'File verification failed: {1}\nExpected {2}\nActual {3}',
+      'ファイル検証に失敗しました: {1}\n期待値 {2}\n実際値 {3}',
+      '파일 검증 실패: {1}\n예상 {2}\n실제 {3}',
+    ]),
+    (RegExp(r'^扩展 (\d+) 个[:：]\s*(.+)$'), [
+      '{1} extensions: {2}',
+      '拡張 {1} 個: {2}',
+      '확장 {1}개: {2}',
+    ]),
+    (RegExp(r'^工具栏 (\d+) 个[:：]\s*(.+)$'), [
+      '{1} toolbars: {2}',
+      'ツールバー {1} 個: {2}',
+      '도구 모음 {1}개: {2}',
+    ]),
+    (RegExp(r'^打开 .+? 失败（驱动未安装或未启动，或未开启测试签名）$'), [
+      'Failed to open device (driver not installed/running, or test signing is off)',
+      'デバイスを開けません（ドライバー未インストール/未起動、またはテスト署名が無効）',
+      '장치를 열지 못했습니다(드라이버 미설치/미실행 또는 테스트 서명 꺼짐)',
+    ]),
+    (RegExp(r'^序列化白名单失败[:：]\s*(.+)$'), [
+      'Failed to serialize whitelist: {1}',
+      'ホワイトリストのシリアル化に失敗しました: {1}',
+      '허용 목록 직렬화 실패: {1}',
+    ]),
+    (RegExp(r'^下载失败[:：]\s*(.+)$'), [
+      'Download failed: {1}',
+      'ダウンロードに失敗しました: {1}',
+      '다운로드 실패: {1}',
+    ]),
+    (RegExp(r'^已替换旧版安装目录：(.+?)（用户数据保留）$'), [
+      'Replaced older install directory: {1} (user data preserved)',
+      '旧インストールディレクトリを置き換えました: {1}（ユーザーデータは保持）',
+      '이전 설치 디렉터리를 교체했습니다: {1}(사용자 데이터 유지)',
+    ]),
+    (RegExp(r'^定位 (.+)$'), [
+      'Locate {1}',
+      '{1} の場所を特定',
+      '위치 찾기: {1}',
+    ]),
+    (RegExp(r'^安装包里有未登记文件，已拒绝安装：(.+)$'), [
+      'Unregistered file in installer; installation rejected: {1}',
+      'インストーラーに未登録ファイルがあるため拒否しました: {1}',
+      '설치 파일에 등록되지 않은 파일이 있어 설치를 거부했습니다: {1}',
+    ]),
+    (RegExp(r'^复制失败 (.+?)[:：]\s*(.+)$'), [
+      'Failed to copy {1}: {2}',
+      '{1} のコピーに失敗しました: {2}',
+      '{1} 복사 실패: {2}',
+    ]),
+    (RegExp(r'^在线 YARA 规则编译失败[:：]\s*(.+)$'), [
+      'Online YARA rule compilation failed: {1}',
+      'オンライン YARA ルールのコンパイルに失敗しました: {1}',
+      '온라인 YARA 규칙 컴파일 실패: {1}',
+    ]),
+    (RegExp(r'^压力测试完成（(.+?) 秒）：CPU (.+?) GFLOPS，内存 (.+?) GB/s$'), [
+      'Stress test complete ({1}s): CPU {2} GFLOPS, memory {3} GB/s',
+      'ストレステスト完了（{1} 秒）: CPU {2} GFLOPS、メモリ {3} GB/s',
+      '스트레스 테스트 완료({1}초): CPU {2} GFLOPS, 메모리 {3} GB/s',
+    ]),
+    (RegExp(r'^卸载注册项回读不一致：(.+)$'), [
+      'Uninstall registry entry read-back mismatch: {1}',
+      'アンインストール登録項目の読み戻しが一致しません: {1}',
+      '제거 등록 항목 다시 읽기 불일치: {1}',
+    ]),
+    (RegExp(r'^卸载注册项写入失败：(.+)$'), [
+      'Failed to write uninstall registry entry: {1}',
+      'アンインストール登録項目の書き込みに失敗しました: {1}',
+      '제거 등록 항목 쓰기 실패: {1}',
+    ]),
+    (RegExp(r'^创建目录失败 (.+?)[:：]\s*(.+)$'), [
+      'Failed to create directory {1}: {2}',
+      'ディレクトリ {1} の作成に失敗しました: {2}',
+      '디렉터리 {1} 생성 실패: {2}',
+    ]),
+    (RegExp(r'^写入白名单失败[:：]\s*(.+)$'), [
+      'Failed to write whitelist: {1}',
+      'ホワイトリストの書き込みに失敗しました: {1}',
+      '허용 목록 쓰기 실패: {1}',
+    ]),
+    (RegExp(r'^(.+?)（(.+?) / 置信 (.+?)）$'), [
+      '{1} ({2} / confidence {3})',
+      '{1}（{2} / 信頼度 {3}）',
+      '{1}({2} / 신뢰도 {3})',
+    ]),
+    (RegExp(r'^(.+?): 系统关键目录，已拒绝$'), [
+      '{1}: critical system directory; rejected',
+      '{1}: システムの重要ディレクトリのため拒否しました',
+      '{1}: 시스템 중요 디렉터리이므로 거부됨',
+    ]),
+    (RegExp(r'^(.+?): 删除失败$'), [
+      '{1}: deletion failed',
+      '{1}: 削除に失敗しました',
+      '{1}: 삭제 실패',
+    ]),
+    (RegExp(r'^(.+?) 缺失$'), [
+      '{1} is missing',
+      '{1} がありません',
+      '{1} 누락',
+    ]),
+    (RegExp(r'^(.+?) 哈希不符$'), [
+      '{1} hash mismatch',
+      '{1} のハッシュが一致しません',
+      '{1} 해시 불일치',
+    ]),
+    (RegExp(r'^(.+?)；安全中心杀软：(.+)$'), [
+      '{1}; Security Center antivirus: {2}',
+      '{1}、セキュリティセンターのウイルス対策: {2}',
+      '{1}; 보안 센터 백신: {2}',
+    ]),
+    (RegExp(r'^(.+?) 清单路径不合法$'), [
+      '{1}: invalid manifest path',
+      '{1}: マニフェストのパスが無効です',
+      '{1}: 매니페스트 경로가 잘못됨',
+    ]),
+    (RegExp(r'^(.+?)（若为 403 限流，可在设置里填 GitHub Token）$'), [
+      '{1} (if rate-limited with 403, add a GitHub Token in Settings)',
+      '{1}（403 のレート制限の場合は設定で GitHub Token を入力してください）',
+      '{1}(403 속도 제한인 경우 설정에서 GitHub Token을 입력하세요)',
+    ]),
+    (RegExp(r'^\[(.+?)\] 严格模式已开启，后台自动清理已跳过$'), [
+      '[{1}] Strict mode enabled; background auto-cleanup skipped',
+      '[{1}] 厳格モードが有効なため、バックグラウンド自動整理をスキップしました',
+      '[{1}] 엄격 모드가 활성화되어 백그라운드 자동 정리를 건너뜀',
+    ]),
+    (RegExp(r'^VirtualizationBasedSecurityStatus=(.+?)，VBS 未运行$'), [
+      'VirtualizationBasedSecurityStatus={1}; VBS is not running',
+      'VirtualizationBasedSecurityStatus={1}、VBS は実行されていません',
+      'VirtualizationBasedSecurityStatus={1}, VBS가 실행되지 않음',
+    ]),
+    (RegExp(r'^GPU×(.+?)（清理加速）: (.+)$'), [
+      'GPU×{1} (cleanup acceleration): {2}',
+      'GPU×{1}（整理加速）: {2}',
+      'GPU×{1}(정리 가속): {2}',
+    ]),
+    (RegExp(r'^CPU 并行×(.+?)（清理加速，AVX2 快检(.+?)）$'), [
+      'CPU parallel×{1} (cleanup acceleration, AVX2 fast check {2})',
+      'CPU 並列×{1}（整理加速、AVX2 高速チェック {2}）',
+      'CPU 병렬×{1}(정리 가속, AVX2 빠른 검사 {2})',
+    ]),
+    (RegExp(r'^all-cores · (.+?) 个处理器组（主进程绑第 0 组 (.+?) 核，扫描/清理线程池按全部 (.+?) 逻辑核并行）$'), [
+      'all-cores · {1} processor groups (main process bound to group 0, {2} cores; scan/cleanup pools parallelize across all {3} logical cores)',
+      'all-cores · {1} プロセッサグループ（メインプロセスはグループ 0 の {2} コアに固定、スキャン/整理プールは全 {3} 論理コアで並列）',
+      'all-cores · 프로세서 그룹 {1}개(메인 프로세스는 그룹 0의 {2}코어에 바인딩, 검사/정리 풀은 전체 논리 코어 {3}개로 병렬)',
+    ]),
   ];
 
   static String tr(String s) {
