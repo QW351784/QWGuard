@@ -4291,7 +4291,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
             children: [
               LinearProgressIndicator(value: v / total),
               const SizedBox(height: 8),
-              Text('$v / $total 秒'),
+              Text(I18n.ts('{v} / {total} 秒', {'v': '$v', 'total': '$total'})),
             ],
           ),
         ),
@@ -5280,8 +5280,8 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       final d = (r['data'] as Map?)?.cast<String, dynamic>() ?? {};
       final hits = ((d['hits'] as List?) ?? const []).cast<dynamic>();
       final b = StringBuffer()
-        ..writeln('可移动磁盘：${((d['drives'] as List?) ?? const []).join('、')}')
-        ..writeln('已扫描 ${d['scanned'] ?? 0} 个文件，发现 ${hits.length} 个可疑文件');
+        ..writeln(I18n.ts('可移动磁盘：{drives}', {'drives': '${((d['drives'] as List?) ?? const []).join(I18n.t('、'))}'}))
+        ..writeln(I18n.ts('已扫描 {scanned} 个文件，发现 {found} 个可疑文件', {'scanned': '${d['scanned'] ?? 0}', 'found': '${hits.length}'}));
       for (final h in hits.take(10)) {
         final m = (h as Map?)?.cast<String, dynamic>() ?? {};
         b.writeln('· ${m['file']}  ${((m['threats'] as List?) ?? const []).join('; ')}');
@@ -5295,7 +5295,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     final d = (r['data'] as Map?)?.cast<String, dynamic>() ?? {};
     final hits = ((d['hits'] as List?) ?? const []).cast<dynamic>();
     final b = StringBuffer()
-      ..writeln('可移动磁盘：${((d['drives'] as List?) ?? const []).join('、')}');
+      ..writeln(I18n.ts('可移动磁盘：{drives}', {'drives': '${((d['drives'] as List?) ?? const []).join(I18n.t('、'))}'}));
     if (hits.isEmpty) {
       b.writeln(I18n.t('未发现 autorun.inf'));
     } else {
@@ -5303,7 +5303,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
         final m = (h as Map?)?.cast<String, dynamic>() ?? {};
         b.writeln('· ${m['file']}');
       }
-      b.writeln('已清理 ${d['cleaned'] ?? 0} 个，失败 ${d['failed'] ?? 0} 个');
+      b.writeln(I18n.ts('已清理 {cleaned} 个，失败 {failed} 个', {'cleaned': '${d['cleaned'] ?? 0}', 'failed': '${d['failed'] ?? 0}'}));
     }
     b.writeln(d['note'] ?? '');
     _toolsAlert(context, Icons.usb_rounded, I18n.t('U 盘 autorun 防护'), b.toString());
@@ -5384,7 +5384,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
             child: Text(online
-                ? '驱动在线｜规则${d['enabled'] == true ? '已启用' : '已停用'}｜已拦截 ${d['total_blocked'] ?? 0} 次\n受保护目录：${rules.isEmpty ? '（空）' : rules.join('；')}'
+                ? I18n.ts('驱动在线｜规则{state}｜已拦截 {n} 次\n受保护目录：{rules}', {'state': d['enabled'] == true ? I18n.t('已启用') : I18n.t('已停用'), 'n': '${d['total_blocked'] ?? 0}', 'rules': rules.isEmpty ? I18n.t('（空）') : rules.join(I18n.t('；'))})
                 : I18n.t('驱动未加载。安装为测试自签名微过滤驱动，需管理员权限与测试签名模式；默认保护 文档/桌面/图片/公共文档（只读打开不受影响）。'),
                 style: TextStyle(fontSize: 12, color: Theme.of(ctx).hintColor)),
           ),
@@ -5497,7 +5497,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
             child: Text(
               online
-                  ? '驱动在线 ${d['driver_version'] ?? ''}｜已拦截 ${d['total_blocked'] ?? 0} 次｜黑名单 ${d['ip_count'] ?? ips.length} 个\nIP：${ips.isEmpty ? '（空）' : ips.join('、')}'
+                  ? I18n.ts('驱动在线 {ver}｜已拦截 {n} 次｜黑名单 {count} 个\nIP：{ips}', {'ver': '${d['driver_version'] ?? ''}', 'n': '${d['total_blocked'] ?? 0}', 'count': '${d['ip_count'] ?? ips.length}', 'ips': ips.isEmpty ? I18n.t('（空）') : ips.join(I18n.t('、'))})
                   : I18n.t('驱动未加载。安装为测试自签名 WFP 内核驱动，需管理员权限与测试签名模式；未加载时也可先保存 IP 黑名单。'),
               style: TextStyle(fontSize: 12, color: Theme.of(ctx).hintColor),
             ),
@@ -5539,8 +5539,8 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
             child: Text(
               online
-                  ? 'ELAM 驱动在线 ${d['driver_version'] ?? ''}｜已检查 ${d['total_images'] ?? 0} 个启动镜像｜标恶意 ${d['suspicious'] ?? 0} 个'
-                  : '${installed ? 'ELAM 驱动文件已登记，等待下次启动加载。' : 'ELAM 驱动未安装。'}\n${d['note'] ?? ''}',
+                  ? I18n.ts('ELAM 驱动在线 {ver}｜已检查 {images} 个启动镜像｜标恶意 {susp} 个', {'ver': '${d['driver_version'] ?? ''}', 'images': '${d['total_images'] ?? 0}', 'susp': '${d['suspicious'] ?? 0}'})
+                  : '${installed ? I18n.t('ELAM 驱动文件已登记，等待下次启动加载。') : I18n.t('ELAM 驱动未安装。')}\n${d['note'] ?? ''}',
               style: TextStyle(fontSize: 12, color: Theme.of(ctx).hintColor),
             ),
           ),
@@ -5595,12 +5595,12 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     if (!context.mounted) return;
     final d = (r['data'] as Map?)?.cast<String, dynamic>() ?? <String, dynamic>{};
     final body = StringBuffer()
-      ..writeln('可用内存：${d['free_mb_before'] ?? '-'} MB → ${d['free_mb_after'] ?? '-'} MB')
-      ..writeln('释放内存：${d['mem_freed_mb'] ?? '-'} MB')
-      ..writeln('压缩工作集进程：${d['trimmed_processes'] ?? '-'}')
-      ..writeln('清理临时文件：${((d['temp_freed_bytes'] as num?)?.toDouble() ?? 0) / 1048576} MB')
-      ..writeln('逻辑处理器：${d['logical_cpus'] ?? '-'} · 亲和性：${d['affinity'] ?? '-'}')
-      ..writeln('后台优先级：${d['priority'] ?? '-'}');
+      ..writeln(I18n.ts('可用内存：{before} MB → {after} MB', {'before': '${d['free_mb_before'] ?? '-'}', 'after': '${d['free_mb_after'] ?? '-'}'}))
+      ..writeln(I18n.ts('释放内存：{v} MB', {'v': '${d['mem_freed_mb'] ?? '-'}'}))
+      ..writeln(I18n.ts('压缩工作集进程：{v}', {'v': '${d['trimmed_processes'] ?? '-'}'}))
+      ..writeln(I18n.ts('清理临时文件：{v} MB', {'v': '${((d['temp_freed_bytes'] as num?)?.toDouble() ?? 0) / 1048576}'}))
+      ..writeln(I18n.ts('逻辑处理器：{cpus} · 亲和性：{aff}', {'cpus': '${d['logical_cpus'] ?? '-'}', 'aff': '${d['affinity'] ?? '-'}'}))
+      ..writeln(I18n.ts('后台优先级：{v}', {'v': '${d['priority'] ?? '-'}'}));
     await showDialog<void>(
       context: context,
       builder: (_) => QDialog(
@@ -5618,7 +5618,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     final r = await Native.multiCpuAsync();
     if (!context.mounted) return;
     final d = (r['data'] as Map?)?.cast<String, dynamic>() ?? <String, dynamic>{};
-    final body = '逻辑处理器：${d['logical_cpus'] ?? '-'}\n亲和性已应用：${d['affinity_set'] == true ? '是' : '否'}\n模式：${d['mode'] ?? '-'}';
+    final body = I18n.ts('逻辑处理器：{cpus}\n亲和性已应用：{applied}\n模式：{mode}', {'cpus': '${d['logical_cpus'] ?? '-'}', 'applied': d['affinity_set'] == true ? I18n.t('是') : I18n.t('否'), 'mode': '${d['mode'] ?? '-'}'});
     await showDialog<void>(
       context: context,
       builder: (_) => QDialog(
@@ -5638,14 +5638,14 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     final d = (r['data'] as Map?)?.cast<String, dynamic>() ?? <String, dynamic>{};
     final flags = (d['flags'] as List?)?.map((e) => e.toString()).toList() ?? <String>[];
     final body = StringBuffer()
-      ..writeln('厂商：${d['vendor'] ?? '-'}')
-      ..writeln('型号：${d['brand'] ?? '-'}')
-      ..writeln('家族 / 型号 / 步进：${d['family'] ?? '-'} / ${d['model'] ?? '-'} / ${d['stepping'] ?? '-'}')
-      ..writeln('当前主频：${d['mhz_now'] ?? 0} MHz')
-      ..writeln('CPUID 最大叶：${d['max_leaf'] ?? '-'}')
+      ..writeln(I18n.ts('厂商：{v}', {'v': '${d['vendor'] ?? '-'}'}))
+      ..writeln(I18n.ts('型号：{v}', {'v': '${d['brand'] ?? '-'}'}))
+      ..writeln(I18n.ts('家族 / 型号 / 步进：{family} / {model} / {stepping}', {'family': '${d['family'] ?? '-'}', 'model': '${d['model'] ?? '-'}', 'stepping': '${d['stepping'] ?? '-'}'}))
+      ..writeln(I18n.ts('当前主频：{v} MHz', {'v': '${d['mhz_now'] ?? 0}'}))
+      ..writeln(I18n.ts('CPUID 最大叶：{v}', {'v': '${d['max_leaf'] ?? '-'}'}))
       ..writeln()
-      ..writeln('指令集（共 ${flags.length} 项）')
-      ..writeln(flags.isEmpty ? '  未读到' : '  ${flags.join(' · ')}');
+      ..writeln(I18n.ts('指令集（共 {n} 项）', {'n': '${flags.length}'}))
+      ..writeln(flags.isEmpty ? '  ${I18n.t('未读到')}' : '  ${flags.join(' · ')}');
     await showDialog<void>(
       context: context,
       builder: (_) => QDialog(
@@ -5671,12 +5671,12 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     final multi = d['multi_score'] ?? '-';
     final scaling = d['scaling'] ?? '-';
     final body = StringBuffer()
-      ..writeln('逻辑处理器：$threads')
-      ..writeln('单核分数：$single')
-      ..writeln('多核分数：$multi')
-      ..writeln('并行加速比：$scaling（越接近 $threads 越说明多核没被限死）')
-      ..writeln('单核耗时：${d['single_ms']} ms')
-      ..writeln('多核耗时：${d['multi_ms']} ms')
+      ..writeln(I18n.ts('逻辑处理器：{v}', {'v': '$threads'}))
+      ..writeln(I18n.ts('单核分数：{v}', {'v': '$single'}))
+      ..writeln(I18n.ts('多核分数：{v}', {'v': '$multi'}))
+      ..writeln(I18n.ts('并行加速比：{scaling}（越接近 {threads} 越说明多核没被限死）', {'scaling': '$scaling', 'threads': '$threads'}))
+      ..writeln(I18n.ts('单核耗时：{v} ms', {'v': '${d['single_ms']}'}))
+      ..writeln(I18n.ts('多核耗时：{v} ms', {'v': '${d['multi_ms']}'}))
       ..writeln()
       ..writeln(I18n.t('跑的是固定整数负载，同一台机器重复跑误差很小。'));
     await showDialog<void>(
@@ -5706,7 +5706,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     final ok = r['success'] == true;
     final body = ok
         ? const JsonEncoder.withIndent('  ').convert(data)
-        : '${r['message'] ?? '读取失败'}';
+        : '${r['message'] ?? I18n.t('读取失败')}';
     await showDialog<void>(
       context: context,
       builder: (_) => QDialog(
@@ -5907,8 +5907,8 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     _toolsAlert(
       context,
       Icons.bug_report_rounded,
-      '漏洞扫描（${d['score'] ?? 0} 分）',
-      '通过 ${d['pass'] ?? 0} · 警告 ${d['warn'] ?? 0} · 高危 ${d['fail'] ?? 0}\n\n${lines.join('\n')}',
+      I18n.ts('漏洞扫描（{score} 分）', {'score': '${d['score'] ?? 0}'}),
+      I18n.ts('通过 {pass} · 警告 {warn} · 高危 {fail}\n\n{lines}', {'pass': '${d['pass'] ?? 0}', 'warn': '${d['warn'] ?? 0}', 'fail': '${d['fail'] ?? 0}', 'lines': lines.join('\n')}),
     );
   }
 
@@ -5956,7 +5956,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
 
     final buf = StringBuffer();
     for (final it in items) {
-      buf.writeln('${it['ok'] == true ? '[有]' : '[缺]'}  ${it['name']}');
+      buf.writeln('${it['ok'] == true ? I18n.t('[有]') : I18n.t('[缺]')}  ${it['name']}');
     }
 
     // 第二重：DirectX Repair 自带清单的比对结果
@@ -5972,13 +5972,14 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
         ? I18n.t('DirectX Repair 清单比对：数据包不在，跳过这一重')
         : (dxCnt == 0
             ? I18n.t('DirectX Repair 清单比对：组件齐全')
-            : 'DirectX Repair 清单比对：缺 $dxCnt 个（32 位 ${dx32.length} / 64 位 ${dx64.length}）');
+            : I18n.ts('DirectX Repair 清单比对：缺 {n} 个（32 位 {x32} / 64 位 {x64}）', {'n': '$dxCnt', 'x32': '${dx32.length}', 'x64': '${dx64.length}'}));
 
-    final body = '本机情况：\n$buf\n'
-        '${missing.isEmpty ? '一项都不缺。' : '缺 ${missing.length} 项：${missing.join('、')}'}\n\n'
-        '$dxLine\n\n'
-        '内置修复组件：随包自带，${(vcInfo?['verified'] == true && dxInfo?['verified'] == true) ? '校验通过' : '校验中'}，' +
-        I18n.t('缺什么补什么，不重复安装。');
+    final body = I18n.ts('本机情况：\n{buf}\n{missing}\n\n{dx}\n\n{components}', {
+      'buf': buf.toString(),
+      'missing': missing.isEmpty ? I18n.t('一项都不缺。') : I18n.ts('缺 {n} 项：{list}', {'n': '${missing.length}', 'list': missing.join(I18n.t('、'))}),
+      'dx': dxLine,
+      'components': I18n.ts('内置修复组件：随包自带，{verify}，', {'verify': (vcInfo?['verified'] == true && dxInfo?['verified'] == true) ? I18n.t('校验通过') : I18n.t('校验中')}) + I18n.t('缺什么补什么，不重复安装。'),
+    });
 
     final go = await showDialog<bool>(
       context: context,
@@ -6129,7 +6130,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
           ),
           const SizedBox(height: 10),
           Text(
-            'QW 安全电脑管家 · ${t.$1}',
+            I18n.ts('QW 安全电脑管家 · {name}', {'name': t.$1}),
             textAlign: TextAlign.center,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,

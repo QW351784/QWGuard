@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:window_manager/legacy.dart';
 
 import 'bridge.dart';
+import 'i18n.dart';
 import 'state.dart';
 
 /// 打开桌面级监控窗口（独立 Flutter 引擎窗口）
@@ -49,14 +50,14 @@ Future<void> closeDesktopMonitor() async {
 /// 监控进程入口：独立窗口，置顶，可拖到桌面任意位置。
 Future<void> runMonitorWindow() async {
   await windowManager.ensureInitialized();
-  const opts = WindowOptions(
+  final opts = WindowOptions(
     size: Size(320, 230),
     minimumSize: Size(260, 170),
     maximumSize: Size(420, 320),
     alwaysOnTop: true,
     backgroundColor: Color(0xFF10141B),
     titleBarStyle: TitleBarStyle.hidden,
-    title: 'QW 监控',
+    title: I18n.t('QW 监控'),
   );
   await windowManager.waitUntilReadyToShow(opts, () async {
     await windowManager.show();
@@ -152,10 +153,10 @@ class _DesktopMonitorAppState extends State<DesktopMonitorApp> {
                       color: Color(0xFF2F7BFF),
                     ),
                     const SizedBox(width: 6),
-                    const Expanded(
+                    Expanded(
                       child: Text(
-                        'QW 监控',
-                        style: TextStyle(
+                        I18n.t('QW 监控'),
+                        style: const TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w700,
                           color: Colors.white,
@@ -182,9 +183,9 @@ class _DesktopMonitorAppState extends State<DesktopMonitorApp> {
               ),
               const SizedBox(height: 6),
               if (d == null)
-                const Text(
-                  '读取中…',
-                  style: TextStyle(fontSize: 11, color: Colors.white54),
+                Text(
+                  I18n.t('读取中…'),
+                  style: const TextStyle(fontSize: 11, color: Colors.white54),
                 )
               else ...[
                 if (m.contains('cpu'))
@@ -193,21 +194,21 @@ class _DesktopMonitorAppState extends State<DesktopMonitorApp> {
                     '${_num(d['cpu_load'])}%',
                     d['cpu_temp'] != null ? '${_num(d['cpu_temp'])}℃' : null,
                   ),
-                if (m.contains('mem')) _row('内存', _mem(d), _memPct(d)),
+                if (m.contains('mem')) _row(I18n.t('内存'), _mem(d), _memPct(d)),
                 if (m.contains('gpu'))
                   _row(
                     'GPU',
                     '${_gpuShort(d)} ${_gpuLoad(d)}',
                     d['gpu_temp'] != null ? '${_num(d['gpu_temp'])}℃' : null,
                   ),
-                if (m.contains('temp')) _row('温度', _temps(d), null),
+                if (m.contains('temp')) _row(I18n.t('温度'), _temps(d), null),
                 if (m.contains('npu') && d['npu'] != null)
                   _row('NPU', '${d['npu']}', null),
               ],
               const Spacer(),
-              const Text(
-                '拖动窗口可移动 · 关闭点右上角',
-                style: TextStyle(fontSize: 9, color: Colors.white30),
+              Text(
+                I18n.t('拖动窗口可移动 · 关闭点右上角'),
+                style: const TextStyle(fontSize: 9, color: Colors.white30),
               ),
             ],
           ),
@@ -235,13 +236,13 @@ class _DesktopMonitorAppState extends State<DesktopMonitorApp> {
     if (used == null || total == null || total <= 0) return null;
     final pct = (used / total * 100).round();
     final free = (total - used).clamp(0, total).toStringAsFixed(1);
-    return '$pct% · 剩${free}G';
+    return I18n.ts('{pct}% · 剩{free}G', {'pct': '$pct', 'free': free});
   }
 
   static String _temps(Map<String, dynamic> d) {
     final cpu = d['cpu_temp'];
     final gpu = d['gpu_temp'];
-    if (cpu == null && gpu == null) return '未检测到';
+    if (cpu == null && gpu == null) return I18n.t('未检测到');
     final parts = <String>[];
     if (cpu != null) parts.add('CPU ${_num(cpu)}℃');
     if (gpu != null) parts.add('GPU ${_num(gpu)}℃');
@@ -255,10 +256,10 @@ class _DesktopMonitorAppState extends State<DesktopMonitorApp> {
 
   String _gpuShort(Map<String, dynamic> d) {
     final gpus = (d['gpus'] as List?) ?? const [];
-    if (gpus.isEmpty) return '核显';
+    if (gpus.isEmpty) return I18n.t('核显');
     final g = gpus.first as Map;
     final name = g['name']?.toString() ?? '';
-    final kind = g['kind'] == 'discrete' ? '独显' : '核显';
+    final kind = g['kind'] == 'discrete' ? I18n.t('独显') : I18n.t('核显');
     final vram = (g['vram_mb'] as num?)?.toDouble() ?? 0;
     final short = name.length > 14 ? name.substring(0, 14) : name;
     return vram > 0

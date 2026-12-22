@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import 'i18n.dart';
 import 'state.dart';
 
 /// 扫描页实时数据。放在 ValueNotifier 里，进度刷新只重建 ScanFx，
@@ -158,11 +159,13 @@ class ScanFx extends StatelessWidget {
         Text(
           progress == null
               ? (scanned > 0
-                  ? '已扫 $scanned 个文件${hits > 0 ? " · 已发现 $hits 项" : ""}'
-                  : '扫描中…')
+                  ? (hits > 0
+                      ? I18n.ts('已扫 {scanned} 个文件 · 已发现 {hits} 项', {'scanned': '$scanned', 'hits': '$hits'})
+                      : I18n.ts('已扫 {scanned} 个文件', {'scanned': '$scanned'}))
+                  : I18n.t('扫描中…'))
               : '${(progress! * 100).clamp(0, 100).toStringAsFixed(1)}%'
-                  '${scanned > 0 ? " · 已扫 $scanned 个文件" : ""}'
-                  '${hits > 0 ? " · 已发现 $hits 项" : ""}',
+                  '${scanned > 0 ? I18n.ts(' · 已扫 {n} 个文件', {'n': '$scanned'}) : ''}'
+                  '${hits > 0 ? I18n.ts(' · 已发现 {n} 项', {'n': '$hits'}) : ''}',
           style: const TextStyle(
             fontSize: 12,
             fontWeight: FontWeight.w600,

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'bridge.dart';
+import 'i18n.dart';
 import 'state.dart';
 import 'theme.dart';
 
@@ -94,9 +95,9 @@ class _FloatingMonitorState extends State<FloatingMonitor> {
                 ],
               ),
               if (d == null)
-                const Padding(
-                  padding: EdgeInsets.only(top: 8),
-                  child: Text('读取中…', style: TextStyle(fontSize: 11)),
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(I18n.t('读取中…'), style: const TextStyle(fontSize: 11)),
                 )
               else ...[
                 if (m.contains('cpu'))
@@ -105,14 +106,14 @@ class _FloatingMonitorState extends State<FloatingMonitor> {
                     '${_num(d['cpu_load'])}%',
                     d['cpu_temp'] != null ? '${_num(d['cpu_temp'])}℃' : null,
                   ),
-                if (m.contains('mem')) _row('内存', _mem(d), _memPct(d)),
+                if (m.contains('mem')) _row(I18n.t('内存'), _mem(d), _memPct(d)),
                 if (m.contains('gpu'))
                   _row(
                     'GPU',
                     '${_gpuShort(d)} ${_gpuLoad(d)}',
                     d['gpu_temp'] != null ? '${_num(d['gpu_temp'])}℃' : null,
                   ),
-                if (m.contains('temp')) _row('温度', _temps(d), null),
+                if (m.contains('temp')) _row(I18n.t('温度'), _temps(d), null),
                 if (m.contains('npu') && d['npu'] != null)
                   _row('NPU', '${d['npu']}', null),
               ],
@@ -130,10 +131,10 @@ class _FloatingMonitorState extends State<FloatingMonitor> {
 
   String _gpuShort(Map<String, dynamic> d) {
     final gpus = (d['gpus'] as List?) ?? const [];
-    if (gpus.isEmpty) return '核显';
+    if (gpus.isEmpty) return I18n.t('核显');
     final g = (gpus.first as Map);
     final name = g['name']?.toString() ?? '';
-    final kind = g['kind'] == 'discrete' ? '独显' : '核显';
+    final kind = g['kind'] == 'discrete' ? I18n.t('独显') : I18n.t('核显');
     return '$kind ${name.length > 14 ? name.substring(0, 14) : name}';
   }
 
@@ -160,7 +161,7 @@ class _FloatingMonitorState extends State<FloatingMonitor> {
   static String _temps(Map<String, dynamic> d) {
     final cpu = d['cpu_temp'];
     final gpu = d['gpu_temp'];
-    if (cpu == null && gpu == null) return '未检测到';
+    if (cpu == null && gpu == null) return I18n.t('未检测到');
     final parts = <String>[];
     if (cpu != null) parts.add('CPU ${_num(cpu)}℃');
     if (gpu != null) parts.add('GPU ${_num(gpu)}℃');

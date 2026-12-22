@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import 'bridge.dart';
+import 'i18n.dart';
 import 'state.dart';
 
 /// 明暗主题切换过渡动画：
@@ -62,17 +63,17 @@ class _ThemeTransitionVeilState extends State<ThemeTransitionVeil>
     final dark = _resolveDark(t);
     switch (t) {
       case ThemeOption.light:
-        return ('浅色模式', '通透晨光 · 玻璃折射更清亮');
+        return (I18n.t('浅色模式'), I18n.t('通透晨光 · 玻璃折射更清亮'));
       case ThemeOption.dark:
-        return ('深色模式', '星夜深蓝 · 护眼沉稳');
+        return (I18n.t('深色模式'), I18n.t('星夜深蓝 · 护眼沉稳'));
       case ThemeOption.system:
         return dark
-            ? ('跟随系统 · 深色', '随系统明暗流转 · 星夜')
-            : ('跟随系统 · 浅色', '随系统明暗流转 · 晨光');
+            ? (I18n.t('跟随系统 · 深色'), I18n.t('随系统明暗流转 · 星夜'))
+            : (I18n.t('跟随系统 · 浅色'), I18n.t('随系统明暗流转 · 晨光'));
       case ThemeOption.smart:
         return dark
-            ? ('智能 · 深色模式', '夜间自动切换 · 星夜深蓝')
-            : ('智能 · 浅色模式', '白天自动切换 · 通透晨光');
+            ? (I18n.t('智能 · 深色模式'), I18n.t('夜间自动切换 · 星夜深蓝'))
+            : (I18n.t('智能 · 浅色模式'), I18n.t('白天自动切换 · 通透晨光'));
     }
   }
 
