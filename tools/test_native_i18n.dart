@@ -54,6 +54,12 @@ void main() {
       'ko': 'Chrome 캐시',
       'hant': 'Chrome 緩存',
     },
+    '高风险，请立即检查': {
+      'en': 'High risk; check immediately',
+      'ja': '高リスクです。直ちに確認してください',
+      'ko': '고위험, 즉시 확인 필요',
+      'hant': '高風險，請立即檢查',
+    },
   };
 
   for (final lang in ['en', 'ja', 'ko', 'hant']) {
