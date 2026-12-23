@@ -60,6 +60,18 @@ void main() {
       'ko': '고위험, 즉시 확인 필요',
       'hant': '高風險，請立即檢查',
     },
+    '未发现 IFEO Debugger 劫持': {
+      'en': 'No IFEO Debugger hijacking found',
+      'ja': 'IFEO Debugger の乗っ取りは見つかりませんでした',
+      'ko': 'IFEO Debugger 하이재킹이 발견되지 않았습니다',
+      'hant': '未發現 IFEO Debugger 劫持',
+    },
+    'MBR 引导代码修复完成（先备份后修复）': {
+      'en': 'MBR boot code repaired (backed up first)',
+      'ja': 'MBR ブート コードを修復しました（先にバックアップ済み）',
+      'ko': 'MBR 부트 코드 복구 완료(먼저 백업 후 복구)',
+      'hant': 'MBR 引導代碼修復完成（先備份後修復）',
+    },
   };
 
   for (final lang in ['en', 'ja', 'ko', 'hant']) {
