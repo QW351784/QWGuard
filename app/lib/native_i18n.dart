@@ -955,6 +955,11 @@ class NativeI18n {
     '列出隔离库中的项目（编号、原路径、大小、威胁名、隔离时间）。只读。': ['List items in quarantine (ID, original path, size, threat name, quarantine time). Read-only.', '隔離庫の項目（番号、元のパス、サイズ、脅威名、隔離日時）を一覧表示します。読み取り専用。', '격리 보관함의 항목(번호, 원래 경로, 크기, 위협 이름, 격리 시간)을 나열합니다. 읽기 전용.'],
     '列出扫描白名单/信任区路径。只读。': ['List scan whitelist/trust zone paths. Read-only.', 'スキャン ホワイトリスト/信頼ゾーンのパスを一覧表示します。読み取り専用。', '검사 화이트리스트/신뢰 영역 경로를 나열합니다. 읽기 전용.'],
     '用本机引擎扫描单个文件并返回威胁结果。只读扫描，不会隔离或删除文件。': ['Scan a single file with the local engine and return the threat result. Read-only scan; does not quarantine or delete files.', 'ローカル エンジンで単一ファイルをスキャンし、脅威結果を返します。読み取り専用スキャンで、隔離や削除は行いません。', '로컬 엔진으로 단일 파일을 검사하고 위협 결과를 반환합니다. 읽기 전용 검사이며 격리하거나 삭제하지 않습니다.'],
+    '%s': [
+      'Administrator privileges were not obtained; the installer has stopped. Run it again and click "Yes" in the UAC prompt.',
+      '管理者権限を取得できなかったため、インストーラーを停止しました。もう一度実行し、UAC のダイアログで「はい」をクリックしてください。',
+      '관리자 권한을 얻지 못해 설치 프로그램이 중지되었습니다. 다시 실행하고 UAC 창에서 "예"를 클릭하세요.',
+    ],
   };
 
   static const Set<String> _translatableFields = {
@@ -2264,6 +2269,16 @@ class NativeI18n {
       '{1} ({2} {3}, {4} GB free)',
       '{1}（{2} {3}、残り {4} GB）',
       '{1}({2} {3}, {4}GB 남음)',
+    ]),
+    (RegExp(r'^超时（(.+?)s）已终止$'), [
+      'Timed out after {1}s; terminated',
+      'タイムアウト（{1} 秒）により終了しました',
+      '시간 초과({1}초)로 종료했습니다',
+    ]),
+    (RegExp(r'^在线名称规则太少: (.+)$'), [
+      'Too few online name rules: {1}',
+      'オンライン名前ルールが少なすぎます: {1}',
+      '온라인 이름 규칙이 너무 적습니다: {1}',
     ]),
   ];
 
