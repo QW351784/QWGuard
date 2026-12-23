@@ -48,6 +48,12 @@ void main() {
       'ko': '시스템 개요',
       'hant': '系統概覽',
     },
+    'Chrome 缓存': {
+      'en': 'Chrome cache',
+      'ja': 'Chrome キャッシュ',
+      'ko': 'Chrome 캐시',
+      'hant': 'Chrome 緩存',
+    },
   };
 
   for (final lang in ['en', 'ja', 'ko', 'hant']) {
