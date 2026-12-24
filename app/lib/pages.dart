@@ -7091,6 +7091,99 @@ class _SettingsPageState extends State<SettingsPage> {
     '隔离库': ['病毒', '隔离区', '恢复'],
   };
 
+  static const Map<String, List<String>> _settingKeywordsEn =
+      <String, List<String>>{
+    '外观与动画': ['theme', 'dark', 'light', 'language', 'animation', 'fps', 'opacity', 'glass', 'appearance'],
+    '悬浮监控': ['floating', 'widget', 'monitor', 'always on top', 'overlay'],
+    '后台任务': ['schedule', 'frequency', 'idle', 'plan', 'auto scan', 'background'],
+    '安全': ['password', 'strict', 'silent update', 'auto update', 'upgrade', 'protection'],
+    'AI 代理': ['mcp', 'ai', 'assistant', 'api', 'protocol'],
+    '作者与项目': ['author', 'donate', 'sponsor', 'github', 'about', 'version'],
+    '垃圾清理频率': ['clean schedule', 'cleanup interval', 'clean interval'],
+    '病毒查杀频率': ['scan schedule', 'scan interval', 'virus scan'],
+    '只在系统空闲时运行': ['idle', 'do not disturb'],
+    '查杀性能模式': ['full speed', 'power saving', 'scan speed', 'performance'],
+    '立即执行一轮': ['clean now', 'scan now', 'run now'],
+    '密码保护': ['password', 'lock', 'verify'],
+    '严格模式': ['strict', 'block'],
+    '发现新版本时静默安装': ['auto update', 'upgrade', 'silent'],
+    '隔离库': ['virus', 'quarantine', 'restore'],
+  };
+
+  static const Map<String, List<String>> _settingKeywordsJa =
+      <String, List<String>>{
+    '外观与动画': ['テーマ', 'ダーク', 'ライト', '言語', 'アニメーション', 'フレームレート', '透明度', 'ガラス', '外観'],
+    '悬浮监控': ['フローティング', 'ウィジェット', 'モニター', '常に最前面', 'オーバーレイ'],
+    '后台任务': ['スケジュール', '頻度', 'アイドル', '計画', '自動スキャン', 'バックグラウンド'],
+    '安全': ['パスワード', '厳格モード', 'サイレント更新', '自動更新', 'アップグレード', '保護'],
+    'AI 代理': ['mcp', 'ai', 'アシスタント', 'api', 'プロトコル'],
+    '作者与项目': ['作者', '寄付', '支援', 'github', 'について', 'バージョン'],
+    '垃圾清理频率': ['定期クリーン', 'クリーン間隔', '掃除'],
+    '病毒查杀频率': ['定期スキャン', 'スキャン間隔', 'ウイルス'],
+    '只在系统空闲时运行': ['アイドル', '邪魔しない'],
+    '查杀性能模式': ['フルスピード', '省電力', 'スキャン速度', 'パフォーマンス'],
+    '立即执行一轮': ['今すぐクリーン', '今すぐスキャン', '実行'],
+    '密码保护': ['パスワード', 'ロック', '認証'],
+    '严格模式': ['厳格', 'ブロック'],
+    '发现新版本时静默安装': ['自動更新', 'アップグレード', 'サイレント'],
+    '隔离库': ['ウイルス', '隔離', '復元'],
+  };
+
+  static const Map<String, List<String>> _settingKeywordsKo =
+      <String, List<String>>{
+    '外观与动画': ['테마', '다크', '라이트', '언어', '애니메이션', '프레임', '투명도', '유리', '외관'],
+    '悬浮监控': ['플로팅', '위젯', '모니터', '항상 위', '오버레이'],
+    '后台任务': ['예약', '주기', '유휴', '계획', '자동 스캔', '백그라운드'],
+    '安全': ['비밀번호', '엄격 모드', '조용한 업데이트', '자동 업데이트', '업그레이드', '보호'],
+    'AI 代理': ['mcp', 'ai', '어시스턴트', 'api', '프로토콜'],
+    '作者与项目': ['작성자', '기부', '후원', 'github', '정보', '버전'],
+    '垃圾清理频率': ['정기 정리', '정리 간격', '청소'],
+    '病毒查杀频率': ['정기 검사', '검사 간격', '바이러스'],
+    '只在系统空闲时运行': ['유휴', '방해 금지'],
+    '查杀性能模式': ['최고 속도', '절전', '검사 속도', '성능'],
+    '立即执行一轮': ['지금 정리', '지금 검사', '실행'],
+    '密码保护': ['비밀번호', '잠금', '인증'],
+    '严格模式': ['엄격', '차단'],
+    '发现新版本时静默安装': ['자동 업데이트', '업그레이드', '자동 설치'],
+    '隔离库': ['바이러스', '격리', '복원'],
+  };
+
+  String _canonicalSettingLabel(String key) {
+    final raw = key.startsWith('§') ? key.substring(1) : key;
+    if (_settingKeywords.containsKey(raw)) return raw;
+    for (final zh in _settingKeywords.keys) {
+      if (I18n.t(zh) == raw) return zh;
+    }
+    return raw;
+  }
+
+  List<String> _keywordsForSetting(String key) {
+    final canonical = _canonicalSettingLabel(key);
+    final base = _settingKeywords[canonical] ?? const <String>[];
+    switch (I18n.lang) {
+      case 'zh':
+        return base;
+      case 'hant':
+        return base.map(I18n.t).toSet().toList();
+      case 'en':
+        return <String>{
+          ...?_settingKeywordsEn[canonical],
+          ...base.map(I18n.t),
+        }.toList();
+      case 'ja':
+        return <String>{
+          ...?_settingKeywordsJa[canonical],
+          ...base.map(I18n.t),
+        }.toList();
+      case 'ko':
+        return <String>{
+          ...?_settingKeywordsKo[canonical],
+          ...base.map(I18n.t),
+        }.toList();
+    }
+    return base;
+  }
+
   GlobalKey _keyOf(String label) =>
       _anchors.putIfAbsent(label, () => GlobalKey(debugLabel: label));
 
@@ -7130,10 +7223,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   AiDoc<String>(
                     value: k,
                     title: I18n.t(k.startsWith('§') ? k.substring(1) : k),
-                    keywords: _settingKeywords[k.startsWith('§')
-                            ? k.substring(1)
-                            : k] ??
-                        const <String>[],
+                    keywords: _keywordsForSetting(k),
                   ),
             ],
             q,
