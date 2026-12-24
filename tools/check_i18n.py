@@ -54,6 +54,42 @@ def placeholders(value: str) -> set[str]:
     return set(PLACEHOLDER.findall(value))
 
 
+def check_used_literals(text: str, tables: dict[str, dict[str, str]]) -> list[str]:
+    known = set(tables["Zh"]) | set(table_keys(text, "_zh")) | set(table_keys(text, "_setupZh"))
+    missing: dict[str, set[str]] = {}
+    for path in sorted((ROOT / "app" / "lib").rglob("*.dart")):
+        if path.name == "i18n.dart":
+            continue
+        source = path.read_text(encoding="utf-8")
+        for match in re.finditer(r"I18n\.(?:ts|t)\(\s*'((?:\\.|[^'\\])*)'", source):
+            key = match.group(1)
+            if "$" in key:
+                continue
+            if key not in known:
+                missing.setdefault(key, set()).add(path.name)
+    return [
+        f"界面调用了不存在的 i18n key {key!r}（{', '.join(sorted(files))}）"
+        for key, files in sorted(missing.items())
+    ]
+
+
+def check_escaped_newlines(tables: dict[str, dict[str, str]]) -> list[str]:
+    bad = "\\\\" + "n"
+    errors: list[str] = []
+    for lang in LANGS:
+        for key, value in tables[lang].items():
+            if bad in key or bad in value:
+                errors.append(f"_more{lang} 存在双重转义换行符（应为 \\n 而非 \\\\n）: {key!r}")
+    return errors
+
+
+def table_keys(text: str, name: str) -> list[str]:
+    match = re.search(rf"static const Map<String, String> {name} = \{{(.*?)\n  \}};", text, re.S)
+    if not match:
+        return []
+    return re.findall(r"^\s*'((?:\\.|[^'\\])*)'\s*:", match.group(1), re.M)
+
+
 def check_native_templates() -> list[str]:
     text = NATIVE_SRC.read_text(encoding="utf-8")
     match = re.search(r"_templates = \[(.*?)\n  \];", text, re.S)
@@ -102,6 +138,8 @@ def main() -> int:
     text = SRC.read_text(encoding="utf-8")
     tables = {lang: parse_map(text, f"_more{lang}") for lang in LANGS}
     errors: list[str] = []
+    errors.extend(check_escaped_newlines(tables))
+    errors.extend(check_used_literals(text, tables))
     base = set(tables["Zh"])
     if len(base) < 1000:
         errors.append(f"词条数量异常偏少: {len(base)}")

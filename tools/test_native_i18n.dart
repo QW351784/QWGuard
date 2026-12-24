@@ -133,6 +133,33 @@ void main() {
   expectEq(I18n.t('磁盘'), 'ディスク', 'ja value alias 磁盘');
   I18n.lang = 'ko';
   expectEq(I18n.t('隔离库'), '격리소', 'ko value alias 隔离库');
+  // 多行/反斜杠词条回归：key 必须与界面传入的真实换行、单反斜杠路径一致。
+  const shred = '把要粉碎的文件或文件夹路径粘进来，一行一个。';
+  const restart = '部分改动重启后完全生效。';
+  const winPath = '例如 C:\\Users\\me\\Downloads';
+  const autoLinux = '开机登录后自动拉起后台防护：在 ~/.config/autostart 写一个 QWGuard 启动项。';
+  const gpuKey = '  · {name}（{brand}，{vram} MB）';
+  I18n.lang = 'en';
+  expectEq(I18n.t(shred), 'Paste file or folder paths to shred, one per line.', 'en shred');
+  expectEq(I18n.t(restart), 'Some changes take full effect after a restart.', 'en restart');
+  expectEq(I18n.t(winPath), 'e.g. C:\\Users\\me\\Downloads', 'en winPath');
+  expectEq(I18n.t(autoLinux), 'Start background protection automatically after sign-in: writes a QWGuard autostart entry to ~/.config/autostart.', 'en autostart linux');
+  expectEq(I18n.ts(gpuKey, {'name': 'RTX 4090', 'brand': 'NVIDIA', 'vram': '24576'}), '  · RTX 4090 (NVIDIA, 24576 MB)', 'en gpu line');
+  final vuln = I18n.ts('通过 {pass} · 警告 {warn} · 高危 {fail}\n\n{lines}', {'pass': '1', 'warn': '2', 'fail': '3', 'lines': 'line1\nline2'});
+  expectEq(vuln, 'Pass 1 · Warn 2 · High risk 3\n\nline1\nline2', 'en multiline key');
+  if (vuln.contains(r'\n')) throw StateError('en multiline contains literal backslash-n');
+  I18n.lang = 'ja';
+  expectEq(I18n.t(shred), '削除するファイルまたはフォルダのパスを 1 行に 1 つ貼り付けてください。', 'ja shred');
+  expectEq(I18n.t(restart), '一部の変更は再起動後に完全に反映されます。', 'ja restart');
+  expectEq(I18n.t(winPath), '例：C:\\Users\\me\\Downloads', 'ja winPath');
+  expectEq(I18n.ts(gpuKey, {'name': 'RTX 4090', 'brand': 'NVIDIA', 'vram': '24576'}), '  · RTX 4090（NVIDIA、24576 MB）', 'ja gpu line');
+  I18n.lang = 'ko';
+  expectEq(I18n.t(shred), '삭제할 파일 또는 폴더 경로를 한 줄에 하나씩 붙여넣으세요.', 'ko shred');
+  expectEq(I18n.t(restart), '일부 변경 사항은 재시작 후 완전히 적용됩니다.', 'ko restart');
+  expectEq(I18n.t(winPath), '예: C:\\Users\\me\\Downloads', 'ko winPath');
+  expectEq(I18n.ts(gpuKey, {'name': 'RTX 4090', 'brand': 'NVIDIA', 'vram': '24576'}), '  · RTX 4090 (NVIDIA, VRAM 24576 MB)', 'ko gpu line');
+  I18n.lang = 'hant';
+  if (I18n.t(restart) == restart) throw StateError('hant restart not converted');
   I18n.lang = 'zh';
-  print('NativeI18n test OK: ${cases.length} cases × 4 languages + value aliases');
+  print('NativeI18n test OK: ${cases.length} cases × 4 languages + value aliases + multiline/path regressions');
 }
