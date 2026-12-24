@@ -79,6 +79,10 @@ jobs:
         if: matrix.name == 'linux-x64'
         run: dart run tools/test_native_i18n.dart
 
+      - name: Test AiSearch multilingual
+        if: matrix.name == 'linux-x64'
+        run: dart --packages=app/.dart_tool/package_config.json app/tool/test_ai_search.dart
+
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
 

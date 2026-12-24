@@ -2501,9 +2501,7 @@ class _ScanPageState extends State<ScanPage> {
         children: [
           PageTitle(
             title: I18n.t('scan'),
-            subtitle: I18n.lang == 'en'
-                ? 'Built-in engines scan, external tools launch in one click'
-                : I18n.t('内置引擎扫描，外部工具可一键唤起'),
+            subtitle: I18n.t('内置引擎扫描，外部工具可一键唤起'),
           ),
           const SizedBox(height: 16),
           LiquidGlass(
@@ -3926,6 +3924,24 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     }
   }
 
+  /// PowerShell 输出里的固定中文标签按当前界面语言替换（只改展示，不动命令）。
+  String _localizePsOutput(String s) {
+    if (I18n.lang == 'zh') return s;
+    var r = s;
+    for (final k in const ['电脑', '系统', '主板', '发布日期']) {
+      r = r.replaceAll('$k:', '${I18n.t(k)}:');
+    }
+    for (final k in const ['厂商', '型号', '序列号']) {
+      r = r.replaceAll('$k=', '${I18n.t(k)}=');
+    }
+    r = r.replaceAll('内存:', '${I18n.t('内存')}:');
+    r = r.replaceAllMapped(
+      RegExp(r'(\d+) 核 (\d+) 线程'),
+      (m) => '${m[1]} ${I18n.t('核')} ${m[2]} ${I18n.t('线程')}',
+    );
+    return r;
+  }
+
   /// 跑只读 PowerShell，把结果放进 Q 弹窗；命令在后台 isolate，UI 不卡。
   Future<void> _psInfo(BuildContext context, String title, String script) async {
     final loading = showDialog<void>(
@@ -3977,7 +3993,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     Navigator.of(context, rootNavigator: true).pop();
     await loading;
     if (!context.mounted) return;
-    final out = (r['out'] as String).trim();
+    final out = _localizePsOutput((r['out'] as String).trim());
     final err = (r['err'] as String).trim();
     final body = out.isNotEmpty ? out : (err.isNotEmpty ? err : I18n.t('没有返回内容。'));
     await showDialog<void>(
@@ -6168,9 +6184,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
         children: [
           PageTitle(
             title: I18n.t('tools'),
-            subtitle: I18n.lang == 'en'
-                ? 'More utilities will be added'
-                : I18n.t('系统小工具按需接入，全部带 QW 前缀'),
+            subtitle: I18n.t('系统小工具按需接入，全部带 QW 前缀'),
           ),
           const SizedBox(height: 14),
           Container(
@@ -7250,9 +7264,7 @@ class _SettingsPageState extends State<SettingsPage> {
         children: [
           PageTitle(
             title: I18n.t('settings'),
-            subtitle: I18n.lang == 'en'
-                ? 'Appearance, performance, updates and security'
-                : I18n.t('界面材质、性能、更新与安全项'),
+            subtitle: I18n.t('界面材质、性能、更新与安全项'),
           ),
           const SizedBox(height: 14),
           Expanded(
@@ -7697,9 +7709,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 Padding(
                   padding: const EdgeInsets.only(top: 10),
                   child: Text(
-                    I18n.lang == 'en'
-                        ? 'Uninstall removes install dir and HKCU entries.'
-                        : I18n.t('卸载时会清理安装目录与 HKCU 注册表项，避免残留。'),
+                    I18n.t('卸载时会清理安装目录与 HKCU 注册表项，避免残留。'),
                     style: TextStyle(
                       fontSize: 11,
                       color: isDark ? Colors.white38 : Colors.black38,

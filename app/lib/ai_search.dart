@@ -44,6 +44,19 @@ class AiSearch {
     '有没有', '可以', '能不能', '的', '了', '吗', '呢', '吧', '呀', '啊',
   ];
 
+  /// English / 日本語 / 한국어 口语虚词：英文按整词边界剥离，避免误伤 theme 里的 the；
+  /// 日韩只剥多字短语，不剥单字助词，免得把「画像」「이미지」这类词拆坏。
+  static const List<String> stopwordsIntl = <String>[
+    'how do i', 'how to', 'where is', 'where can i find', 'can i', 'please',
+    'how', 'where', 'what', 'which', 'can', 'could', 'do', 'does', 'is', 'are',
+    'the', 'a', 'an', 'to', 'i', 'my', 'me', 'in', 'of', 'for', 'on', 'with',
+    'どうやって', 'どうすれば', 'どこにありますか', 'どこに', 'どこ', '方法',
+    '教えて', 'ください', 'できますか', 'しますか', 'ですか', 'ますか',
+    'したい', 'する', 'どの',
+    '어떻게', '어디에 있나요', '어디에', '어디', '방법', '알려줘', '해줘',
+    '하는', '하고', '싶어', '있나요', '있어', '하나요', '인가요', '무엇', '뭐', '좀',
+  ];
+
   /// 内置同义词：用户不会照着界面文案搜。外部 JSON 可以继续加。
   static const Map<String, List<String>> builtinAliases = <String, List<String>>{
     '信任区': ['白名单', '信任'],
@@ -83,6 +96,21 @@ class AiSearch {
     '语言': ['中文', 'english', '繁體'],
     '动画': ['动效', '过渡'],
     '悬浮': ['浮窗', '监控'],
+    'quarantine': ['isolation', 'virus'],
+    'whitelist': ['trust', 'exclusion'],
+    'virus': ['scan', 'malware', 'antivirus'],
+    'malware': ['virus', 'scan'],
+    'junk': ['clean', 'cleanup'],
+    'startup': ['autostart', 'boot'],
+    'autostart': ['startup'],
+    'update': ['upgrade'],
+    'password': ['lock'],
+    'uninstall': ['remove'],
+    'shred': ['destroy'],
+    'hash': ['md5', 'checksum'],
+    'language': ['english', 'chinese'],
+    'animation': ['motion', 'transition'],
+    'floating': ['monitor', 'widget'],
   };
 
   static final Map<String, List<String>> _aliases =
@@ -114,7 +142,7 @@ class AiSearch {
     }
     return t
         .replaceAll('\u3000', ' ')
-        .replaceAll(RegExp(r'[，,、。；;：:／/|+]+'), ' ')
+        .replaceAll(RegExp(r'''[，,、。；;：:／/|+?!！？.()\[\]{}"“”‘’～~]+'''), ' ')
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
   }
@@ -318,6 +346,16 @@ class AiSearch {
     var q = base;
     for (final w in stopwords) {
       q = q.replaceAll(w, ' ');
+    }
+    for (final w in stopwordsIntl) {
+      if (RegExp(r'^[a-z ]+$').hasMatch(w)) {
+        q = q.replaceAll(
+          RegExp('(?<![a-z0-9])${RegExp.escape(w)}(?![a-z0-9])'),
+          ' ',
+        );
+      } else {
+        q = q.replaceAll(w, ' ');
+      }
     }
     final chunks = q
         .split(' ')

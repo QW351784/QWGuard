@@ -4594,6 +4594,15 @@ class I18n {
     '无法计算下载包的 SHA-256': '无法计算下载包的 SHA-256',
     '安装包校验失败，已丢弃（期望 {expect}，实际 {got}）': '安装包校验失败，已丢弃（期望 {expect}，实际 {got}）',
     '正在准备你的安全环境': '正在准备你的安全环境',
+    '电脑': '电脑',
+    '系统': '系统',
+    '主板': '主板',
+    '发布日期': '发布日期',
+    '核': '核',
+    '线程': '线程',
+    '厂商': '厂商',
+    '型号': '型号',
+    '序列号': '序列号',
   };
   static const Map<String, String> _moreEn = {
     'mExitTitle': 'Quit QWGuard?',
@@ -5689,6 +5698,15 @@ class I18n {
     '无法计算下载包的 SHA-256': 'Cannot compute SHA-256 of the downloaded package',
     '安装包校验失败，已丢弃（期望 {expect}，实际 {got}）': 'Installer verification failed and was discarded (expected {expect}, got {got})',
     '正在准备你的安全环境': 'Preparing your secure environment',
+    '电脑': 'Computer',
+    '系统': 'System',
+    '主板': 'Motherboard',
+    '发布日期': 'Release date',
+    '核': 'cores',
+    '线程': 'threads',
+    '厂商': 'Vendor',
+    '型号': 'Model',
+    '序列号': 'Serial',
   };
   static const Map<String, String> _moreJa = {
     'mExitTitle': '終了しますか？',
@@ -6784,6 +6802,15 @@ class I18n {
     '无法计算下载包的 SHA-256': 'ダウンロードしたパッケージの SHA-256 を計算できません',
     '安装包校验失败，已丢弃（期望 {expect}，实际 {got}）': 'インストーラーの検証に失敗したため破棄しました（期待 {expect}、実際 {got}）',
     '正在准备你的安全环境': '安全な環境を準備しています',
+    '电脑': 'コンピューター',
+    '系统': 'システム',
+    '主板': 'マザーボード',
+    '发布日期': 'リリース日',
+    '核': 'コア',
+    '线程': 'スレッド',
+    '厂商': 'ベンダー',
+    '型号': 'モデル',
+    '序列号': 'シリアル',
   };
   static const Map<String, String> _moreKo = {
     'mExitTitle': '종료하시겠습니까?',
@@ -7879,6 +7906,15 @@ class I18n {
     '无法计算下载包的 SHA-256': '다운로드한 패키지의 SHA-256을 계산할 수 없음',
     '安装包校验失败，已丢弃（期望 {expect}，实际 {got}）': '설치 패키지 검증 실패로 폐기됨(예상 {expect}, 실제 {got})',
     '正在准备你的安全环境': '안전한 환경을 준비하는 중',
+    '电脑': '컴퓨터',
+    '系统': '시스템',
+    '主板': '메인보드',
+    '发布日期': '출시일',
+    '核': '코어',
+    '线程': '스레드',
+    '厂商': '제조사',
+    '型号': '모델',
+    '序列号': '시리얼',
   };
   // <<< MORE_I18N_END
 
