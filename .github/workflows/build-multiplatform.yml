@@ -79,6 +79,11 @@ jobs:
         if: matrix.name == 'linux-x64'
         run: dart run tools/test_native_i18n.dart
 
+      - name: Flutter pub get for tests
+        if: matrix.name == 'linux-x64'
+        working-directory: app
+        run: flutter pub get
+
       - name: Test AiSearch multilingual
         if: matrix.name == 'linux-x64'
         run: dart --packages=app/.dart_tool/package_config.json app/tool/test_ai_search.dart
