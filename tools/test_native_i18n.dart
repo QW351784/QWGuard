@@ -160,6 +160,37 @@ void main() {
   expectEq(I18n.ts(gpuKey, {'name': 'RTX 4090', 'brand': 'NVIDIA', 'vram': '24576'}), '  · RTX 4090 (NVIDIA, VRAM 24576 MB)', 'ko gpu line');
   I18n.lang = 'hant';
   if (I18n.t(restart) == restart) throw StateError('hant restart not converted');
+  // Rust 后端新增的静态消息与动态模板回归。
+  final backendCases = <String, Map<String, String>>{
+    '在 Windows 安全中心 > 设备安全性 > 内核隔离中开启内存完整性': {
+      'en': 'Turn on Memory integrity under Windows Security > Device security > Core isolation',
+      'ja': 'Windows セキュリティ > デバイス セキュリティ > コア分離でメモリ整合性を有効にしてください',
+      'ko': 'Windows 보안 > 장치 보안 > 코어 격리에서 메모리 무결성을 켜세요',
+    },
+    '推荐安装位置': {'en': 'Recommended install location', 'ja': '推奨インストール先', 'ko': '권장 설치 위치'},
+    '全盘清理': {'en': 'Full cleanup', 'ja': 'フル クリーンアップ', 'ko': '전체 정리'},
+    '已彻底删除': {'en': 'Permanently deleted', 'ja': '完全に削除しました', 'ko': '영구 삭제 완료'},
+    '隔离库已清空': {'en': 'Quarantine emptied', 'ja': '隔離庫を空にしました', 'ko': '격리소를 비웠습니다'},
+    '只支持 http(s) 链接': {'en': 'Only http(s) links are supported', 'ja': 'http(s) リンクのみ対応しています', 'ko': 'http(s) 링크만 지원합니다'},
+    '安装完成': {'en': 'Installation complete', 'ja': 'インストール完了', 'ko': '설치 완료'},
+    '确认扩展来源，不认识的可在 Internet 选项 > 程序 > 管理加载项中禁用': {
+      'en': 'Verify the extension source; disable unknown items in Internet Options > Programs > Manage add-ons',
+      'ja': '拡張機能の提供元を確認し、不明なものはインターネット オプション > プログラム > アドオンの管理で無効にしてください',
+      'ko': '확장 프로그램 출처를 확인하고 모르는 항목은 인터넷 옵션 > 프로그램 > 추가 기능 관리에서 사용 안 함으로 설정하세요',
+    },
+    '权重变了: rule-7': {'en': 'Weights changed: rule-7', 'ja': '重みが変更されました: rule-7', 'ko': '가중치가 변경되었습니다: rule-7'},
+    'Windows 构建 7601 过旧': {'en': 'Windows build 7601 is too old', 'ja': 'Windows ビルド 7601 は古すぎます', 'ko': 'Windows 빌드 7601이(가) 너무 오래되었습니다'},
+    'Windows 构建 10240 已停止支持': {'en': 'Windows build 10240 is no longer supported', 'ja': 'Windows ビルド 10240 はサポート終了です', 'ko': 'Windows 빌드 10240은(는) 더 이상 지원되지 않습니다'},
+    '最近补丁 KB5034441 已 120 天': {'en': 'Latest patch KB5034441 was installed 120 days ago', 'ja': '最新パッチ KB5034441 は 120 日前に適用されました', 'ko': '최신 패치 KB5034441이(가) 120일 전에 설치되었습니다'},
+    '最近补丁 KB5034441，5 天前': {'en': 'Latest patch KB5034441, 5 days ago', 'ja': '最新パッチ KB5034441、5 日前', 'ko': '최신 패치 KB5034441, 5일 전'},
+    'reg.exe exit 5/2，可能需要管理员权限': {'en': 'reg.exe exit 5/2; administrator privileges may be required', 'ja': 'reg.exe exit 5/2。管理者権限が必要な可能性があります', 'ko': 'reg.exe exit 5/2, 관리자 권한이 필요할 수 있습니다'},
+  };
+  for (final lang in ['en', 'ja', 'ko']) {
+    I18n.lang = lang;
+    backendCases.forEach((zh, expected) {
+      expectEq(NativeI18n.tr(zh), expected[lang], '$lang backend: $zh');
+    });
+  }
   I18n.lang = 'zh';
-  print('NativeI18n test OK: ${cases.length} cases × 4 languages + value aliases + multiline/path regressions');
+  print('NativeI18n test OK: ${cases.length} cases × 4 languages + value aliases + multiline/path regressions + ${backendCases.length} backend cases');
 }
