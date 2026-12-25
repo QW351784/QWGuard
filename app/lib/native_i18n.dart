@@ -2328,6 +2328,16 @@ class NativeI18n {
       'reg.exe exit {1}。管理者権限が必要な可能性があります',
       'reg.exe exit {1}, 관리자 권한이 필요할 수 있습니다',
     ]),
+    (RegExp(r'^自启动注册项回读不一致：(.+)$'), [
+      'Autostart registry readback mismatch: {1}',
+      '自動起動レジストリの読み戻しが一致しません：{1}',
+      '자동 시작 레지스트리 다시 읽기 값 불일치: {1}',
+    ]),
+    (RegExp(r'^自启动注册项写入失败：(.+)$'), [
+      'Failed to write autostart registry entry: {1}',
+      '自動起動レジストリの書き込みに失敗しました：{1}',
+      '자동 시작 레지스트리 쓰기 실패: {1}',
+    ]),
   ];
 
   static String tr(String s) {

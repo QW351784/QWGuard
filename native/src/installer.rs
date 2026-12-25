@@ -266,10 +266,11 @@ fn reg_del(key: &str, value: Option<&str>) {
 
 /// 把所有可能被写过的注册表位置**全部**清一遍
 ///
-/// 之前卸载只删了 `Run\QWGuard` 和 `Uninstall\QWGuard` 两处，剩下三处没动：
-///   ① Inno 时期写的 `Uninstall\{8E2C1A44…}_is1`（HKCU 那份）
-///   ② 同一个 AppId 在 HKLM 下的那份（旧版按管理员装时写的是这里）
-///   ③ `StartupApproved\Run` 里的 QWGuard —— Windows 记录「自启动已被批准」的开关，
+/// 之前卸载只删了 `Run\QWGuard` 和 `Uninstall\QWGuard` 两处，剩下几处没动：
+///   ① 主程序首次启动和安装器写的是中文值名 `Run\QW安全电脑管家`，只删英文名会残留自启动；
+///   ② Inno 时期写的 `Uninstall\{8E2C1A44…}_is1`（HKCU 那份）
+///   ③ 同一个 AppId 在 HKLM 下的那份（旧版按管理员装时写的是这里）
+///   ④ `StartupApproved\Run` 里的中英文名 —— Windows 记录「自启动已被批准」的开关，
 ///      不删的话任务管理器「启动」页会留一条没有主的孤儿条目
 /// 顺带把 App Paths 和 `HKCU\Software\QWGuard` 也扫掉，宁可多删不可漏删。
 fn purge_registry() {
@@ -282,7 +283,9 @@ fn purge_registry() {
     const APP_PATH: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\App Paths\QWGuard.exe";
 
     reg_del(RUN, Some("QWGuard"));
+    reg_del(RUN, Some("QW安全电脑管家"));
     reg_del(RUN_APPROVED, Some("QWGuard"));
+    reg_del(RUN_APPROVED, Some("QW安全电脑管家"));
     reg_del(UNINST_HKCU, None);
     reg_del(UNINST_HKLM, None);
     reg_del(&format!(r"HKCU\{IS1}"), None);
@@ -780,26 +783,33 @@ pub extern "C" fn install_run(
             }
         }
 
-        // 自启动
+        // 自启动：跟卸载注册项一样走 PowerShell 注册表提供程序并回读校验。
+        // 真机上 reg.exe 曾出现返回成功但未落盘；静默忽略失败会让「自启动默认开启」
+        // 变成只在设置页画开关。先删老英文项，再写中文值名并验证回读一致。
         if autostart != 0 {
-            let run = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
-            // 先删掉老版本登记的英文项，避免注册表里同时挂两条
-            let _ = crate::proc::cmd("reg")
-                .args(["delete", run, "/v", "QWGuard", "/f"])
-                .output();
-            let _ = crate::proc::cmd("reg")
-                .args([
-                    "add",
-                    run,
-                    "/v",
-                    "QW安全电脑管家",
-                    "/t",
-                    "REG_SZ",
-                    "/d",
-                    &exe.to_string_lossy(),
-                    "/f",
-                ])
-                .output();
+            let run_key = r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Run";
+            let exe_s = exe.to_string_lossy();
+            let run_script = format!(
+                "$k={}; New-Item -Path $k -Force | Out-Null; \
+                 Remove-ItemProperty -Path $k -Name 'QWGuard' -ErrorAction SilentlyContinue; \
+                 New-ItemProperty -Path $k -Name 'QW安全电脑管家' -Value {} -PropertyType String -Force | Out-Null; \
+                 (Get-ItemProperty -Path $k).'QW安全电脑管家'",
+                ps_quote(run_key),
+                ps_quote(&exe_s),
+            );
+            match powershell_timeout(&run_script, 15) {
+                Ok(o) if o.status.success() => {
+                    let got = String::from_utf8_lossy(&o.stdout).trim().to_string();
+                    if got != exe_s {
+                        warnings.push(format!("自启动注册项回读不一致：{got}"));
+                    }
+                }
+                Ok(o) => warnings.push(format!(
+                    "自启动注册项写入失败：{}",
+                    String::from_utf8_lossy(&o.stderr).trim()
+                )),
+                Err(e) => warnings.push(format!("自启动注册项写入失败：{e}")),
+            }
         }
 
         // 控制面板的卸载入口：优先指向独立卸载器，退回主程序 --uninstall。

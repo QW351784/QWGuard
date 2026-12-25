@@ -439,24 +439,46 @@ pub extern "C" fn autostart_set(
             }
         }
         if cfg!(windows) {
-            let run = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
-            let res = if enabled != 0 {
-                crate::proc::cmd("reg")
-                    .args(["add", run, "/v", &name, "/t", "REG_SZ", "/d", &exe, "/f"])
-                    .output()
+            // 统一走 PowerShell 注册表提供程序并回读校验。reg.exe 在部分 Win11
+            // 环境下会返回成功但注册表值根本没落盘，自启动开关就会白切。
+            let q = |v: &str| format!("'{}'", v.replace('\'', "''"));
+            let key = q(r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Run");
+            let name_q = q(&name);
+            let exe_q = q(&exe);
+            let script = if enabled != 0 {
+                format!(
+                    "$k={key}; New-Item -Path $k -Force | Out-Null; \
+                     New-ItemProperty -Path $k -Name {name_q} -Value {exe_q} -PropertyType String -Force | Out-Null; \
+                     (Get-ItemProperty -Path $k).{name_q}"
+                )
             } else {
-                crate::proc::cmd("reg")
-                    .args(["delete", run, "/v", &name, "/f"])
-                    .output()
+                format!(
+                    "$k={key}; Remove-ItemProperty -Path $k -Name {name_q} -ErrorAction SilentlyContinue; \
+                     $p=Get-ItemProperty -Path $k -ErrorAction SilentlyContinue; \
+                     if ($p -and ($p.PSObject.Properties.Name -contains {name_q})) {{ 'STILL' }} else {{ 'OK' }}"
+                )
             };
-            match res {
-                Ok(o) if o.status.success() => ok(
+            let out = crate::proc::ps(&script).output();
+            let good = match out {
+                Ok(o) if o.status.success() => {
+                    let got = String::from_utf8_lossy(&o.stdout).trim().to_string();
+                    if enabled != 0 {
+                        got == exe
+                    } else {
+                        got == "OK"
+                    }
+                }
+                _ => false,
+            };
+            if good {
+                ok(
                     buf,
                     len,
                     "已更新自启动",
                     json!({"name": name, "enabled": enabled != 0}),
-                ),
-                _ => fail(buf, len, -3, "注册表操作失败（可能需要权限）"),
+                )
+            } else {
+                fail(buf, len, -3, "注册表操作失败（可能需要权限）")
             }
         } else {
             let path = PathBuf::from(std::env::var("HOME").unwrap_or_default())

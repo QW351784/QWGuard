@@ -99,6 +99,10 @@ jobs:
           $dir = Join-Path $env:RUNNER_TEMP "QWGuardInstall"
           $uninstKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\QWGuard"
           if (-not (Test-Path $uninstKey)) { throw "uninstall registry key missing before uninstall" }
+          $runKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
+          $run = Get-ItemProperty -Path $runKey -ErrorAction SilentlyContinue
+          if (-not $run -or -not $run.'QW安全电脑管家') { throw "autostart Run entry missing after first launch" }
+          "autostart-before-uninstall=$($run.'QW安全电脑管家')"
           $u = Get-ItemProperty $uninstKey
           $uninstTarget = $u.UninstallString.Trim()
           if ($uninstTarget.StartsWith('"')) {
@@ -144,6 +148,13 @@ jobs:
             throw "installed app still exists after uninstall"
           }
           if (Test-Path $uninstKey) { throw "uninstall registry key still exists after uninstall" }
+          $run = Get-ItemProperty -Path $runKey -ErrorAction SilentlyContinue
+          if ($run -and ($run.PSObject.Properties.Name -contains 'QW安全电脑管家')) { throw "Chinese autostart Run entry still exists after uninstall" }
+          $run = Get-ItemProperty -Path $runKey -ErrorAction SilentlyContinue
+          if ($run -and ($run.PSObject.Properties.Name -contains 'QWGuard')) { throw "English autostart Run entry still exists after uninstall" }
+          $approvedKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
+          $approved = Get-ItemProperty -Path $approvedKey -ErrorAction SilentlyContinue
+          if ($approved -and (($approved.PSObject.Properties.Name -contains 'QW安全电脑管家') -or ($approved.PSObject.Properties.Name -contains 'QWGuard'))) { throw "StartupApproved entry still exists after uninstall" }
           "uninstall-cleanup-ok=true"
 
       - name: Upload install log
