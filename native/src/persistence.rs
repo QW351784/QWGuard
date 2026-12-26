@@ -7,7 +7,7 @@
 //! - Windows：HKCU/HKLM Run、RunOnce、Wow6432Node Run、Winlogon Shell/Userinit、
 //!   启动文件夹、非微软计划任务
 //! - Linux：~/.config/autostart、/etc/xdg/autostart、systemd 用户服务、crontab
-//! - macOS：~/Library/LaunchAgents、/Library/LaunchAgents
+//! - macOS：~/Library/LaunchAgents、/Library/LaunchAgents、/Library/LaunchDaemons
 //!
 //! 判定分两层：
 //! 1. 命令本身的结构特征（临时目录、PowerShell 编码/隐藏执行、mshta/regsvr32 远程脚本、
@@ -520,10 +520,12 @@ fn collect_unix(items: &mut Vec<PersistItem>, seen: &mut HashSet<String>) {
     // macOS LaunchAgents（文本抓 Program / ProgramArguments 字符串）
     if cfg!(target_os = "macos") {
         if let Ok(home) = std::env::var("HOME") {
-            for dir in [
-                PathBuf::from(&home).join("Library/LaunchAgents"),
-                PathBuf::from("/Library/LaunchAgents"),
-            ] {
+            let dirs = [
+                (PathBuf::from(&home).join("Library/LaunchAgents"), "LaunchAgent"),
+                (PathBuf::from("/Library/LaunchAgents"), "LaunchAgent"),
+                (PathBuf::from("/Library/LaunchDaemons"), "LaunchDaemon"),
+            ];
+            for (dir, source) in dirs {
                 if let Ok(rd) = fs::read_dir(dir) {
                     for e in rd.flatten() {
                         let p = e.path();
@@ -531,23 +533,12 @@ fn collect_unix(items: &mut Vec<PersistItem>, seen: &mut HashSet<String>) {
                             continue;
                         }
                         let text = fs::read_to_string(&p).unwrap_or_default();
-                        let mut cmd = String::new();
-                        for line in text.lines() {
-                            let t = line.trim();
-                            if t.starts_with("<string>") && t.ends_with("</string>") {
-                                let v = t.trim_start_matches("<string>").trim_end_matches("</string>").trim();
-                                if !v.is_empty() {
-                                    cmd.push_str(v);
-                                    cmd.push(' ');
-                                }
-                            }
-                        }
-                        if !cmd.trim().is_empty() {
+                        if let Some(cmd) = parse_launch_plist_command(&text) {
                             push_item(
                                 items,
                                 seen,
                                 &e.file_name().to_string_lossy(),
-                                "LaunchAgent",
+                                source,
                                 cmd.trim(),
                             );
                         }
@@ -556,6 +547,46 @@ fn collect_unix(items: &mut Vec<PersistItem>, seen: &mut HashSet<String>) {
             }
         }
     }
+}
+
+/// 解析 launchd plist 的启动命令：优先 Program，其次 ProgramArguments 数组。
+/// 之前把所有 `<string>` 拼在一起，Label 排在前面时会把名字当成可执行文件。
+fn parse_launch_plist_command(text: &str) -> Option<String> {
+    let strings_in = |section: &str| -> Vec<String> {
+        let mut out = Vec::new();
+        let mut rest = section;
+        while let Some(i) = rest.find("<string>") {
+            rest = &rest[i + 8..];
+            let Some(j) = rest.find("</string>") else { break };
+            let v = rest[..j].trim();
+            if !v.is_empty() {
+                // 跳过纯标签（com.apple.xxx / 反向域名样式）
+                if !v.starts_with("com.") && !v.starts_with("org.") {
+                    out.push(v.to_string());
+                }
+            }
+            rest = &rest[j + 9..];
+        }
+        out
+    };
+    if let Some(i) = text.find("<key>Program</key>") {
+        let after = &text[i + "<key>Program</key>".len()..];
+        if let Some(s) = strings_in(after).into_iter().next() {
+            return Some(s);
+        }
+    }
+    if let Some(i) = text.find("<key>ProgramArguments</key>") {
+        let after = &text[i + "<key>ProgramArguments</key>".len()..];
+        let seg = match after.find("</array>") {
+            Some(j) => &after[..j],
+            None => after,
+        };
+        let args = strings_in(seg);
+        if !args.is_empty() {
+            return Some(args.join(" "));
+        }
+    }
+    None
 }
 
 /// 只读扫描所有持久化点，返回完整结果。
@@ -634,6 +665,15 @@ mod tests {
             Some(r"C:\Program Files\App\app.exe")
         );
         assert_eq!(extract_exe("/usr/bin/foo --bar").as_deref(), Some("/usr/bin/foo"));
+    }
+
+    #[test]
+    fn launch_plist_prefers_program_and_program_arguments() {
+        let a = r#"<plist><dict><key>Label</key><string>com.example.agent</string><key>Program</key><string>/usr/local/bin/agent</string><key>ProgramArguments</key><array><string>/usr/local/bin/agent</string><string>--run</string></array></dict></plist>"#;
+        assert_eq!(parse_launch_plist_command(a).as_deref(), Some("/usr/local/bin/agent"));
+        let b = r#"<plist><dict><key>Label</key><string>com.example.runner</string><key>ProgramArguments</key><array><string>/usr/bin/python3</string><string>/tmp/x.py</string></array></dict></plist>"#;
+        assert_eq!(parse_launch_plist_command(b).as_deref(), Some("/usr/bin/python3 /tmp/x.py"));
+        assert_eq!(parse_launch_plist_command("<plist><dict><key>Label</key><string>com.x</string></dict></plist>"), None);
     }
 
     #[test]
