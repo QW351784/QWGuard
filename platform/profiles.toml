@@ -136,3 +136,5 @@ render_engine = "arkui"
 render_fallback = "none"
 status = "planned"
 default = true
+native_bridge = "qw_ohos_invoke"
+bridge_version = "ohos-json-v1"

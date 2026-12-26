@@ -5,6 +5,7 @@ on:
     paths:
       - "platform/profiles.toml"
       - "tools/validate_profiles.py"
+      - "shells/harmonyos-pc/**"
       - ".github/workflows/validate-platform-profiles.yml"
   workflow_dispatch:
 

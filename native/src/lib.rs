@@ -34,6 +34,7 @@ mod gpu;
 mod installer;
 mod manage;
 mod netdiag;
+mod ohos;
 mod registry;
 
 /// FFI 边界 panic 屏障：任何内部 panic 都转成 -4，绝不让整个进程 abort。
@@ -7326,6 +7327,18 @@ pub extern "C" fn network_diagnose(req: *const c_char, buf: *mut u8, len: usize)
             Err(e) => fail(buf, len, -3, &e),
         }
     })
+}
+
+
+/// 鸿蒙 PC（HarmonyOS PC）统一 C ABI 入口：按白名单分发跨平台只读/用户确认动作。
+#[no_mangle]
+pub extern "C" fn qw_ohos_invoke(
+    action: *const c_char,
+    req: *const c_char,
+    buf: *mut u8,
+    len: usize,
+) -> i32 {
+    crate::ohos::qw_ohos_invoke(action, req, buf, len)
 }
 
 #[cfg(test)]

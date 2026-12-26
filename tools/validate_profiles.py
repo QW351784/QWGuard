@@ -92,6 +92,17 @@ def main() -> int:
             fail(f"{profile_id}: default must be boolean")
         if not isinstance(profile["languages"], list) or not profile["languages"]:
             fail(f"{profile_id}: languages must be a non-empty list")
+        if platform == "harmonyos":
+            if profile.get("native_bridge") != "qw_ohos_invoke":
+                fail(f"{profile_id}: harmonyos profile must pin native_bridge=qw_ohos_invoke")
+            if profile.get("bridge_version") != "ohos-json-v1":
+                fail(f"{profile_id}: harmonyos profile must pin bridge_version=ohos-json-v1")
+            header = ROOT / "shells" / "harmonyos-pc" / "napi" / "qw_ohos_bridge.h"
+            if not header.is_file():
+                fail(f"{profile_id}: missing {header}")
+            text = header.read_text(encoding="utf-8")
+            if "qw_ohos_invoke" not in text or "ohos-json-v1" not in text:
+                fail(f"{profile_id}: HarmonyOS bridge header does not match contract")
 
         grouped[(platform, arch)].append(profile)
 

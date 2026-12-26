@@ -184,6 +184,23 @@ void main() {
     '最近补丁 KB5034441 已 120 天': {'en': 'Latest patch KB5034441 was installed 120 days ago', 'ja': '最新パッチ KB5034441 は 120 日前に適用されました', 'ko': '최신 패치 KB5034441이(가) 120일 전에 설치되었습니다'},
     '最近补丁 KB5034441，5 天前': {'en': 'Latest patch KB5034441, 5 days ago', 'ja': '最新パッチ KB5034441、5 日前', 'ko': '최신 패치 KB5034441, 5일 전'},
     'reg.exe exit 5/2，可能需要管理员权限': {'en': 'reg.exe exit 5/2; administrator privileges may be required', 'ja': 'reg.exe exit 5/2。管理者権限が必要な可能性があります', 'ko': 'reg.exe exit 5/2, 관리자 권한이 필요할 수 있습니다'},
+    '已启用启动项': {'en': 'Startup item enabled', 'ja': 'スタートアップ項目を有効にしました', 'ko': '시작 항목을 활성화했습니다'},
+    '已禁用启动项': {'en': 'Startup item disabled', 'ja': 'スタートアップ項目を無効にしました', 'ko': '시작 항목을 비활성화했습니다'},
+    '未找到该启动项，请刷新后重试': {'en': 'Startup item not found; refresh and try again', 'ja': '該当するスタートアップ項目が見つかりません。更新して再試行してください', 'ko': '시작 항목을 찾을 수 없습니다. 새로고침 후 다시 시도하세요'},
+    '系统级启动项仅支持查看，请在系统设置中修改': {'en': 'System-level startup items are view-only; change them in system settings', 'ja': 'システムレベルのスタートアップ項目は表示のみです。システム設定で変更してください', 'ko': '시스템 수준 시작 항목은 보기만 가능하며 시스템 설정에서 변경하세요'},
+    '进程列表读取完成': {'en': 'Process list loaded', 'ja': 'プロセス一覧を読み込みました', 'ko': '프로세스 목록을 불러왔습니다'},
+    '受保护的系统/自身进程，禁止结束': {'en': 'Protected system/self process cannot be ended', 'ja': '保護されたシステム/自身のプロセスは終了できません', 'ko': '보호된 시스템/자기 프로세스는 종료할 수 없습니다'},
+    '结束进程失败（可能需要管理员权限）': {'en': 'Failed to end process (administrator privileges may be required)', 'ja': 'プロセスの終了に失敗しました（管理者権限が必要な場合があります）', 'ko': '프로세스 종료 실패(관리자 권한이 필요할 수 있음)'},
+    '磁盘分析完成': {'en': 'Disk analysis complete', 'ja': 'ディスク分析完了', 'ko': '디스크 분석 완료'},
+    '网络诊断完成': {'en': 'Network diagnostics complete', 'ja': 'ネットワーク診断完了', 'ko': '네트워크 진단 완료'},
+    '注册表扫描完成：发现 3 个无效项': {'en': 'Registry scan complete: 3 invalid entries found', 'ja': 'レジストリのスキャン完了：無効な項目が 3 件見つかりました', 'ko': '레지스트리 검사 완료: 잘못된 항목 3개 발견'},
+    '注册表清理完成：删除 2 项，失败 1 项': {'en': 'Registry cleanup complete: 2 deleted, 1 failed', 'ja': 'レジストリ清掃完了：2 件削除、1 件失敗', 'ko': '레지스트리 정리 완료: 2개 삭제, 1개 실패'},
+    '注册表清理完成：删除 2 项': {'en': 'Registry cleanup complete: 2 deleted', 'ja': 'レジストリ清掃完了：2 件削除', 'ko': '레지스트리 정리 완료: 2개 삭제'},
+    '无法启用：foo.desktop 已存在': {'en': 'Cannot enable: foo.desktop already exists', 'ja': '有効化できません：foo.desktop がすでに存在します', 'ko': '활성화할 수 없음: foo.desktop이(가) 이미 존재합니다'},
+    '仅支持 Windows': {'en': 'Windows only', 'ja': 'Windows のみ対応', 'ko': 'Windows만 지원'},
+    '目标主机格式无效': {'en': 'Invalid target host format', 'ja': '対象ホストの形式が無効です', 'ko': '대상 호스트 형식이 유효하지 않습니다'},
+    '端口必须在 1-65535 之间': {'en': 'Port must be between 1 and 65535', 'ja': 'ポートは 1～65535 の範囲で指定してください', 'ko': '포트는 1-65535 사이여야 합니다'},
+    '备份 .reg 失败，未删除': {'en': 'Failed to back up the .reg file; nothing was deleted', 'ja': '.reg のバックアップに失敗したため削除しませんでした', 'ko': '.reg 백업에 실패하여 삭제하지 않았습니다'},
   };
   for (final lang in ['en', 'ja', 'ko']) {
     I18n.lang = lang;

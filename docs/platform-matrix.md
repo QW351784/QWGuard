@@ -99,3 +99,10 @@ macOS：`app/macos/Runner/Info.plist` 增加 `FLTEnableImpeller=true`。
 
 - 已在 `platform/profiles.toml` 增加 `harmonyos-pc-arm64-arkui`（`platform=harmonyos`，`arch=arm64`，`status=planned`）并在 `tools/validate_profiles.py` 放开 `harmonyos` 平台与 `arkui` 渲染标记。
 - 路线：Rust 核心（`aarch64-unknown-linux-ohos`）→ NAPI JSON FFI → ArkUI 壳 → HAP 打包；详见 `docs/harmonyos-pc.md`。当前不进入 CI 构建矩阵。
+
+## 鸿蒙 PC 适配桥接（2026-12-26）
+
+- `native/src/ohos.rs` 实装 `qw_ohos_invoke` JSON 桥与能力白名单（`ohos-json-v1`），Windows 专属能力返回 `code=-5`；
+  `shells/harmonyos-pc/napi/qw_ohos_bridge.h` 提供 NAPI 头文件契约，Rust `ohos::` 5 条单测通过。
+- `platform/profiles.toml` 的 `harmonyos-pc-arm64-arkui` 固定 `native_bridge`/`bridge_version`，`tools/validate_profiles.py` 校验契约文件；
+  ArkUI 壳、OHOS 工具链交叉编译与 HAP 打包待 SDK 环境。

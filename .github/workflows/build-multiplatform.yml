@@ -115,6 +115,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libgtk-3-dev libblkid-dev liblzma-dev ninja-build pkg-config
 
+      - name: Test Rust library
+        if: matrix.name == 'linux-x64'
+        working-directory: native
+        run: cargo test --lib --locked
+
       - name: Enable desktop targets
         run: |
           flutter config --enable-windows-desktop
