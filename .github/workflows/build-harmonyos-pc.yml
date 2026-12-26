@@ -1,0 +1,97 @@
+name: Build HarmonyOS PC HAP
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'shells/harmonyos-pc/**'
+      - 'native/src/ohos.rs'
+      - 'native/src/lib.rs'
+      - '.github/workflows/build-harmonyos-pc.yml'
+
+env:
+  OHOS_SDK_HOME: /home/runner/ohos-sdk/ohos-sdk/linux
+  OHOS_API_LEVEL: "23"
+  SDK_URL: https://repo.huaweicloud.com/openharmony/os/6.1.1-LTS/ohos-sdk-windows_linux-public.tar.gz
+  SDK_SHA256: b55665d9e625966def3cc47cc9f09ab5e694d01c0fd9826b5b1b2a653d7d8d3c
+
+jobs:
+  build-ohos-arm64:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-unknown-linux-ohos
+
+      - name: Cache OpenHarmony SDK
+        id: sdk-cache
+        uses: actions/cache@v4
+        with:
+          path: /home/runner/ohos-sdk/ohos-sdk/linux/23
+          key: ohos-sdk-6.1.1-api23-v1
+
+      - name: Download and extract OpenHarmony SDK
+        if: steps.sdk-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/ohos-sdk"
+          cd "$HOME/ohos-sdk"
+          curl -fL --retry 3 -o sdk.tar.gz "$SDK_URL"
+          echo "$SDK_SHA256  sdk.tar.gz" | sha256sum -c -
+          tar -xzf sdk.tar.gz
+          cd ohos-sdk/linux
+          mkdir -p 23
+          for c in native ets js toolchains previewer; do
+            mkdir -p "23/$c"
+            unzip -q -o "${c}-linux-x64-"*.zip -d "23/$c"
+            if [ -d "23/$c/$c" ]; then
+              mv "23/$c/$c" "23/$c/__inner"
+              mv "23/$c/__inner/"* "23/$c/"
+              rmdir "23/$c/__inner"
+            fi
+          done
+          test -f "$OHOS_SDK_HOME/23/native/oh-uni-package.json"
+
+      - name: Build Rust core for OpenHarmony ARM64
+        env:
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_OHOS_LINKER: /home/runner/ohos-sdk/ohos-sdk/linux/23/native/llvm/bin/aarch64-unknown-linux-ohos-clang
+          CC_aarch64_unknown_linux_ohos: /home/runner/ohos-sdk/ohos-sdk/linux/23/native/llvm/bin/aarch64-unknown-linux-ohos-clang
+          AR_aarch64_unknown_linux_ohos: /home/runner/ohos-sdk/ohos-sdk/linux/23/native/llvm/bin/llvm-ar
+        run: |
+          cd native
+          cargo test --lib ohos:: --locked -- --nocapture
+          cargo build --release --lib --locked --target aarch64-unknown-linux-ohos
+
+      - name: Build and sign HAP
+        env:
+          QWGUARD_OHOS_SKIP_RUST: "1"
+        run: bash shells/harmonyos-pc/scripts/build_hap.sh
+
+      - name: Verify HAP signature and contents
+        run: |
+          set -euo pipefail
+          HAP="shells/harmonyos-pc/dist/QWGuard-1.4.0-ohos-arm64-signed.hap"
+          test -s "$HAP"
+          unzip -l "$HAP" | tee /tmp/hap-list.txt
+          grep -q 'libs/arm64-v8a/libtoolkit_native.so' /tmp/hap-list.txt
+          grep -q 'libs/arm64-v8a/libqw_ohos.so' /tmp/hap-list.txt
+          grep -q 'ets/modules.abc' /tmp/hap-list.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: QWGuard-harmonyos-pc-arm64
+          path: shells/harmonyos-pc/dist/QWGuard-1.4.0-ohos-arm64-signed.hap
+          if-no-files-found: error

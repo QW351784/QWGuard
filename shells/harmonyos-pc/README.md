@@ -6,10 +6,14 @@
 
 - **已落地（Rust 侧）**：`native/src/ohos.rs` 提供唯一的 C ABI 入口
   `qw_ohos_invoke(action, request_json, buf, len)`，带白名单分发、能力矩阵、缓冲保护与 5 条单元测试。
-- **已落地（契约）**：`shells/harmonyos-pc/napi/qw_ohos_bridge.h` 可作为 NAPI C++ 模块 `#include` 的头文件。
-- **待落地（需 DevEco Studio / OpenHarmony SDK 与 `aarch64-unknown-linux-ohos` 工具链）**：
-  Rust 动态库交叉编译、Node-API 模块注册、ArkTS/ArkUI 页面、`module.json5` 权限、HAP 打包与签名上架。
-  未经验证的 SDK API 不提前写死，避免把占位代码误当可编译实现。
+  已用 OpenHarmony API 23 NDK 交叉编译 `aarch64-unknown-linux-ohos` 的 `libtoolkit_native.so`。
+- **已落地（NAPI + ArkUI 壳）**：`napi/qw_ohos_module.cpp` 通过 `napi_module_register` 注册
+  `invoke` / `bridgeVersion`；`entry/` 提供可直接编译的 ArkUI 页面（能力矩阵、硬件信息、进程、启动项、
+  网络连接、磁盘分析只读入口）与 `module.json5`（`2in1` / `tablet`）。
+- **已落地（HAP 导出）**：`scripts/build_hap.sh` 一键完成 Rust 交叉编译、Hvigor 打包、OpenHarmony
+  `hap-sign-tool` 签名与验签，产出 `dist/QWGuard-1.4.0-ohos-arm64-signed.hap`。
+- **未验证（需真机/模拟器）**：HAP 安装到鸿蒙 PC 真机后的 ArkUI 运行、NAPI 全动作实跑、AppGallery 上架，
+  以及 `DocumentViewPicker` 授权目录下的清理/隔离交互；不把未真机验证的流程标成完成。
 
 ## C ABI
 
@@ -45,16 +49,22 @@ int qw_ohos_invoke(const char *action, const char *request_json, char *buf, size
 4. 后台任务、通知、网络权限在 `module.json5` 按官方 SDK 版本核对后声明；Windows 驱动/WFP/注册表能力不移植。
 5. DevEco 构建出 HAP 后接入签名与 AppGallery 上架流程。
 
-## 构建步骤（SDK 就绪后）
+## 构建步骤（OpenHarmony SDK 6.1.x）
 
 ```bash
-# 1) 添加 OHOS Rust 目标并编译核心动态库（需 OpenHarmony NDK 链接器环境）
-rustup target add aarch64-unknown-linux-ohos
-cd native
-cargo build --release --locked --target aarch64-unknown-linux-ohos
-
-# 2) 本地可先跑桥接测试（Linux 即可）
-cargo test --lib ohos:: --locked -- --nocapture
+export OHOS_SDK_HOME=/path/to/ohos-sdk/linux   # 目录下需有 23/{native,ets,js,toolchains,previewer}
+cd shells/harmonyos-pc
+bash scripts/build_hap.sh
+# 产物: dist/QWGuard-1.4.0-ohos-arm64-signed.hap
 ```
 
-产物为 `libtoolkit_native.so`，由 NAPI 模块链接并通过 `napi_register_module_v1` 导出 `invoke` 方法。
+- SDK 来自 OpenHarmony 6.1.1-LTS 公开包（`ohos-sdk-windows_linux-public.tar.gz`，API 23），需按 `23/` 目录布局解压。
+- Hvigor 6.26.22 的 `fs-extra` 在 Node 26 会报 `options.recursive` 错误，脚本优先使用 Node 20/22。
+- 仅重打包（Rust 库已存在）可设 `QWGUARD_OHOS_SKIP_RUST=1`；脚本自动安装本地 npm `node_modules`（已 gitignore）。
+- 本地产物用 `hap-sign-tool verify-app` 验签通过；真机安装仍需在鸿蒙 PC/模拟器上执行 `hdc install`。
+
+## 组件与产物
+
+- `libtoolkit_native.so`（Rust 核心）与 `libqw_ohos.so`（NAPI 封装）一起打进 HAP 的 `libs/arm64-v8a/`。
+- `scripts/sign_hap.sh` 可使用 SDK 里的 `OpenHarmony.p12` 和证书模板本地签名，不依赖 DevEco 登录；
+  正式上架 AppGallery 时再替换为开发者自有签名证书。

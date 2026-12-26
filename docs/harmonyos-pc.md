@@ -1,15 +1,15 @@
-# 鸿蒙 PC（HarmonyOS PC）适配预留
+# 鸿蒙 PC（HarmonyOS PC）适配
 
-用户要求：QWGuard 以后适配鸿蒙 PC。当前先在平台清单和架构层预留，不阻塞 Windows/Linux/macOS 现有功能。
+用户要求：QWGuard 适配鸿蒙 PC，同时不阻塞 Windows/Linux/macOS 现有功能。当前 Rust 核心、NAPI 桥、ArkUI 壳与 HAP 导出链路均已跑通。
 
-## 平台画像（planned）
+## 平台画像（shell）
 
 见 `platform/profiles.toml`：
 
 - id：`harmonyos-pc-arm64-arkui`
 - platform：`harmonyos`，arch：`arm64`
 - Rust 核心 + ArkTS/ArkUI 界面（`openharmony-native` / `arkui`）
-- 状态：`planned`，默认只预留，不参与当前构建矩阵
+- 状态：`shell`（可编译出签名 HAP，待真机验收与上架）
 
 ## 迁移顺序
 
@@ -19,7 +19,7 @@
 4. **后台与打包**：核对鸿蒙 PC 对后台任务、网络和自启动的限制，能落 HAP 的才落，不能落的改为手动触发；最后接 AppGallery 签名与上架流程。
 5. **系统能力边界**：内核驱动、WFP、文件过滤驱动这类 Windows 专属能力不强行移植，鸿蒙侧用系统公开 API + 只读体检 + 用户授权清理替代。
 
-具体 API 名称与 SDK 版本待鸿蒙 PC 开发环境可用时按官方文档核对，不提前写死未经核验的接口。
+当前已按 OpenHarmony 6.1.1-LTS 公开 SDK（API 23，arm64）核对并实编译验证；后续 SDK 升级只需重跑 `scripts/build_hap.sh`。
 
 ## 2026-12-26 进展：Rust NAPI JSON 桥已落地
 
@@ -30,4 +30,18 @@
   下一步迁移范围、权限边界与 DevEco 构建步骤；`platform/profiles.toml` 固化 `native_bridge` 与 `bridge_version`，
   `tools/validate_profiles.py` 校验头文件契约存在。
 - Rust 单元测试 5 条覆盖：ping/能力矩阵、Windows 专属动作拒绝、未知动作、坏请求、C ABI 缓冲保护。
-- 边界未变：OHOS Rust 工具链交叉编译、NAPI 模块注册、ArkUI 壳、HAP 打包与签名仍需 DevEco/SDK 环境，当前不进入 CI 构建矩阵。
+- NAPI 模块、ArkUI 壳与 HAP 打包签名于同日落地，见下节。
+
+## 2026-12-26 进展：Rust 交叉编译、NAPI/ArkUI 与签名 HAP 已导出
+
+- **Rust 核心**：安装 `aarch64-unknown-linux-ohos` target，使用 OpenHarmony SDK 6.1.1-LTS API 23 的
+  `aarch64-unknown-linux-ohos-clang` 链接出 ARM64 `libtoolkit_native.so`（21 MB，仅依赖 `libc.so`，
+  导出 `qw_ohos_invoke` 等符号）。
+- **NAPI + ArkUI**：`shells/harmonyos-pc/napi/qw_ohos_module.cpp` 注册 `invoke`/`bridgeVersion`；
+  `entry/` 为 Stage 模型工程（`2in1`/`tablet`），ArkUI 首页可触发能力矩阵、硬件信息/指标、进程列表、
+  启动项扫描、网络连接、磁盘分析等只读动作。Hvigor 6.26.22 + Node 20 编译通过。
+- **HAP 导出**：`scripts/build_hap.sh` 一键完成 Rust 交叉编译 → Hvigor `assembleHap` →
+  `hap-sign-tool` 签名/验签；产出 `QWGuard-1.4.0-ohos-arm64-signed.hap`（约 23 MB），
+  包内含 `libs/arm64-v8a/{libqw_ohos.so, libtoolkit_native.so, libc++_shared.so}` 与 `ets/modules.abc`。
+- **未验证项**：尚未在鸿蒙 PC 真机/模拟器上安装运行，未做 AppGallery 上架；清理/隔离/文档备份等需要
+  `DocumentViewPicker` 授权目录的页面仍待接入。

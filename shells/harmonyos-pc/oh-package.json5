@@ -1,0 +1,8 @@
+{
+  "modelVersion": "6.0.0",
+  "name": "qwguard-harmonyos-pc",
+  "version": "1.4.0",
+  "description": "QWGuard HarmonyOS PC shell (ArkUI + NAPI bridge)",
+  "dependencies": {},
+  "devDependencies": {}
+}

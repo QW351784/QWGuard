@@ -1,0 +1,11 @@
+{
+  "name": "entry",
+  "version": "1.0.0",
+  "description": "QWGuard HarmonyOS PC entry module",
+  "main": "",
+  "author": "",
+  "license": "",
+  "dependencies": {
+    "libqw_ohos.so": "file:./src/main/cpp/types/libqw_ohos"
+  }
+}

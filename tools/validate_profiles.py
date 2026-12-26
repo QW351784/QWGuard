@@ -103,6 +103,13 @@ def main() -> int:
             text = header.read_text(encoding="utf-8")
             if "qw_ohos_invoke" not in text or "ohos-json-v1" not in text:
                 fail(f"{profile_id}: HarmonyOS bridge header does not match contract")
+            for rel in (
+                "shells/harmonyos-pc/napi/qw_ohos_module.cpp",
+                "shells/harmonyos-pc/entry/src/main/module.json5",
+                "shells/harmonyos-pc/scripts/build_hap.sh",
+            ):
+                if not (ROOT / rel).is_file():
+                    fail(f"{profile_id}: missing HarmonyOS shell file {rel}")
 
         grouped[(platform, arch)].append(profile)
 

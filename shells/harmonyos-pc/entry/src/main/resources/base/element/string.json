@@ -1,0 +1,16 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "QWGuard HarmonyOS PC shell"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "QWGuard security console"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "QWGuard"
+    }
+  ]
+}

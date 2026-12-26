@@ -1,0 +1,10 @@
+{
+  "app": {
+    "bundleName": "com.qwguard.pc",
+    "vendor": "qwguard",
+    "versionCode": 1040000,
+    "versionName": "1.4.0",
+    "icon": "$media:app_icon",
+    "label": "$string:app_name"
+  }
+}
