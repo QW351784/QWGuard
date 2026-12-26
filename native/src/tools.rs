@@ -818,6 +818,9 @@ pub extern "C" fn auto_junk_clean(mode: *const c_char, buf: *mut u8, len: usize)
             "edge_cache", "edge_code", "edge_gpu", "edge_profile_cache", "firefox_cache", "firefox_startup",
             "d3d_shader", "nvidia_dx", "nvidia_gl", "amd_dx", "intel_shader", "steam_html",
             "linux_tmp", "user_cache", "thumb_cache",
+            "mac_user_cache", "mac_user_logs", "mac_tmp", "mac_xcode_derived",
+            "mac_xcode_sim_cache", "mac_dev_cache", "mac_npm_cache", "mac_cargo_cache",
+            "mac_gradle_cache",
         ];
         let mut items: Vec<serde_json::Value> = Vec::new();
         let mut total_bytes = 0u64;

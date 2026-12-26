@@ -688,6 +688,70 @@ struct CleanItem {
     source: String,
 }
 
+fn macos_rules() -> Vec<(&'static str, &'static str, &'static str, &'static str)> {
+    vec![
+        ("mac_user_cache", "~/Library/Caches", "PureMac/Purge", "应用缓存"),
+        ("mac_user_logs", "~/Library/Logs", "PureMac", "用户日志"),
+        ("mac_tmp", "/private/tmp", "macOS", "系统临时文件"),
+        ("mac_trash", "~/.Trash", "Mole/PureMac", "回收站"),
+        (
+            "mac_xcode_derived",
+            "~/Library/Developer/Xcode/DerivedData",
+            "Purge/PureMac",
+            "开发工具缓存",
+        ),
+        (
+            "mac_xcode_sim_cache",
+            "~/Library/Developer/CoreSimulator/Caches",
+            "Purge/PureMac",
+            "开发工具缓存",
+        ),
+        (
+            "mac_xcode_archives",
+            "~/Library/Developer/Xcode/Archives",
+            "xcode",
+            "Xcode 归档",
+        ),
+        (
+            "mac_xcode_device_support",
+            "~/Library/Developer/Xcode/iOS DeviceSupport",
+            "xcode",
+            "Xcode 设备支持",
+        ),
+        (
+            "mac_sim_devices",
+            "~/Library/Developer/CoreSimulator/Devices",
+            "xcode",
+            "iOS 模拟器",
+        ),
+        ("mac_dev_cache", "~/.cache", "Purge/PureMac", "开发工具缓存"),
+        (
+            "mac_npm_cache",
+            "~/.npm/_cacache",
+            "Purge",
+            "开发工具缓存",
+        ),
+        (
+            "mac_cargo_cache",
+            "~/.cargo/registry/cache",
+            "Rust",
+            "开发工具缓存",
+        ),
+        (
+            "mac_gradle_cache",
+            "~/.gradle/caches",
+            "Gradle",
+            "开发工具缓存",
+        ),
+        (
+            "mac_ollama_models",
+            "~/.ollama/models",
+            "AI",
+            "AI 模型缓存",
+        ),
+    ]
+}
+
 pub(crate) fn rules() -> Vec<(&'static str, &'static str, &'static str, &'static str)> {
     if cfg!(windows) {
         vec![
@@ -861,6 +925,8 @@ pub(crate) fn rules() -> Vec<(&'static str, &'static str, &'static str, &'static
                 "Steam 内嵌浏览器缓存",
             ),
         ]
+    } else if cfg!(target_os = "macos") {
+        macos_rules()
     } else {
         vec![
             ("linux_tmp", "/tmp", "Linux", "系统临时文件"),
@@ -879,6 +945,23 @@ pub(crate) fn rules() -> Vec<(&'static str, &'static str, &'static str, &'static
             ),
         ]
     }
+}
+
+/// 这些清理项会删用户可恢复内容或重建成本高，默认不勾选，避免一键误删。
+fn cleanup_optional_default_off(id: &str) -> bool {
+    matches!(
+        id,
+        "recent"
+            | "jump_lists"
+            | "jump_lists_custom"
+            | "ps_history"
+            | "office_recent"
+            | "mac_trash"
+            | "mac_xcode_archives"
+            | "mac_xcode_device_support"
+            | "mac_sim_devices"
+            | "mac_ollama_models"
+    )
 }
 
 /// 逐文件统计体积，顺便把当前文件写进进度（前端拿它滚动显示）
@@ -983,10 +1066,8 @@ pub extern "C" fn cleanup_scan_mode(
                     }));
                 }
             }
-            let is_optional_trace = id.starts_with("recent:")
-                || id.starts_with("jump_lists")
-                || id.starts_with("ps_history:")
-                || id.starts_with("office_recent:");
+            let base_id = id.split(':').next().unwrap_or(&id);
+            let is_optional_trace = cleanup_optional_default_off(base_id);
             items.push(CleanItem {
                 id,
                 category,
@@ -1130,9 +1211,13 @@ pub extern "C" fn scan_cleanup(buf: *mut u8, len: usize) -> i32 {
     crate::ffi_guard!(buf, len, {
         let mut items = Vec::new();
         let mut total = 0u64;
+        let mut seen_paths = std::collections::HashSet::new();
         for (id, raw, source, category) in rules() {
-            let trace = id == "recent" || id == "jump_lists" || id == "jump_lists_custom" || id == "ps_history" || id == "office_recent";
+            let trace = cleanup_optional_default_off(id);
             for p in cleanup_ext::expand_any(raw) {
+                if !seen_paths.insert(p.to_string_lossy().to_ascii_lowercase()) {
+                    continue;
+                }
                 let size = dir_size(&p, 8);
                 if size == 0 {
                     continue;
@@ -5906,5 +5991,30 @@ mod tests {
             .to_string_lossy()
             .to_string();
         assert!(text.contains("内部错误"));
+    }
+
+    #[test]
+    fn macos_cleanup_rules_are_unique_and_safe() {
+        let rules = macos_rules();
+        assert!(rules.len() >= 12);
+        let mut ids = std::collections::HashSet::new();
+        let mut paths = std::collections::HashSet::new();
+        for (id, raw, _, category) in rules {
+            assert!(ids.insert(id), "重复 id: {id}");
+            assert!(paths.insert(raw), "重复路径: {raw}");
+            assert!(!category.is_empty());
+            assert!(
+                raw.starts_with("~/Library/")
+                    || raw.starts_with("~/.")
+                    || raw == "/private/tmp",
+                "macOS 规则只应指向用户缓存/日志/临时目录: {raw}"
+            );
+        }
+        for id in ["mac_trash", "mac_xcode_archives", "mac_sim_devices", "mac_ollama_models"] {
+            assert!(cleanup_optional_default_off(id), "{id} 必须默认不勾选");
+        }
+        for id in ["mac_user_cache", "mac_xcode_derived", "mac_npm_cache"] {
+            assert!(!cleanup_optional_default_off(id), "{id} 应可默认清理");
+        }
     }
 }

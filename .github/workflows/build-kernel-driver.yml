@@ -8,6 +8,10 @@ on:
       - 'kernel/**'
       - '.github/workflows/build-kernel-driver.yml'
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   driver:
     runs-on: windows-latest

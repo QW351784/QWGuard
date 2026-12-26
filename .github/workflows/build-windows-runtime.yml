@@ -8,6 +8,10 @@ on:
       - 'native/patches/windows7-runtime/**'
       - '.github/workflows/build-windows-runtime.yml'
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   runtime-test:
     runs-on: windows-latest

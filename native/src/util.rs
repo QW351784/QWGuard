@@ -19,6 +19,60 @@ pub(crate) fn now_millis() -> u64 {
         .unwrap_or(0)
 }
 
+fn macos_is_protected(t: &str) -> bool {
+    // macOS 系统卷与用户主目录根禁止整目录清理；允许规则明确指向的
+    // ~/Library/Caches、~/Library/Logs、~/.Trash、/private/tmp 子目录。
+    if matches!(
+        t,
+        "/"
+            | "/system"
+            | "/library"
+            | "/applications"
+            | "/private"
+            | "/users"
+            | "/volumes"
+            | "/usr"
+            | "/bin"
+            | "/sbin"
+            | "/etc"
+            | "/var"
+            | "/private/etc"
+            | "/private/var"
+    ) {
+        return true;
+    }
+    if t.starts_with("/system/")
+        || t.starts_with("/applications/")
+        || t.starts_with("/usr/")
+        || t.starts_with("/bin/")
+        || t.starts_with("/sbin/")
+        || (t.starts_with("/private/") && !t.starts_with("/private/tmp"))
+    {
+        return true;
+    }
+    if let Some(rest) = t.strip_prefix("/users/") {
+        // /Users/<name> 整层主目录
+        if !rest.contains('/') {
+            return true;
+        }
+        // 用户资料目录与 Library 根、Application Support、Containers 不可整体删除；
+        // Caches 根允许由清理规则清空其中内容（wipe 会保留目录本身）。
+        if t.ends_with("/library")
+            || t.ends_with("/library/application support")
+            || t.ends_with("/library/containers")
+            || t.ends_with("/documents")
+            || t.ends_with("/desktop")
+            || t.ends_with("/downloads")
+            || t.ends_with("/pictures")
+            || t.ends_with("/music")
+            || t.ends_with("/movies")
+        {
+            return true;
+        }
+    }
+    false
+}
+
 /// 系统关键位置：清理 / 粉碎都走这一套，避免两边判得不一样。
 pub(crate) fn is_protected(p: &Path) -> bool {
     let t = p
@@ -30,6 +84,9 @@ pub(crate) fn is_protected(p: &Path) -> bool {
         "c:" | "c:\\windows" | "/" | "/etc" | "/usr" | "/bin" | "/home"
     ) {
         return true;
+    }
+    if cfg!(target_os = "macos") {
+        return macos_is_protected(&t);
     }
     if !cfg!(windows) {
         return false;
@@ -107,5 +164,30 @@ pub(crate) fn is_reparse(meta: &std::fs::Metadata) -> bool {
     {
         let _ = meta;
         false
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn macos_protected_paths() {
+        assert!(macos_is_protected("/"));
+        assert!(macos_is_protected("/system"));
+        assert!(macos_is_protected("/system/library"));
+        assert!(macos_is_protected("/applications/safari.app"));
+        assert!(macos_is_protected("/users"));
+        assert!(macos_is_protected("/users/alice"));
+        assert!(macos_is_protected("/users/alice/library"));
+        assert!(macos_is_protected("/users/alice/library/application support"));
+        assert!(macos_is_protected("/users/alice/documents"));
+        assert!(macos_is_protected("/private/etc"));
+        assert!(!macos_is_protected("/users/alice/library/caches"));
+        assert!(!macos_is_protected("/users/alice/library/caches/homebrew"));
+        assert!(!macos_is_protected("/users/alice/library/logs"));
+        assert!(!macos_is_protected("/users/alice/.trash"));
+        assert!(!macos_is_protected("/private/tmp"));
     }
 }

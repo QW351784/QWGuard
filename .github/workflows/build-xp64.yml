@@ -3,6 +3,10 @@ name: Build Windows XP x64 (pure Rust core)
 on:
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   xp64:
     runs-on: windows-latest

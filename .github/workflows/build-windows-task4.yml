@@ -18,6 +18,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: windows-latest
@@ -51,6 +55,12 @@ jobs:
           rustc +nightly --version
           cargo +nightly --version
           flutter --version
+
+      - name: Cache WDK
+        uses: actions/cache@v4
+        with:
+          path: kernel/wdk
+          key: wdk-10.0.26100.6584-x64
 
       - name: MSVC env for kernel driver
         uses: ilammy/msvc-dev-cmd@v1
