@@ -104,6 +104,31 @@ class Native {
   /// 只读网络连接盘点（Linux /proc、macOS lsof、Windows PowerShell/netstat）
   static Future<Map<String, dynamic>> networkConnectionsAsync() =>
       Isolate.run(() => _callBuf('network_connections', cap: 262144) ?? <String, dynamic>{});
+  /// 启动项管理（扫描 / 可逆启用禁用当前用户项）
+  static Future<Map<String, dynamic>> persistenceScanAsync() =>
+      Isolate.run(() => _callBuf('persistence_scan', cap: 262144) ?? <String, dynamic>{});
+  static Future<Map<String, dynamic>> persistenceToggleAsync(String id, bool enable) =>
+      Isolate.run(() => _str1('persistence_toggle', jsonEncode({'id': id, 'enable': enable}), cap: 262144));
+
+  /// 进程管理（只读列表 / 结束进程）
+  static Future<Map<String, dynamic>> processListAsync() =>
+      Isolate.run(() => _callBuf('process_list', cap: 262144) ?? <String, dynamic>{});
+  static Future<Map<String, dynamic>> processKillAsync(int pid, {bool force = true}) =>
+      Isolate.run(() => _str1('process_kill', jsonEncode({'pid': pid, 'force': force}), cap: 8192));
+
+  /// 磁盘分析（卷 + 顶层占用 + 大文件）
+  static Future<Map<String, dynamic>> diskAnalyzeAsync(String path) =>
+      Isolate.run(() => _str1('disk_analyze', path, cap: 262144));
+
+  /// 注册表无效项扫描 / 备份后清理（仅 Windows）
+  static Future<Map<String, dynamic>> registryScanAsync() =>
+      Isolate.run(() => _callBuf('registry_scan', cap: 131072) ?? <String, dynamic>{});
+  static Future<Map<String, dynamic>> registryCleanAsync(List<String> ids, {bool dryRun = false}) =>
+      Isolate.run(() => _str1('registry_clean', jsonEncode({'ids': ids, 'dry_run': dryRun}), cap: 131072));
+
+  /// 网络诊断（接口/网关/DNS + 目标连通性 + 本地端口占用）
+  static Future<Map<String, dynamic>> networkDiagnoseAsync(String host, int port, {int localPort = 0}) =>
+      Isolate.run(() => _str1('network_diagnose', jsonEncode({'host': host, 'port': port, 'local_port': localPort}), cap: 65536));
 
   /// CPU 跑分（单核/多核固定整数负载）
   static Future<Map<String, dynamic>> cpuBenchAsync() =>

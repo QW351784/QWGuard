@@ -4256,6 +4256,21 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       case final _c when _c == I18n.t('网络连接详情'):
         await _netConnections(context);
         break;
+      case final _c when _c == I18n.t('启动项管理'):
+        await _startupManager(context);
+        break;
+      case final _c when _c == I18n.t('进程管理'):
+        await _processManager(context);
+        break;
+      case final _c when _c == I18n.t('磁盘分析'):
+        await _diskAnalyzer(context);
+        break;
+      case final _c when _c == I18n.t('注册表清理'):
+        await _registryCleaner(context);
+        break;
+      case final _c when _c == I18n.t('网络诊断'):
+        await _networkDiagnose(context);
+        break;
       default:
         _toast(context, I18n.ts('QW 安全电脑管家 · {name} 正在接入', {'name': name}));
     }
@@ -6116,6 +6131,835 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
         ),
       ),
     );
+  }
+
+
+  /// 启动项管理：列出全部启动项；当前用户可控项支持可逆禁用/启用。
+  Future<void> _startupManager(BuildContext context) async {
+    final r = await Native.persistenceScanAsync();
+    if (!context.mounted) return;
+    if (r['success'] != true || r['data'] is! Map) {
+      _toolsAlert(context, Icons.toggle_on_rounded, I18n.t('启动项管理'),
+          r['message']?.toString() ?? I18n.t('读取失败'));
+      return;
+    }
+    var data = (r['data'] as Map).cast<String, dynamic>();
+    var busy = false;
+    var hint = '';
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setS) {
+        final items = ((data['items'] as List?) ?? const [])
+            .map((e) => (e as Map).cast<String, dynamic>())
+            .toList();
+        Color riskColor(String risk) => risk == 'high'
+            ? const Color(0xFFFF453A)
+            : risk == 'medium'
+                ? const Color(0xFFFF9F0A)
+                : const Color(0xFF30D158);
+        String riskText(String risk) => risk == 'high'
+            ? I18n.t('高风险')
+            : risk == 'medium'
+                ? I18n.t('中风险')
+                : I18n.t('低风险');
+        Future<void> toggleOne(Map<String, dynamic> it) async {
+          final id = it['id']?.toString() ?? '';
+          final enable = it['enabled'] != true;
+          if (id.isEmpty || busy) return;
+          setS(() {
+            busy = true;
+            hint = '';
+          });
+          final res = await Native.persistenceToggleAsync(id, enable);
+          if (!ctx.mounted) return;
+          if (res['success'] == true && res['data'] is Map) {
+            data = (res['data'] as Map).cast<String, dynamic>();
+            hint = res['message']?.toString() ?? '';
+          } else {
+            hint = res['message']?.toString() ?? I18n.t('操作失败');
+          }
+          if (ctx.mounted) setS(() => busy = false);
+        }
+
+        return QDialog(
+          icon: Icons.toggle_on_rounded,
+          title: I18n.ts('QW 安全电脑管家 · {title}', {'title': I18n.t('启动项管理')}),
+          body: I18n.t('只读扫描；仅当前用户可控项支持可逆禁用/启用，系统级项只展示。'),
+          okText: I18n.t('关闭'),
+          child: SizedBox(
+            width: 350,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  I18n.ts('共 {total} 项：高风险 {high}，中风险 {medium}，已禁用 {disabled}，可管理 {manageable}', {
+                    'total': '${data['total'] ?? items.length}',
+                    'high': '${data['high'] ?? 0}',
+                    'medium': '${data['medium'] ?? 0}',
+                    'disabled': '${data['disabled'] ?? 0}',
+                    'manageable': '${data['manageable'] ?? 0}',
+                  }),
+                  style: const TextStyle(fontSize: 11.5),
+                ),
+                if (busy) const Padding(
+                  padding: EdgeInsets.only(top: 6),
+                  child: LinearProgressIndicator(minHeight: 2),
+                ),
+                if (hint.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(hint, style: const TextStyle(fontSize: 11, color: Color(0xFF2F7BFF))),
+                  ),
+                const SizedBox(height: 6),
+                SizedBox(
+                  height: 350,
+                  child: items.isEmpty
+                      ? Center(child: Text(I18n.t('没有发现启动项')))
+                      : ListView.separated(
+                          itemCount: items.length,
+                          separatorBuilder: (_, __) => Divider(height: 10, color: Colors.black.withOpacity(0.06)),
+                          itemBuilder: (_, i) {
+                            final it = items[i];
+                            final risk = it['risk']?.toString() ?? 'low';
+                            final rc = riskColor(risk);
+                            final reasons = ((it['reasons'] as List?) ?? const [])
+                                .map((e) => e.toString())
+                                .join('；');
+                            final target = (it['path'] ?? it['command'] ?? '').toString();
+                            return Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Wrap(
+                                        spacing: 6,
+                                        runSpacing: 4,
+                                        crossAxisAlignment: WrapCrossAlignment.center,
+                                        children: [
+                                          Text(
+                                            it['name']?.toString() ?? '',
+                                            style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                                          ),
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                                            decoration: BoxDecoration(
+                                              color: rc.withOpacity(0.14),
+                                              borderRadius: BorderRadius.circular(5),
+                                            ),
+                                            child: Text(riskText(risk), style: TextStyle(fontSize: 9.5, color: rc)),
+                                          ),
+                                          if (it['enabled'] != true)
+                                            Container(
+                                              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                                              decoration: BoxDecoration(
+                                                color: Colors.grey.withOpacity(0.16),
+                                                borderRadius: BorderRadius.circular(5),
+                                              ),
+                                              child: Text(I18n.t('已禁用'), style: const TextStyle(fontSize: 9.5)),
+                                            ),
+                                          Text(
+                                            I18n.ts('来源：{source}', {'source': it['source']?.toString() ?? '-'}),
+                                            style: TextStyle(fontSize: 10, color: Colors.grey.shade600),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        target,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(fontSize: 10.5, color: Colors.grey.shade700),
+                                      ),
+                                      if (reasons.isNotEmpty)
+                                        Text(
+                                          reasons,
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(fontSize: 10, color: Color(0xFFFF9F0A)),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                                if (it['manageable'] == true)
+                                  Switch.adaptive(
+                                    value: it['enabled'] == true,
+                                    onChanged: busy ? null : (_) => toggleOne(it),
+                                  )
+                                else
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 8, left: 6),
+                                    child: Text(I18n.t('只读'),
+                                        style: TextStyle(fontSize: 10, color: Colors.grey.shade500)),
+                                  ),
+                              ],
+                            );
+                          },
+                        ),
+                ),
+              ],
+            ),
+          ),
+        );
+      }),
+    );
+  }
+
+  /// 进程管理：列表 + 搜索 + 刷新 + 结束进程。
+  Future<void> _processManager(BuildContext context) async {
+    final r = await Native.processListAsync();
+    if (!context.mounted) return;
+    if (r['success'] != true || r['data'] is! Map) {
+      _toolsAlert(context, Icons.bar_chart_rounded, I18n.t('进程管理'),
+          r['message']?.toString() ?? I18n.t('读取失败'));
+      return;
+    }
+    var data = (r['data'] as Map).cast<String, dynamic>();
+    var loading = false;
+    var hint = '';
+    final kw = TextEditingController();
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setS) {
+        Future<void> reload() async {
+          setS(() {
+            loading = true;
+            hint = '';
+          });
+          final res = await Native.processListAsync();
+          if (!ctx.mounted) return;
+          if (res['success'] == true && res['data'] is Map) {
+            data = (res['data'] as Map).cast<String, dynamic>();
+          } else {
+            hint = res['message']?.toString() ?? I18n.t('读取失败');
+          }
+          if (ctx.mounted) setS(() => loading = false);
+        }
+
+        Future<void> killOne(Map<String, dynamic> it) async {
+          final pid = (it['pid'] as num?)?.toInt() ?? 0;
+          final name = it['name']?.toString() ?? '';
+          if (pid <= 0 || loading) return;
+          final sure = await showDialog<bool>(
+            context: ctx,
+            builder: (_) => QDialog(
+              icon: Icons.warning_amber_rounded,
+              title: I18n.ts('结束进程：{name}？', {'name': name}),
+              body: I18n.ts('PID {pid}。结束进程可能丢失未保存的数据，确认继续吗？', {'pid': '$pid'}),
+              okText: I18n.t('结束进程'),
+              cancelText: I18n.t('取消'),
+            ),
+          );
+          if (sure != true || !ctx.mounted) return;
+          setS(() => loading = true);
+          final res = await Native.processKillAsync(pid);
+          if (!ctx.mounted) return;
+          if (res['success'] != true) {
+            hint = res['message']?.toString() ?? I18n.t('操作失败');
+            setS(() => loading = false);
+            return;
+          }
+          await reload();
+        }
+
+        final query = kw.text.trim().toLowerCase();
+        final all = ((data['items'] as List?) ?? const [])
+            .map((e) => (e as Map).cast<String, dynamic>())
+            .toList();
+        final items = query.isEmpty
+            ? all
+            : all.where((it) {
+                final hay = '${it['name']} ${it['exe']} ${it['command']} ${it['pid']}'.toLowerCase();
+                return hay.contains(query);
+              }).toList();
+        return QDialog(
+          icon: Icons.bar_chart_rounded,
+          title: I18n.ts('QW 安全电脑管家 · {title}', {'title': I18n.t('进程管理')}),
+          body: I18n.ts('共 {total} 个进程，CPU {cpu} 核，内存 {used}/{totalMem} MB（点击刷新重新采样）。', {
+            'total': '${data['total'] ?? all.length}',
+            'cpu': '${data['cpu_count'] ?? '-'}',
+            'used': '${data['memory_used_mb'] ?? '-'}',
+            'totalMem': '${data['memory_total_mb'] ?? '-'}',
+          }),
+          okText: I18n.t('关闭'),
+          child: SizedBox(
+            width: 360,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: kw,
+                        onChanged: (_) => setS(() {}),
+                        decoration: InputDecoration(
+                          hintText: I18n.t('搜索进程名、PID 或路径'),
+                          isDense: true,
+                          prefixIcon: const Icon(Icons.search_rounded, size: 18),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    IconButton(
+                      tooltip: I18n.t('刷新'),
+                      onPressed: loading ? null : reload,
+                      icon: const Icon(Icons.refresh_rounded, size: 19),
+                    ),
+                  ],
+                ),
+                if (loading) const Padding(
+                  padding: EdgeInsets.only(top: 6),
+                  child: LinearProgressIndicator(minHeight: 2),
+                ),
+                if (hint.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(hint, style: const TextStyle(fontSize: 11, color: Color(0xFFFF453A))),
+                  ),
+                const SizedBox(height: 4),
+                SizedBox(
+                  height: 360,
+                  child: items.isEmpty
+                      ? Center(child: Text(I18n.t('没有匹配的进程')))
+                      : ListView.separated(
+                          itemCount: items.length,
+                          separatorBuilder: (_, __) => Divider(height: 8, color: Colors.black.withOpacity(0.06)),
+                          itemBuilder: (_, i) {
+                            final it = items[i];
+                            final protected = it['protected'] == true;
+                            final cmd = (it['command'] ?? '').toString();
+                            return Row(
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text('${it['name']}  ·  PID ${it['pid']}',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+                                      Text(
+                                        'CPU ${it['cpu']}% · ${it['memory_mb']} MB${cmd.isNotEmpty ? ' · $cmd' : ''}',
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(fontSize: 10.5, color: Colors.grey.shade700),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                if (protected)
+                                  Padding(
+                                    padding: const EdgeInsets.only(left: 6),
+                                    child: Text(I18n.t('受保护'),
+                                        style: TextStyle(fontSize: 10, color: Colors.grey.shade500)),
+                                  )
+                                else
+                                  TextButton(
+                                    onPressed: loading ? null : () => killOne(it),
+                                    style: TextButton.styleFrom(
+                                      visualDensity: VisualDensity.compact,
+                                      foregroundColor: const Color(0xFFFF453A),
+                                    ),
+                                    child: Text(I18n.t('结束进程'), style: const TextStyle(fontSize: 11)),
+                                  ),
+                              ],
+                            );
+                          },
+                        ),
+                ),
+              ],
+            ),
+          ),
+        );
+      }),
+    );
+    kw.dispose();
+  }
+
+  /// 磁盘分析：卷容量 + 顶层目录占用（可下钻）+ 大文件。
+  Future<void> _diskAnalyzer(BuildContext context) async {
+    final home = Platform.environment['HOME'] ??
+        Platform.environment['USERPROFILE'] ??
+        '';
+    final ctl = TextEditingController(text: home);
+    Map<String, dynamic>? data;
+    var loading = false;
+    var hint = '';
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setS) {
+        Future<void> run() async {
+          if (loading) return;
+          final path = ctl.text.trim();
+          if (path.isEmpty) {
+            setS(() => hint = I18n.t('请输入目录路径'));
+            return;
+          }
+          setS(() {
+            loading = true;
+            hint = '';
+          });
+          final res = await Native.diskAnalyzeAsync(path);
+          if (!ctx.mounted) return;
+          if (res['success'] == true && res['data'] is Map) {
+            data = (res['data'] as Map).cast<String, dynamic>();
+          } else {
+            hint = res['message']?.toString() ?? I18n.t('读取失败');
+          }
+          if (ctx.mounted) setS(() => loading = false);
+        }
+
+        final d = data;
+        final volumes = ((d?['volumes'] as List?) ?? const [])
+            .map((e) => (e as Map).cast<String, dynamic>())
+            .toList();
+        final entries = ((d?['entries'] as List?) ?? const [])
+            .map((e) => (e as Map).cast<String, dynamic>())
+            .toList();
+        final large = ((d?['large_files'] as List?) ?? const [])
+            .map((e) => (e as Map).cast<String, dynamic>())
+            .toList();
+        return QDialog(
+          icon: Icons.pie_chart_rounded,
+          title: I18n.ts('QW 安全电脑管家 · {title}', {'title': I18n.t('磁盘分析')}),
+          body: I18n.t('选择目录查看一级条目占用（点击目录可下钻）；大文件仅展示不删除。'),
+          okText: I18n.t('关闭'),
+          child: SizedBox(
+            width: 360,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: ctl,
+                        decoration: InputDecoration(
+                          hintText: I18n.t('目录路径，例如 /home 或 C:\\Users'),
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    FilledButton(
+                      onPressed: loading ? null : run,
+                      child: Text(I18n.t('分析'), style: const TextStyle(fontSize: 12)),
+                    ),
+                  ],
+                ),
+                if (loading) const Padding(
+                  padding: EdgeInsets.only(top: 6),
+                  child: LinearProgressIndicator(minHeight: 2),
+                ),
+                if (hint.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(hint, style: const TextStyle(fontSize: 11, color: Color(0xFFFF453A))),
+                  ),
+                const SizedBox(height: 6),
+                SizedBox(
+                  height: 360,
+                  child: d == null
+                      ? Center(child: Text(I18n.t('选择目录后开始分析')))
+                      : SingleChildScrollView(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(I18n.ts('总计：{size} · {files} 个文件', {
+                                'size': _size((d['total_bytes'] as num?) ?? 0),
+                                'files': '${d['total_files'] ?? 0}',
+                              }), style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
+                              if (volumes.isNotEmpty) ...[
+                                const SizedBox(height: 6),
+                                Text(I18n.t('磁盘卷'), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+                                for (final v in volumes.take(6))
+                                  Text(
+                                    '· ${v['mount']}  ${_size((v['used_bytes'] as num?) ?? 0)} / ${_size((v['total_bytes'] as num?) ?? 0)}（${v['percent']}%）',
+                                    style: TextStyle(fontSize: 10.5, color: Colors.grey.shade700),
+                                  ),
+                              ],
+                              const SizedBox(height: 8),
+                              Text(I18n.t('占用排行'), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+                              if (entries.isEmpty)
+                                Text(I18n.t('没有可统计的条目'), style: TextStyle(fontSize: 10.5, color: Colors.grey.shade600)),
+                              for (final e in entries) ...[
+                                InkWell(
+                                  onTap: e['is_dir'] == true && !loading
+                                      ? () {
+                                          ctl.text = e['path']?.toString() ?? '';
+                                          run();
+                                        }
+                                      : null,
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(vertical: 4),
+                                    child: Row(
+                                      children: [
+                                        Icon(e['is_dir'] == true ? Icons.folder_rounded : Icons.insert_drive_file_rounded,
+                                            size: 15, color: Colors.grey.shade600),
+                                        const SizedBox(width: 6),
+                                        Expanded(
+                                          child: Text(
+                                            e['name']?.toString() ?? '',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(fontSize: 11.5),
+                                          ),
+                                        ),
+                                        Text(
+                                          '${_size((e['size_bytes'] as num?) ?? 0)} · ${e['percent']}%',
+                                          style: TextStyle(fontSize: 10.5, color: Colors.grey.shade700),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ],
+                              if (large.isNotEmpty) ...[
+                                const SizedBox(height: 8),
+                                Text(I18n.t('最大文件（仅展示）'), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+                                for (final f in large.take(10))
+                                  Text(
+                                    '· ${f['path']}  (${_size((f['size_bytes'] as num?) ?? 0)})',
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(fontSize: 10.2, color: Colors.grey.shade700),
+                                  ),
+                              ],
+                            ],
+                          ),
+                        ),
+                ),
+              ],
+            ),
+          ),
+        );
+      }),
+    );
+    ctl.dispose();
+  }
+
+  /// 注册表清理：只扫启动项/App Paths 指向缺失路径的无效项；先备份再删除。
+  Future<void> _registryCleaner(BuildContext context) async {
+    if (!Platform.isWindows) {
+      _toolsAlert(context, Icons.settings_rounded, I18n.t('注册表清理'), I18n.t('仅支持 Windows'));
+      return;
+    }
+    final r = await Native.registryScanAsync();
+    if (!context.mounted) return;
+    if (r['success'] != true || r['data'] is! Map) {
+      _toolsAlert(context, Icons.settings_rounded, I18n.t('注册表清理'),
+          r['message']?.toString() ?? I18n.t('读取失败'));
+      return;
+    }
+    final d = (r['data'] as Map).cast<String, dynamic>();
+    final items = ((d['items'] as List?) ?? const [])
+        .map((e) => (e as Map).cast<String, dynamic>())
+        .toList();
+    if (items.isEmpty) {
+      _toolsAlert(context, Icons.settings_rounded, I18n.t('注册表清理'), I18n.t('没有发现无效的注册表项'));
+      return;
+    }
+    final selected = <String>{
+      for (final it in items)
+        if ((it['id']?.toString() ?? '').isNotEmpty) it['id'].toString(),
+    };
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setS) {
+        return QDialog(
+          icon: Icons.settings_rounded,
+          title: I18n.ts('QW 安全电脑管家 · {title}', {'title': I18n.t('注册表清理')}),
+          body: I18n.ts('发现 {n} 个无效项；清理前会先导出 .reg 备份，取消勾选的项不会动。', {'n': '${items.length}'}),
+          okText: I18n.t('备份并清理'),
+          cancelText: I18n.t('取消'),
+          child: SizedBox(
+            width: 350,
+            height: 320,
+            child: ListView.builder(
+              itemCount: items.length,
+              itemBuilder: (_, i) {
+                final it = items[i];
+                final id = it['id']?.toString() ?? '';
+                return CheckboxListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  value: selected.contains(id),
+                  onChanged: (v) => setS(() {
+                    if (v == true) {
+                      selected.add(id);
+                    } else {
+                      selected.remove(id);
+                    }
+                  }),
+                  title: Text('${it['category']} · ${it['name']}', style: const TextStyle(fontSize: 12)),
+                  subtitle: Text(
+                    '${it['key']}\n${it['value']}\n${it['reason']}',
+                    maxLines: 4,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 10, color: Colors.grey.shade700),
+                  ),
+                );
+              },
+            ),
+          ),
+        );
+      }),
+    );
+    if (go != true || !context.mounted) return;
+    if (selected.isEmpty) {
+      _toast(context, I18n.t('请选择要清理的项目'));
+      return;
+    }
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (_) => QDialog(
+        icon: Icons.warning_amber_rounded,
+        title: I18n.t('确认清理注册表无效项'),
+        body: I18n.ts('将导出 .reg 备份到用户数据目录，然后删除选中的 {n} 项。', {'n': '${selected.length}'}),
+        okText: I18n.t('确认清理'),
+        cancelText: I18n.t('取消'),
+      ),
+    );
+    if (sure != true || !context.mounted) return;
+    if (!await strictAuth(context, I18n.t('清理注册表无效项'))) return;
+    final res = await Native.registryCleanAsync(selected.toList());
+    if (!context.mounted) return;
+    if (res['success'] != true || res['data'] is! Map) {
+      _toolsAlert(context, Icons.settings_rounded, I18n.t('注册表清理'),
+          res['message']?.toString() ?? I18n.t('操作失败'));
+      return;
+    }
+    final cd = (res['data'] as Map).cast<String, dynamic>();
+    final failed = ((cd['failed'] as List?) ?? const [])
+        .map((e) => (e as Map).cast<String, dynamic>())
+        .toList();
+    final sb = StringBuffer();
+    sb.writeln(I18n.ts('已删除 {n} 项', {'n': '${cd['deleted'] ?? 0}'}));
+    if (failed.isNotEmpty) {
+      sb.writeln(I18n.ts('失败 {n} 项：', {'n': '${failed.length}'}));
+      for (final f in failed.take(5)) {
+        sb.writeln('· ${f['name']}: ${f['error']}');
+      }
+    }
+    if (cd['backup_dir'] != null) {
+      sb.writeln(I18n.ts('备份目录：{dir}', {'dir': '${cd['backup_dir']}'}));
+    }
+    _toolsAlert(context, Icons.settings_rounded, I18n.t('注册表清理完成'), sb.toString().trim());
+  }
+
+  /// 网络诊断：本机接口/网关/DNS + 目标解析与 TCP 连通性 + 本地端口占用。
+  Future<void> _networkDiagnose(BuildContext context) async {
+    final hostCtl = TextEditingController(text: 'www.baidu.com');
+    final portCtl = TextEditingController(text: '443');
+    final localCtl = TextEditingController();
+    Map<String, dynamic>? data;
+    var loading = false;
+    var hint = '';
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setS) {
+        Future<void> run() async {
+          if (loading) return;
+          final host = hostCtl.text.trim();
+          final port = int.tryParse(portCtl.text.trim());
+          final lpText = localCtl.text.trim();
+          final lp = lpText.isEmpty ? 0 : int.tryParse(lpText);
+          if (host.isEmpty || port == null || port < 1 || port > 65535) {
+            setS(() => hint = I18n.t('请输入有效的主机和端口'));
+            return;
+          }
+          if (lp == null || lp < 0 || lp > 65535) {
+            setS(() => hint = I18n.t('本地端口必须在 0-65535 之间'));
+            return;
+          }
+          setS(() {
+            loading = true;
+            hint = '';
+          });
+          final res = await Native.networkDiagnoseAsync(host, port, localPort: lp);
+          if (!ctx.mounted) return;
+          if (res['success'] == true && res['data'] is Map) {
+            data = (res['data'] as Map).cast<String, dynamic>();
+          } else {
+            hint = res['message']?.toString() ?? I18n.t('读取失败');
+          }
+          if (ctx.mounted) setS(() => loading = false);
+        }
+
+        final sb = StringBuffer();
+        final d = data;
+        if (d != null) {
+          final target = (d['target'] as Map?)?.cast<String, dynamic>() ?? {};
+          sb.writeln(I18n.ts('本机：{host} · 平台：{platform}', {
+            'host': '${d['hostname'] ?? '-'}',
+            'platform': '${d['platform'] ?? '-'}',
+          }));
+          final gw = (d['gateway'] ?? '').toString();
+          final gp = (d['gateway_ping'] as Map?)?.cast<String, dynamic>() ?? {};
+          if (gw.isEmpty) {
+            sb.writeln(I18n.t('默认网关：未获取到'));
+          } else if (gp['ok'] == true) {
+            sb.writeln(I18n.ts('默认网关：{gw} · 可达（{ms} ms）', {
+              'gw': gw,
+              'ms': '${gp['latency_ms'] ?? gp['elapsed_ms'] ?? '-'}',
+            }));
+          } else {
+            sb.writeln(I18n.ts('默认网关：{gw} · 不可达', {'gw': gw}));
+          }
+          final dns = ((d['dns'] as List?) ?? const []).map((e) => e.toString()).join('、');
+          final dl = (d['dns_lookup'] as Map?)?.cast<String, dynamic>() ?? {};
+          if (dl['ok'] == true) {
+            sb.writeln(I18n.ts('DNS：{servers} · 解析成功（{ms} ms）', {
+              'servers': dns.isEmpty ? '-' : dns,
+              'ms': '${dl['ms'] ?? '-'}',
+            }));
+            final addrs = ((dl['addresses'] as List?) ?? const []).map((e) => e.toString()).join('、');
+            if (addrs.isNotEmpty) sb.writeln('  $addrs');
+          } else {
+            sb.writeln(I18n.ts('DNS：{servers} · 解析失败：{err}', {
+              'servers': dns.isEmpty ? '-' : dns,
+              'err': '${dl['error'] ?? '-'}',
+            }));
+          }
+          final tcp = (d['tcp'] as Map?)?.cast<String, dynamic>() ?? {};
+          if (tcp['ok'] == true) {
+            sb.writeln(I18n.ts('TCP {addr}:{port}：连通（{ms} ms）', {
+              'addr': '${tcp['address'] ?? '-'}',
+              'port': '${tcp['port'] ?? target['port'] ?? '-'}',
+              'ms': '${tcp['ms'] ?? '-'}',
+            }));
+          } else {
+            sb.writeln(I18n.ts('TCP {addr}:{port}：连接失败（{err}）', {
+              'addr': '${tcp['address'] ?? '-'}',
+              'port': '${tcp['port'] ?? target['port'] ?? '-'}',
+              'err': '${tcp['error'] ?? '-'}',
+            }));
+          }
+          final ifaces = ((d['interfaces'] as List?) ?? const [])
+              .map((e) => (e as Map).cast<String, dynamic>())
+              .toList();
+          if (ifaces.isNotEmpty) {
+            sb.writeln(I18n.t('本机地址：'));
+            for (final i in ifaces.take(8)) {
+              sb.writeln('· ${i['name']}  ${i['family']}  ${i['address']}');
+            }
+          }
+          final lp = d['local_port'];
+          if (lp is Map) {
+            final lm = lp.cast<String, dynamic>();
+            sb.writeln(I18n.ts('本地端口 {port}：{count} 条记录，监听 {listeners}', {
+              'port': '${lm['port']}',
+              'count': '${lm['count']}',
+              'listeners': '${lm['listeners']}',
+            }));
+            final lps = ((lm['items'] as List?) ?? const [])
+                .map((e) => (e as Map).cast<String, dynamic>())
+                .toList();
+            for (final x in lps.take(10)) {
+              final proc = x['process']?.toString() ?? '';
+              final pid = x['pid'] ?? 0;
+              sb.writeln('  ${x['proto']} ${x['local']} → ${x['remote']} [${x['state']}] PID $pid${proc.isNotEmpty ? ' · $proc' : ''}');
+            }
+          }
+        }
+        return QDialog(
+          icon: Icons.wifi_rounded,
+          title: I18n.ts('QW 安全电脑管家 · {title}', {'title': I18n.t('网络诊断')}),
+          body: I18n.t('检测网关、DNS、目标 TCP 连通性，并可查指定本地端口占用（只读）。'),
+          okText: I18n.t('关闭'),
+          child: SizedBox(
+            width: 360,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      flex: 3,
+                      child: TextField(
+                        controller: hostCtl,
+                        decoration: InputDecoration(
+                          labelText: I18n.t('目标主机'),
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      flex: 1,
+                      child: TextField(
+                        controller: portCtl,
+                        keyboardType: TextInputType.number,
+                        decoration: InputDecoration(labelText: I18n.t('端口'), isDense: true),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      flex: 2,
+                      child: TextField(
+                        controller: localCtl,
+                        keyboardType: TextInputType.number,
+                        decoration: InputDecoration(
+                          labelText: I18n.t('本地端口'),
+                          hintText: I18n.t('可选'),
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    FilledButton.icon(
+                      onPressed: loading ? null : run,
+                      icon: const Icon(Icons.play_arrow_rounded, size: 16),
+                      label: Text(I18n.t('开始诊断'), style: const TextStyle(fontSize: 12)),
+                    ),
+                    if (loading) const Padding(
+                      padding: EdgeInsets.only(left: 10),
+                      child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+                    ),
+                  ],
+                ),
+                if (hint.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(hint, style: const TextStyle(fontSize: 11, color: Color(0xFFFF453A))),
+                  ),
+                const SizedBox(height: 6),
+                Container(
+                  width: double.infinity,
+                  constraints: const BoxConstraints(maxHeight: 330),
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(12),
+                    color: Theme.of(ctx).brightness == Brightness.dark
+                        ? Colors.white.withOpacity(0.05)
+                        : Colors.black.withOpacity(0.04),
+                  ),
+                  child: SingleChildScrollView(
+                    child: SelectableText(
+                      sb.toString().trim().isEmpty ? I18n.t('点击开始诊断查看结果') : sb.toString().trim(),
+                      style: const TextStyle(fontSize: 11, height: 1.5, fontFamily: 'Consolas'),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      }),
+    );
+    hostCtl.dispose();
+    portCtl.dispose();
+    localCtl.dispose();
   }
 
   /// 调原生接口并把 JSON 摆成可读文本（PCIe / SMART 共用）

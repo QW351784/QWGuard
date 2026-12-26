@@ -1025,6 +1025,30 @@ class NativeI18n {
       '管理者権限を取得できなかったため、インストーラーを停止しました。もう一度実行し、UAC のダイアログで「はい」をクリックしてください。',
       '관리자 권한을 얻지 못해 설치 프로그램이 중지되었습니다. 다시 실행하고 UAC 창에서 "예"를 클릭하세요.',
     ],
+    '已启用启动项': ['Startup item enabled', 'スタートアップ項目を有効にしました', '시작 항목을 활성화했습니다'],
+    '已禁用启动项': ['Startup item disabled', 'スタートアップ項目を無効にしました', '시작 항목을 비활성화했습니다'],
+    '缺少启动项编号': ['Missing startup item ID', 'スタートアップ項目 ID がありません', '시작 항목 ID가 없습니다'],
+    '未找到该启动项，请刷新后重试': ['Startup item not found; refresh and try again', '該当するスタートアップ項目が見つかりません。更新して再試行してください', '시작 항목을 찾을 수 없습니다. 새로고침 후 다시 시도하세요'],
+    '系统级启动项仅支持查看，请在系统设置中修改': ['System-level startup items are view-only; change them in system settings', 'システムレベルのスタートアップ項目は表示のみです。システム設定で変更してください', '시스템 수준 시작 항목은 보기만 가능하며 시스템 설정에서 변경하세요'],
+    '当前启动项类型暂不支持直接开关': ['This startup item type cannot be toggled directly yet', 'この種類のスタートアップ項目はまだ直接切り替えできません', '이 시작 항목 유형은 아직 직접 전환할 수 없습니다'],
+    '当前平台不支持该启动项': ['This startup item is not supported on the current platform', '現在のプラットフォームではこのスタートアップ項目に対応していません', '현재 플랫폼에서는 이 시작 항목을 지원하지 않습니다'],
+    '当前平台不支持注册表启动项': ['Registry startup items are not supported on the current platform', '現在のプラットフォームではレジストリのスタートアップ項目に対応していません', '현재 플랫폼에서는 레지스트리 시작 항목을 지원하지 않습니다'],
+    '禁用项名称与记录不一致，已拒绝修改': ['Disabled item name does not match the record; change rejected', '無効化項目の名前が記録と一致しないため、変更を拒否しました', '비활성 항목 이름이 기록과 일치하지 않아 변경을 거부했습니다'],
+    '启动项缺少文件路径': ['Startup item is missing a file path', 'スタートアップ項目にファイルパスがありません', '시작 항목에 파일 경로가 없습니다'],
+    '启动项路径无效': ['Invalid startup item path', 'スタートアップ項目のパスが無効です', '시작 항목 경로가 유효하지 않습니다'],
+    '进程列表读取完成': ['Process list loaded', 'プロセス一覧を読み込みました', '프로세스 목록을 불러왔습니다'],
+    '已结束进程': ['Process ended', 'プロセスを終了しました', '프로세스를 종료했습니다'],
+    'PID 无效': ['Invalid PID', 'PID が無効です', 'PID가 유효하지 않습니다'],
+    '进程不存在或已退出': ['Process does not exist or has already exited', 'プロセスが存在しないか、すでに終了しています', '프로세스가 없거나 이미 종료되었습니다'],
+    '受保护的系统/自身进程，禁止结束': ['Protected system/self process cannot be ended', '保護されたシステム/自身のプロセスは終了できません', '보호된 시스템/자기 프로세스는 종료할 수 없습니다'],
+    '结束进程失败（可能需要管理员权限）': ['Failed to end process (administrator privileges may be required)', 'プロセスの終了に失敗しました（管理者権限が必要な場合があります）', '프로세스 종료 실패(관리자 권한이 필요할 수 있음)'],
+    '磁盘分析完成': ['Disk analysis complete', 'ディスク分析完了', '디스크 분석 완료'],
+    '网络诊断完成': ['Network diagnostics complete', 'ネットワーク診断完了', '네트워크 진단 완료'],
+    '目标主机格式无效': ['Invalid target host format', '対象ホストの形式が無効です', '대상 호스트 형식이 유효하지 않습니다'],
+    '端口必须在 1-65535 之间': ['Port must be between 1 and 65535', 'ポートは 1～65535 の範囲で指定してください', '포트는 1-65535 사이여야 합니다'],
+    '网关地址不合法': ['Invalid gateway address', 'ゲートウェイアドレスが無効です', '게이트웨이 주소가 유효하지 않습니다'],
+    '未找到要清理的项目，请重新扫描': ['No items selected to clean; rescan and try again', '清掃する項目が見つかりません。再スキャンしてください', '정리할 항목을 찾지 못했습니다. 다시 검사하세요'],
+    '备份 .reg 失败，未删除': ['Failed to back up the .reg file; nothing was deleted', '.reg のバックアップに失敗したため削除しませんでした', '.reg 백업에 실패하여 삭제하지 않았습니다'],
   };
 
   static const Set<String> _translatableFields = {
@@ -2391,9 +2415,54 @@ class NativeI18n {
       '自動起動レジストリの書き込みに失敗しました：{1}',
       '자동 시작 레지스트리 쓰기 실패: {1}',
     ]),
+    (RegExp(r'^注册表扫描完成：发现 (\d+) 个无效项$'), [
+      'Registry scan complete: {1} invalid entries found',
+      'レジストリのスキャン完了：無効な項目が {1} 件見つかりました',
+      '레지스트리 검사 완료: 잘못된 항목 {1}개 발견',
+    ]),
+    (RegExp(r'^注册表清理完成：删除 (\d+) 项，失败 (\d+) 项$'), [
+      'Registry cleanup complete: {1} deleted, {2} failed',
+      'レジストリ清掃完了：{1} 件削除、{2} 件失敗',
+      '레지스트리 정리 완료: {1}개 삭제, {2}개 실패',
+    ]),
+    (RegExp(r'^注册表清理完成：删除 (\d+) 项$'), [
+      'Registry cleanup complete: {1} deleted',
+      'レジストリ清掃完了：{1} 件削除',
+      '레지스트리 정리 완료: {1}개 삭제',
+    ]),
+    (RegExp(r'^无法启用：(.+?) 已存在$'), [
+      'Cannot enable: {1} already exists',
+      '有効化できません：{1} がすでに存在します',
+      '활성화할 수 없음: {1}이(가) 이미 존재합니다',
+    ]),
+    (RegExp(r'^无法禁用：(.+?) 已存在$'), [
+      'Cannot disable: {1} already exists',
+      '無効化できません：{1} がすでに存在します',
+      '비활성화할 수 없음: {1}이(가) 이미 존재합니다',
+    ]),
+    (RegExp(r'^启用失败：(.+)$'), [
+      'Failed to enable: {1}',
+      '有効化に失敗しました：{1}',
+      '활성화 실패: {1}',
+    ]),
+    (RegExp(r'^禁用失败：(.+)$'), [
+      'Failed to disable: {1}',
+      '無効化に失敗しました：{1}',
+      '비활성화 실패: {1}',
+    ]),
+    (RegExp(r'^创建备份目录失败：(.+)$'), [
+      'Failed to create backup directory: {1}',
+      'バックアップディレクトリの作成に失敗しました：{1}',
+      '백업 디렉터리 생성 실패: {1}',
+    ]),
+    (RegExp(r'^读取注册表失败：(.+)$'), [
+      'Failed to read the registry: {1}',
+      'レジストリの読み取りに失敗しました：{1}',
+      '레지스트리 읽기 실패: {1}',
+    ]),
   ];
 
-  static String tr(String s) {
+static String tr(String s) {
     if (I18n.lang == 'zh') return s;
     if (I18n.lang == 'hant') return I18n.t(s);
     final idx = _langIndex;

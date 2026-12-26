@@ -32,6 +32,9 @@ mod popup;
 pub mod ext;
 mod gpu;
 mod installer;
+mod manage;
+mod netdiag;
+mod registry;
 
 /// FFI 边界 panic 屏障：任何内部 panic 都转成 -4，绝不让整个进程 abort。
 #[macro_export]
@@ -2251,7 +2254,7 @@ fn now_unix_secs() -> u64 {
 }
 
 #[cfg(windows)]
-fn qw_state_dir() -> Option<PathBuf> {
+pub(crate) fn qw_state_dir() -> Option<PathBuf> {
     std::env::var("LOCALAPPDATA")
         .ok()
         .filter(|v| !v.trim().is_empty())
@@ -2259,7 +2262,7 @@ fn qw_state_dir() -> Option<PathBuf> {
 }
 
 #[cfg(target_os = "macos")]
-fn qw_state_dir() -> Option<PathBuf> {
+pub(crate) fn qw_state_dir() -> Option<PathBuf> {
     std::env::var("HOME")
         .ok()
         .filter(|v| !v.trim().is_empty())
@@ -2267,7 +2270,7 @@ fn qw_state_dir() -> Option<PathBuf> {
 }
 
 #[cfg(all(unix, not(target_os = "macos")))]
-fn qw_state_dir() -> Option<PathBuf> {
+pub(crate) fn qw_state_dir() -> Option<PathBuf> {
     if let Ok(x) = std::env::var("XDG_DATA_HOME") {
         if !x.trim().is_empty() {
             return Some(PathBuf::from(x).join("qwguard"));
@@ -7201,6 +7204,125 @@ pub extern "C" fn network_connections(buf: *mut u8, len: usize) -> i32 {
     crate::ffi_guard!(buf, len, {
         match crate::netconn::collect_connections() {
             Ok(v) => ok(buf, len, "网络连接读取完成", v),
+            Err(e) => fail(buf, len, -3, &e),
+        }
+    })
+}
+
+/// 可逆启用/禁用当前用户启动项（请求 JSON：{"id":"...","enable":true}）。
+#[no_mangle]
+pub extern "C" fn persistence_toggle(req: *const c_char, buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        let Some(raw) = cstr(req) else {
+            return fail(buf, len, -1, "请求为空");
+        };
+        let v: Value = match serde_json::from_str(&raw) {
+            Ok(v) => v,
+            Err(e) => return fail(buf, len, -1, &format!("请求解析失败: {e}")),
+        };
+        let id = v["id"].as_str().unwrap_or("");
+        if id.trim().is_empty() {
+            return fail(buf, len, -1, "缺少启动项编号");
+        }
+        let enable = v["enable"].as_bool().unwrap_or(false);
+        match crate::persistence::toggle(id, enable) {
+            Ok(data) => ok(
+                buf,
+                len,
+                if enable { "已启用启动项" } else { "已禁用启动项" },
+                data,
+            ),
+            Err(e) => fail(buf, len, -3, &e),
+        }
+    })
+}
+
+/// 进程列表（CPU/内存/命令行/PID，系统关键项受保护）。
+#[no_mangle]
+pub extern "C" fn process_list(buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        ok(buf, len, "进程列表读取完成", crate::manage::process_list())
+    })
+}
+
+/// 结束指定进程（请求 JSON：{"pid":123,"force":true}）。
+#[no_mangle]
+pub extern "C" fn process_kill(req: *const c_char, buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        let Some(raw) = cstr(req) else {
+            return fail(buf, len, -1, "请求为空");
+        };
+        let v: Value = match serde_json::from_str(&raw) {
+            Ok(v) => v,
+            Err(e) => return fail(buf, len, -1, &format!("请求解析失败: {e}")),
+        };
+        let pid = v["pid"].as_u64().unwrap_or(0) as u32;
+        let force = v["force"].as_bool().unwrap_or(false);
+        match crate::manage::process_kill(pid, force) {
+            Ok(data) => ok(buf, len, "已结束进程", data),
+            Err(e) => fail(buf, len, -3, &e),
+        }
+    })
+}
+
+/// 磁盘分析：卷容量、顶层条目占用与大文件。
+#[no_mangle]
+pub extern "C" fn disk_analyze(path: *const c_char, buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        let p = cstr(path).unwrap_or_default();
+        match crate::manage::disk_analyze(&p) {
+            Ok(v) => ok(buf, len, "磁盘分析完成", v),
+            Err(e) => fail(buf, len, -3, &e),
+        }
+    })
+}
+
+/// 注册表无效项扫描（Windows；只报启动项/App Paths 指向缺失路径）。
+#[no_mangle]
+pub extern "C" fn registry_scan(buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        match crate::registry::scan() {
+            Ok(v) => {
+                let n = v["total"].as_u64().unwrap_or(0);
+                ok(buf, len, &format!("注册表扫描完成：发现 {n} 个无效项"), v)
+            }
+            Err(e) => fail(buf, len, -3, &e),
+        }
+    })
+}
+
+/// 注册表清理（请求 JSON：{"ids":["..."],"dry_run":false}）；清理前导出 .reg 备份。
+#[no_mangle]
+pub extern "C" fn registry_clean(req: *const c_char, buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        let Some(raw) = cstr(req) else {
+            return fail(buf, len, -1, "请求为空");
+        };
+        match crate::registry::clean(&raw) {
+            Ok(v) => {
+                let deleted = v["deleted"].as_u64().unwrap_or(0);
+                let failed = v["failed"].as_array().map(|a| a.len()).unwrap_or(0);
+                let msg = if failed > 0 {
+                    format!("注册表清理完成：删除 {deleted} 项，失败 {failed} 项")
+                } else {
+                    format!("注册表清理完成：删除 {deleted} 项")
+                };
+                ok(buf, len, &msg, v)
+            }
+            Err(e) => fail(buf, len, -3, &e),
+        }
+    })
+}
+
+/// 网络诊断（请求 JSON：{"host":"www.baidu.com","port":443,"local_port":443}）。
+#[no_mangle]
+pub extern "C" fn network_diagnose(req: *const c_char, buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        let Some(raw) = cstr(req) else {
+            return fail(buf, len, -1, "请求为空");
+        };
+        match crate::netdiag::diagnose(&raw) {
+            Ok(v) => ok(buf, len, "网络诊断完成", v),
             Err(e) => fail(buf, len, -3, &e),
         }
     })
