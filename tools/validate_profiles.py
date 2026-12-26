@@ -95,13 +95,13 @@ def main() -> int:
         if platform == "harmonyos":
             if profile.get("native_bridge") != "qw_ohos_invoke":
                 fail(f"{profile_id}: harmonyos profile must pin native_bridge=qw_ohos_invoke")
-            if profile.get("bridge_version") != "ohos-json-v1":
-                fail(f"{profile_id}: harmonyos profile must pin bridge_version=ohos-json-v1")
+            if profile.get("bridge_version") != "ohos-json-v2":
+                fail(f"{profile_id}: harmonyos profile must pin bridge_version=ohos-json-v2")
             header = ROOT / "shells" / "harmonyos-pc" / "napi" / "qw_ohos_bridge.h"
             if not header.is_file():
                 fail(f"{profile_id}: missing {header}")
             text = header.read_text(encoding="utf-8")
-            if "qw_ohos_invoke" not in text or "ohos-json-v1" not in text:
+            if "qw_ohos_invoke" not in text or "ohos-json-v2" not in text:
                 fail(f"{profile_id}: HarmonyOS bridge header does not match contract")
             for rel in (
                 "shells/harmonyos-pc/napi/qw_ohos_module.cpp",

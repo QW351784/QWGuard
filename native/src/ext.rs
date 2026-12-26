@@ -259,6 +259,9 @@ pub extern "C" fn get_gpu_preference(buf: *mut u8, len: usize) -> i32 {
 // ================= 配置 =================
 
 pub(crate) fn cfg_dir() -> PathBuf {
+    if let Some(p) = crate::state_dir_override() {
+        return p;
+    }
     if cfg!(windows) {
         let base = std::env::var("APPDATA").unwrap_or_else(|_| ".".into());
         PathBuf::from(base).join("QWGuard")

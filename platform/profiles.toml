@@ -137,4 +137,4 @@ render_fallback = "none"
 status = "shell"
 default = true
 native_bridge = "qw_ohos_invoke"
-bridge_version = "ohos-json-v1"
+bridge_version = "ohos-json-v2"

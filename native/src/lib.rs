@@ -2222,8 +2222,13 @@ fn move_to_trash(path: &Path) -> Result<PathBuf, String> {
         let trash_root = match std::env::var("XDG_DATA_HOME") {
             Ok(x) if !x.trim().is_empty() => PathBuf::from(x).join("Trash"),
             _ => {
-                let home = std::env::var("HOME").map_err(|_| "读取 HOME 失败".to_string())?;
-                PathBuf::from(home).join(".local/share/Trash")
+                if let Some(dir) = state_dir_override() {
+                    // 鸿蒙沙箱没有 HOME/XDG_DATA_HOME，回收站放到应用状态目录，保证可撤销清理可用。
+                    dir.join("Trash")
+                } else {
+                    let home = std::env::var("HOME").map_err(|_| "读取 HOME 失败".to_string())?;
+                    PathBuf::from(home).join(".local/share/Trash")
+                }
             }
         };
         move_to_trash_in(path, &trash_root)
@@ -2254,8 +2259,32 @@ fn now_unix_secs() -> u64 {
         .unwrap_or(0)
 }
 
+static STATE_DIR_OVERRIDE: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+
+/// 鸿蒙等沙箱平台可在启动时显式指定可写状态目录（filesDir 下），
+/// 避免依赖宿主进程的 HOME/XDG 环境变量。
+pub(crate) fn state_dir_override() -> Option<PathBuf> {
+    STATE_DIR_OVERRIDE.lock().ok().and_then(|g| g.clone())
+}
+
+pub(crate) fn set_state_dir_override(path: PathBuf) {
+    if let Ok(mut g) = STATE_DIR_OVERRIDE.lock() {
+        *g = Some(path);
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn clear_state_dir_override() {
+    if let Ok(mut g) = STATE_DIR_OVERRIDE.lock() {
+        *g = None;
+    }
+}
+
 #[cfg(windows)]
 pub(crate) fn qw_state_dir() -> Option<PathBuf> {
+    if let Some(p) = state_dir_override() {
+        return Some(p);
+    }
     std::env::var("LOCALAPPDATA")
         .ok()
         .filter(|v| !v.trim().is_empty())
@@ -2264,6 +2293,9 @@ pub(crate) fn qw_state_dir() -> Option<PathBuf> {
 
 #[cfg(target_os = "macos")]
 pub(crate) fn qw_state_dir() -> Option<PathBuf> {
+    if let Some(p) = state_dir_override() {
+        return Some(p);
+    }
     std::env::var("HOME")
         .ok()
         .filter(|v| !v.trim().is_empty())
@@ -2272,6 +2304,9 @@ pub(crate) fn qw_state_dir() -> Option<PathBuf> {
 
 #[cfg(all(unix, not(target_os = "macos")))]
 pub(crate) fn qw_state_dir() -> Option<PathBuf> {
+    if let Some(p) = state_dir_override() {
+        return Some(p);
+    }
     if let Ok(x) = std::env::var("XDG_DATA_HOME") {
         if !x.trim().is_empty() {
             return Some(PathBuf::from(x).join("qwguard"));

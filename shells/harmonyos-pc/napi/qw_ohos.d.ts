@@ -1,4 +1,4 @@
-// QWGuard 鸿蒙 PC NAPI 模块类型声明（ohos-json-v1）
+// QWGuard 鸿蒙 PC NAPI 模块类型声明（ohos-json-v2）
 // 使用：import qwOhos from 'libqw_ohos.so';
 
 /**
@@ -8,5 +8,5 @@
  */
 export const invoke: (action: string, request?: string) => string;
 
-/** 返回桥接协议版本，当前为 ohos-json-v1。 */
+/** 返回桥接协议版本，当前为 ohos-json-v2。 */
 export const bridgeVersion: () => string;

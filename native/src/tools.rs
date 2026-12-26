@@ -1574,7 +1574,9 @@ pub(crate) fn parse_proc_mounts_removable(text: &str) -> Vec<PathBuf> {
         let mp = PathBuf::from(&mount);
         let media = mp.starts_with("/media")
             || mp.starts_with("/run/media")
-            || (mp.starts_with("/mnt") && mp != Path::new("/mnt"));
+            || (mp.starts_with("/mnt") && mp != Path::new("/mnt"))
+            // 鸿蒙 PC 与部分 Linux 桌面把外置存储挂载在 /storage 下
+            || (mp.starts_with("/storage") && mp != Path::new("/storage"));
         if media && mp != Path::new("/") && !out.contains(&mp) {
             out.push(mp);
         }
@@ -2173,6 +2175,8 @@ mod tests_usb_mounts {
 //server/share /mnt/share cifs rw 0 0
 tmpfs /run tmpfs rw 0 0
 /dev/loop0 /mnt/loop ext4 ro 0 0
+/dev/sdd1 /storage/USB1 exfat rw 0 0
+/dev/sde1 /storage ext4 rw 0 0
 "#;
         let got = parse_proc_mounts_removable(txt);
         assert_eq!(
@@ -2181,6 +2185,7 @@ tmpfs /run tmpfs rw 0 0
                 PathBuf::from("/media/alice/USB DISK"),
                 PathBuf::from("/run/media/alice/CARD"),
                 PathBuf::from("/mnt/loop"),
+                PathBuf::from("/storage/USB1"),
             ]
         );
     }

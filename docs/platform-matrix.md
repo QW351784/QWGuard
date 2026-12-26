@@ -108,3 +108,14 @@ macOS：`app/macos/Runner/Info.plist` 增加 `FLTEnableImpeller=true`。
 - 使用 OpenHarmony 6.1.1-LTS API 23 SDK 交叉编译 ARM64 `libtoolkit_native.so`，`napi/qw_ohos_module.cpp` 注册 NAPI 模块，
   Stage 模型 ArkUI 壳与 `scripts/build_hap.sh` 打包签名脚本落地；`QWGuard-1.4.0-ohos-arm64-signed.hap` 已通过
   `hap-sign-tool verify-app` 验签，未在真机安装运行，待补真机验收与 AppGallery 上架。
+
+## 鸿蒙 PC 功能移植扩展（2026-12-27）
+
+- 桥协议升至 `ohos-json-v2`：只读 23 项、用户确认 13 项、初始化 1 项（`set_state_dir`），Windows 专属能力仍返回 `code=-5`；
+  新增安全体检、防御体检、漏洞扫描、系统版本、规则库状态、隔离库列表/隔离当前文件/恢复/删除/清空、清理扫描多模式、可撤销安全清理、
+  文档防勒索备份/恢复、U 盘 autorun 扫描/清理与快速查杀、AI/启发式/特征/YARA 文件查杀、文件粉碎预演/确认粉碎。
+- 鸿蒙应用启动时把状态目录固定到沙箱 `filesDir/qwguard`，使隔离库、撤销记录、备份与配置在无 `HOME`/`XDG` 环境可落盘；
+  U 盘挂载识别补 `/storage`。
+- ArkUI 首页按分组挂出上述入口，销毁性操作统一 `AlertDialog` 二次确认；Rust 82 条单测通过（`ohos::` 7 条），
+  Hvigor 编译 + `hap-sign-tool` 验签重新导出 `QWGuard-1.4.0-ohos-arm64-signed.hap`。
+- 剩余：`DocumentViewPicker` 授权目录/文件选择、查杀命中自动隔离联动、云查杀 Key 设置、后台权限/通知策略与 UI 异步化、真机安装运行与 AppGallery 正式签名。

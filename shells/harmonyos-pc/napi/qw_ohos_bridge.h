@@ -1,6 +1,6 @@
 /*
  * QWGuard 鸿蒙 PC（HarmonyOS PC）NAPI JSON 桥接口
- * 版本：ohos-json-v1
+ * 版本：ohos-json-v2
  *
  * 约定：
  *  - action / request_json 为 UTF-8 C 字符串；无请求可传 NULL 或 ""。
@@ -17,7 +17,7 @@
 extern "C" {
 #endif
 
-#define QW_OHOS_BRIDGE_VERSION "ohos-json-v1"
+#define QW_OHOS_BRIDGE_VERSION "ohos-json-v2"
 
 int qw_ohos_invoke(const char *action, const char *request_json, char *buf, size_t len);
 
