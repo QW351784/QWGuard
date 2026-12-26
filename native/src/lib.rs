@@ -996,6 +996,137 @@ pub(crate) fn walk_stat(dir: &Path, files: &mut u64, bytes: &mut u64, depth: usi
     }
 }
 
+fn project_marker(parent: &Path, names: &[&str]) -> bool {
+    names.iter().any(|name| parent.join(name).exists())
+}
+
+fn project_junk_category(name: &str, parent: &Path) -> Option<(&'static str, &'static str)> {
+    let py_markers = [
+        "pyproject.toml",
+        "requirements.txt",
+        "setup.py",
+        "setup.cfg",
+        "Pipfile",
+        "poetry.lock",
+        "uv.lock",
+    ];
+    match name {
+        "node_modules"
+            if project_marker(
+                parent,
+                &["package.json", "package-lock.json", "pnpm-lock.yaml", "yarn.lock"],
+            ) =>
+        {
+            Some(("Node 依赖缓存", "项目缓存"))
+        }
+        ".dart_tool" if project_marker(parent, &["pubspec.yaml"]) => {
+            Some(("Flutter 工具缓存", "项目缓存"))
+        }
+        "build" if project_marker(parent, &["pubspec.yaml"]) => {
+            Some(("Flutter 构建缓存", "项目缓存"))
+        }
+        "target" if project_marker(parent, &["Cargo.toml", "pom.xml"]) => {
+            Some(("Rust/Maven 构建缓存", "项目缓存"))
+        }
+        ".venv" | "venv" if project_marker(parent, &py_markers) => {
+            Some(("Python 虚拟环境", "项目缓存"))
+        }
+        "__pycache__" => Some(("Python 字节码缓存", "项目缓存")),
+        ".pytest_cache" | ".mypy_cache" | ".ruff_cache" | ".tox"
+            if project_marker(parent, &py_markers) =>
+        {
+            Some(("Python 工具缓存", "项目缓存"))
+        }
+        ".next" | ".nuxt" if project_marker(parent, &["package.json"]) => {
+            Some(("前端构建缓存", "项目缓存"))
+        }
+        ".gradle" if project_marker(parent, &["build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"]) => {
+            Some(("Gradle 项目缓存", "项目缓存"))
+        }
+        "Pods" if project_marker(parent, &["Podfile"]) => {
+            Some(("CocoaPods 依赖缓存", "项目缓存"))
+        }
+        _ => None,
+    }
+}
+
+/// 扫描项目里可再生成的依赖/构建缓存；只在父目录有项目标记时命中，默认不勾选。
+fn project_junk_items(
+    root: &Path,
+    max_depth: usize,
+    max_items: usize,
+) -> Vec<(String, String, String, u64, String)> {
+    let skip_names = [
+        ".git",
+        "Library",
+        "AppData",
+        "Applications",
+        "Windows",
+        "Program Files",
+        "Program Files (x86)",
+        "System Volume Information",
+        "$RECYCLE.BIN",
+        "Downloads",
+        "Movies",
+        "Music",
+        "Pictures",
+        "Photos Library.photoslibrary",
+    ];
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut stack = vec![(root.to_path_buf(), 0usize)];
+    while let Some((dir, depth)) = stack.pop() {
+        if out.len() >= max_items || depth > max_depth {
+            continue;
+        }
+        let Ok(rd) = fs::read_dir(&dir) else { continue };
+        let mut children = Vec::new();
+        for e in rd.flatten() {
+            let p = e.path();
+            let Ok(md) = fs::symlink_metadata(&p) else { continue };
+            if md.file_type().is_symlink() || crate::util::is_reparse(&md) || !md.is_dir() {
+                continue;
+            }
+            let name = e.file_name().to_string_lossy().to_string();
+            if let Some((category, source)) = project_junk_category(&name, &dir) {
+                if !seen.insert(p.to_string_lossy().to_ascii_lowercase()) {
+                    continue;
+                }
+                let (mut files, mut bytes) = (0u64, 0u64);
+                walk_stat(&p, &mut files, &mut bytes, 0);
+                if bytes > 0 {
+                    CLEAN_FILES.fetch_add(files, Ordering::Relaxed);
+                    CLEAN_BYTES.fetch_add(bytes, Ordering::Relaxed);
+                    if let Ok(mut g) = CLEAN_CUR.lock() {
+                        *g = format!("项目缓存 {}", category);
+                    }
+                    out.push((
+                        format!("proj:{}:{}", category, p.display()),
+                        category.to_string(),
+                        p.to_string_lossy().to_string(),
+                        bytes,
+                        source.to_string(),
+                    ));
+                }
+                continue; // 命中生成目录后不继续往里钻
+            }
+            if skip_names.contains(&name.as_str()) {
+                continue;
+            }
+            if name.starts_with('.') {
+                continue; // 隐藏目录里只接受上面明确列出的项目缓存名
+            }
+            if depth < max_depth {
+                children.push(p);
+            }
+        }
+        for c in children {
+            stack.push((c, depth + 1));
+        }
+    }
+    out
+}
+
 /// 清理范围扫描：quick 内置垃圾目录 / full 全部固定盘的系统级垃圾 / custom 指定目录
 #[no_mangle]
 pub extern "C" fn cleanup_scan_mode(
@@ -1015,6 +1146,53 @@ pub extern "C" fn cleanup_scan_mode(
         CLEAN_BYTES.store(0, Ordering::Relaxed);
         if let Ok(mut g) = CLEAN_ITEMS.lock() {
             g.clear();
+        }
+
+        // 项目缓存模式：只找带项目标记的生成目录，默认不勾选，避免误删源码。
+        if mode.eq_ignore_ascii_case("projects") {
+            let mut total = 0u64;
+            let raw = extra.trim();
+            let root_s = if raw.is_empty() {
+                std::env::var("HOME")
+                    .or_else(|_| std::env::var("USERPROFILE"))
+                    .unwrap_or_default()
+            } else {
+                cleanup_ext::expand_vars(raw).unwrap_or_else(|| raw.to_string())
+            };
+            let root = PathBuf::from(&root_s);
+            if root_s.is_empty() || !root.is_dir() {
+                CLEAN_RUNNING.store(false, Ordering::Relaxed);
+                return fail(buf, len, -3, "目录不存在");
+            }
+            if let Ok(mut g) = CLEAN_CUR.lock() {
+                *g = "扫描项目缓存".to_string();
+            }
+            let found = project_junk_items(&root, 5, 80);
+            let mut api_items = Vec::new();
+            for (id, category, path, bytes, source) in &found {
+                total += *bytes;
+                api_items.push(serde_json::json!({
+                    "id": id,
+                    "category": category,
+                    "path": path,
+                    "size_bytes": bytes,
+                    "default_checked": false,
+                    "source": source,
+                }));
+            }
+            CLEAN_RUNNING.store(false, Ordering::Relaxed);
+            return ok(
+                buf,
+                len,
+                "项目缓存扫描完成",
+                serde_json::json!({
+                    "total_bytes": total,
+                    "files": CLEAN_FILES.load(Ordering::Relaxed),
+                    "items": api_items,
+                    "busy_apps": cleanup_ext::running_busy_apps(),
+                    "scope": "项目缓存",
+                }),
+            );
         }
 
         let mut items = Vec::new();
@@ -5991,6 +6169,37 @@ mod tests {
             .to_string_lossy()
             .to_string();
         assert!(text.contains("内部错误"));
+    }
+
+    #[test]
+    fn project_junk_requires_project_markers_and_skips_bare_cache_dirs() {
+        let root = std::env::temp_dir().join(format!(
+            "qw_project_junk_test_{}_{}",
+            std::process::id(),
+            crate::util::now_millis()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        let proj = root.join("real-project");
+        fs::create_dir_all(proj.join("node_modules").join("pkg")).unwrap();
+        fs::write(proj.join("package.json"), "{}").unwrap();
+        fs::write(proj.join("node_modules").join("pkg").join("a.js"), "12345").unwrap();
+        let py = root.join("py-project");
+        fs::create_dir_all(py.join(".venv").join("lib")).unwrap();
+        fs::write(py.join("pyproject.toml"), "[project]").unwrap();
+        fs::write(py.join(".venv").join("lib").join("a.py"), "1234").unwrap();
+        let bare = root.join("not-a-project");
+        fs::create_dir_all(bare.join("node_modules")).unwrap();
+        fs::write(bare.join("node_modules").join("x.js"), "123").unwrap();
+
+        let items = project_junk_items(&root, 5, 80);
+        assert!(items.iter().any(|(_, c, p, b, _)| c == "Node 依赖缓存"
+            && (p.ends_with("real-project/node_modules")
+                || p.ends_with("real-project\\node_modules"))
+            && *b == 5));
+        assert!(items.iter().any(|(_, c, p, _, _)| c == "Python 虚拟环境"
+            && (p.ends_with("py-project/.venv") || p.ends_with("py-project\\.venv"))));
+        assert!(!items.iter().any(|(_, _, p, _, _)| p.contains("not-a-project")));
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

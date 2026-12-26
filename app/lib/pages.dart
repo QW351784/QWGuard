@@ -649,7 +649,9 @@ class _CleanPageState extends State<CleanPage> {
           ? I18n.t('pClStageFull')
           : mode == 'custom'
               ? I18n.t('pClStageCustom')
-              : I18n.t('pClStageQuick');
+              : mode == 'projects'
+                  ? I18n.t('pClStageProject')
+                  : I18n.t('pClStageQuick');
     });
     _fx.value = ScanFxData(stage: _stage);
 
@@ -878,13 +880,36 @@ class _CleanPageState extends State<CleanPage> {
             ],
           ),
           const SizedBox(height: 6),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton.icon(
-              onPressed: _scanning ? null : _importWinapp2,
-              icon: const Icon(Icons.rule_folder_rounded, size: 16),
-              label: Text(I18n.t('pClImportLabel'), style: const TextStyle(fontSize: 12)),
-            ),
+          Row(
+            children: [
+              TextButton.icon(
+                onPressed: _scanning ? null : _importWinapp2,
+                icon: const Icon(Icons.rule_folder_rounded, size: 16),
+                label: Text(I18n.t('pClImportLabel'), style: const TextStyle(fontSize: 12)),
+              ),
+              const SizedBox(width: 4),
+              TextButton.icon(
+                onPressed: _scanning
+                    ? null
+                    : () {
+                        final typed = _cleanPath.text.trim();
+                        final root = typed.isNotEmpty
+                            ? typed
+                            : (Platform.environment['HOME'] ??
+                                Platform.environment['USERPROFILE'] ??
+                                '');
+                        if (root.isEmpty) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text(I18n.t('pClPathHint'))),
+                          );
+                          return;
+                        }
+                        _cleanScan(mode: 'projects', path: root);
+                      },
+                icon: const Icon(Icons.auto_awesome_rounded, size: 16),
+                label: Text(I18n.t('pClProjectJunk'), style: const TextStyle(fontSize: 12)),
+              ),
+            ],
           ),
           const SizedBox(height: 10),
           Expanded(
