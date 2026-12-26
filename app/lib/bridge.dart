@@ -101,6 +101,10 @@ class Native {
   static Future<Map<String, dynamic>> hardwareAsync() => Isolate.run(
       () => _callBuf('get_hardware_info', cap: 65536) ?? <String, dynamic>{});
 
+  /// 只读网络连接盘点（Linux /proc、macOS lsof、Windows PowerShell/netstat）
+  static Future<Map<String, dynamic>> networkConnectionsAsync() =>
+      Isolate.run(() => _callBuf('network_connections', cap: 262144) ?? <String, dynamic>{});
+
   /// CPU 跑分（单核/多核固定整数负载）
   static Future<Map<String, dynamic>> cpuBenchAsync() =>
       Isolate.run(() => _callBuf('cpu_bench', cap: 8192) ?? <String, dynamic>{});

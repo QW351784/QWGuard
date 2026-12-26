@@ -24,6 +24,7 @@ static CLEAN_CUR: Mutex<String> = Mutex::new(String::new());
 mod adv;
 mod cleanup_ext;
 mod cloud;
+mod netconn;
 mod defense;
 mod engines;
 mod persistence;
@@ -7189,6 +7190,17 @@ pub extern "C" fn hw_export(path: *const c_char, buf: *mut u8, len: usize) -> i3
                 "bytes": bytes,
                 "sections": sections,
             })),
+            Err(e) => fail(buf, len, -3, &e),
+        }
+    })
+}
+
+/// 只读枚举本机 TCP/UDP 连接与对应进程（Linux /proc、macOS lsof、Windows PowerShell/netstat）。
+#[no_mangle]
+pub extern "C" fn network_connections(buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        match crate::netconn::collect_connections() {
+            Ok(v) => ok(buf, len, "网络连接读取完成", v),
             Err(e) => fail(buf, len, -3, &e),
         }
     })

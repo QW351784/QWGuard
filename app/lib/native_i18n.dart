@@ -444,6 +444,8 @@ class NativeI18n {
     'AI 模型缓存': ['AI model caches', 'AI モデル キャッシュ', 'AI 모델 캐시'],
     '清理进度': ['Cleanup progress', 'クリーンアップ進行状況', '정리 진행률'],
     '清理完成': ['Cleanup complete', 'クリーンアップ完了', '정리 완료'],
+    '网络连接读取完成': ['Network connections read complete', 'ネットワーク接続の読み取りが完了しました', '네트워크 연결 읽기 완료'],
+    '当前平台不支持网络连接读取': ['This platform does not support reading network connections', 'このプラットフォームはネットワーク接続の読み取りに対応していません', '이 플랫폼은 네트워크 연결 읽기를 지원하지 않습니다'],
     '空目录扫描完成': ['Empty folder scan complete', '空フォルダーのスキャンが完了しました', '빈 폴더 검사 완료'],
     '失效链接扫描完成': ['Broken link scan complete', '壊れたリンクのスキャンが完了しました', '끊긴 링크 검사 완료'],
     '空目录': ['Empty folder', '空フォルダー', '빈 폴더'],

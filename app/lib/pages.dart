@@ -3959,6 +3959,7 @@ class _ToolsPageState extends State<ToolsPage> {
     (I18n.t('内核 WFP 拦截驱动'), Icons.lan_rounded, I18n.t('内核 WFP 呼出驱动按 IPv4 黑名单拦截出站连接'), I18n.t('网络与安全')),
     (I18n.t('ELAM 早期启动防护'), Icons.verified_user_rounded, I18n.t('boot 阶段回调分类启动驱动，标记临时目录镜像'), I18n.t('网络与安全')),
     (I18n.t('注册表清理'), Icons.settings_rounded, I18n.t('清无效项，动手前先备份'), I18n.t('磁盘与文件')),
+    (I18n.t('网络连接详情'), Icons.lan_rounded, I18n.t('查看本机 TCP/UDP 端口占用与对应进程'), I18n.t('网络与安全')),
     (I18n.t('网络诊断'), Icons.wifi_rounded, I18n.t('测连通性、看端口占用'), I18n.t('网络与安全')),
     (I18n.t('去除快捷方式小箭头'), Icons.shortcut_rounded, I18n.t('可逆，再点一次恢复'), I18n.t('外观与维护')),
     (I18n.t('显示文件后缀'), Icons.text_fields_rounded, I18n.t('可逆，再点一次隐藏'), I18n.t('外观与维护')),
@@ -4251,6 +4252,9 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
   Select-Object DeviceName,DriverVersion,DriverDate,Manufacturer,IsSigned |
   Sort-Object DeviceName | Format-Table -AutoSize
 ''');
+        break;
+      case final _c when _c == I18n.t('网络连接详情'):
+        await _netConnections(context);
         break;
       default:
         _toast(context, I18n.ts('QW 安全电脑管家 · {name} 正在接入', {'name': name}));
@@ -6038,6 +6042,77 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
         child: SelectableText(
           body.toString(),
           style: const TextStyle(fontSize: 12, height: 1.6),
+        ),
+      ),
+    );
+  }
+
+  /// 网络连接详情：只读展示 TCP/UDP 监听与已建立连接及所属进程。
+  Future<void> _netConnections(BuildContext context) async {
+    final r = await Native.networkConnectionsAsync();
+    if (!context.mounted) return;
+    if (r['success'] != true || r['data'] is! Map) {
+      _toolsAlert(
+        context,
+        Icons.lan_rounded,
+        I18n.t('网络连接详情'),
+        r['message']?.toString() ?? I18n.t('读取失败'),
+      );
+      return;
+    }
+    final d = (r['data'] as Map).cast<String, dynamic>();
+    final items = ((d['items'] as List?) ?? const [])
+        .map((e) => (e as Map).cast<String, dynamic>())
+        .toList();
+    final sb = StringBuffer();
+    sb.writeln(I18n.ts('共 {total} 个连接：监听 {listen}，已建立 {est}', {
+      'total': '${d['total'] ?? items.length}',
+      'listen': '${d['listening'] ?? 0}',
+      'est': '${d['established'] ?? 0}',
+    }));
+    if (items.isEmpty) {
+      sb.writeln(I18n.t('未发现网络连接'));
+    }
+    for (final c in items.take(200)) {
+      final pid = c['pid'];
+      final proc = (c['process'] ?? '').toString();
+      final owner = (pid is num && pid > 0)
+          ? 'PID $pid${proc.isNotEmpty ? ' · $proc' : ''}'
+          : (proc.isNotEmpty ? proc : 'PID -');
+      sb.writeln(
+          '${c['proto']}  ${c['local']}  →  ${c['remote']}  [${c['state']}]  $owner');
+    }
+    final total = (d['total'] as num?)?.toInt() ?? items.length;
+    if (d['truncated'] == true || total > 200) {
+      sb.writeln(I18n.ts('仅显示前 {n} 条', {'n': '200'}));
+    }
+    await showDialog<void>(
+      context: context,
+      builder: (_) => QDialog(
+        icon: Icons.lan_rounded,
+        title: I18n.ts('QW 安全电脑管家 · {title}', {'title': I18n.t('网络连接详情')}),
+        body: I18n.t('只读检测，不会修改系统。'),
+        okText: I18n.t('知道了'),
+        child: Container(
+          width: double.infinity,
+          constraints: const BoxConstraints(maxHeight: 420),
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            color: Theme.of(context).brightness == Brightness.dark
+                ? Colors.white.withOpacity(0.05)
+                : Colors.black.withOpacity(0.04),
+          ),
+          child: SingleChildScrollView(
+            child: SelectableText(
+              sb.toString(),
+              style: const TextStyle(
+                fontSize: 11,
+                height: 1.5,
+                fontFamily: 'Consolas',
+              ),
+            ),
+          ),
         ),
       ),
     );

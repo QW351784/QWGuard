@@ -51,3 +51,4 @@
 - Peel：清理项补充 `safe/review` 风险分级与可解释理由（已在前序提交落地）。
 - Czkawka / rmlint：大文件、目录占用、重复文件（大小 + 前缀指纹 + 完整 SHA256，保留首份）、空目录、失效符号链接扫描已在清理页提供；永久删除模式同步修复为真正移除目录与符号链接本体且不跟随链接目标。
 - GrandPerspective：目录占用扫描提供子目录体积排序，并新增 Squarified 树状图视图（矩形面积按体积比例铺满、可点选清理项、四语文案 + 纯 Dart 单测）。
+- TaskExplorer / LuLu / osquery：新增只读网络连接盘点并在工具合集提供「网络连接详情」：Linux 解析 `/proc/net/tcp[6]`、`udp[6]` 并通过 socket inode 映射 PID/进程，macOS 解析 `lsof -nP -iTCP -iUDP`，Windows 走 PowerShell `Get-NetTCPConnection`/`Get-NetUDPEndpoint` 并以 `netstat -ano` 兜底；按监听/已建立排序，四语文案与解析单测已补。
