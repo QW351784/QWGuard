@@ -52,3 +52,4 @@
 - Czkawka / rmlint：大文件、目录占用、重复文件（大小 + 前缀指纹 + 完整 SHA256，保留首份）、空目录、失效符号链接扫描已在清理页提供；永久删除模式同步修复为真正移除目录与符号链接本体且不跟随链接目标。
 - GrandPerspective：目录占用扫描提供子目录体积排序，并新增 Squarified 树状图视图（矩形面积按体积比例铺满、可点选清理项、四语文案 + 纯 Dart 单测）。
 - TaskExplorer / LuLu / osquery：新增只读网络连接盘点并在工具合集提供「网络连接详情」：Linux 解析 `/proc/net/tcp[6]`、`udp[6]` 并通过 socket inode 映射 PID/进程，macOS 解析 `lsof -nP -iTCP -iUDP`，Windows 走 PowerShell `Get-NetTCPConnection`/`Get-NetUDPEndpoint` 并以 `netstat -ano` 兜底；按监听/已建立排序，四语文案与解析单测已补。
+- 跨平台移植（2026-12-26）：文档防勒索备份/快照恢复从仅 Windows 移植到 Linux/macOS，Linux 读取 `~/.config/user-dirs.dirs` 的 XDG 桌面/文档/图片目录并回退标准目录，Windows 继续覆盖 OneDrive；U 盘 autorun 防护与快速查杀移植到 Linux/macOS，Linux 解析 `/proc/mounts` 中 `/dev` 设备挂载点（`/media`、`/run/media`、`/mnt`），macOS 枚举 `/Volumes`，清理前统一备份内容并用路径安全的文件名保存；补充 XDG 目录、挂载路径转义、可移动盘过滤与备份文件名单测。

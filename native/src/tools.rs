@@ -1269,24 +1269,122 @@ fn collect_doc_files(dir: &Path, exts: &[&str], out: &mut Vec<PathBuf>, depth: u
     }
 }
 
+fn doc_home_dir() -> Option<PathBuf> {
+    let raw = if cfg!(windows) {
+        std::env::var("USERPROFILE").ok()
+    } else {
+        std::env::var("HOME").ok()
+    }?;
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(PathBuf::from(trimmed))
+    }
+}
+
+/// 解析 XDG `user-dirs.dirs` 中指定 key 的目录，支持 `$HOME/...` 与绝对路径。
+pub(crate) fn parse_xdg_user_dir(text: &str, key: &str, home: &Path) -> Option<PathBuf> {
+    for raw in text.lines() {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let Some((k, v)) = line.split_once('=') else { continue };
+        if k.trim() != key {
+            continue;
+        }
+        let val = v.trim().trim_matches('"').trim_matches('\'');
+        if val.is_empty() {
+            continue;
+        }
+        let p = if let Some(rest) = val.strip_prefix("$HOME/") {
+            home.join(rest)
+        } else if val == "$HOME" {
+            home.to_path_buf()
+        } else if Path::new(val).is_absolute() {
+            PathBuf::from(val)
+        } else {
+            home.join(val)
+        };
+        // 只接受目录本身，不允许把 root / home 当作文档根目录扫全盘
+        if p == home || p.parent().is_none() {
+            continue;
+        }
+        return Some(p);
+    }
+    None
+}
+
+/// 按平台给出文档保护根目录：Windows 保留 OneDrive 目录，Linux 尊重 XDG 用户目录，
+/// macOS 使用标准 Documents/Desktop/Pictures。纯函数便于单测。
+pub(crate) fn doc_roots_for(platform: &str, home: &Path, xdg_text: &str) -> Vec<PathBuf> {
+    let mut roots: Vec<PathBuf> = Vec::new();
+    let mut push = |p: PathBuf| {
+        if p != home && p.parent().is_some() && !roots.contains(&p) {
+            roots.push(p);
+        }
+    };
+    match platform {
+        "windows" => {
+            for name in ["Documents", "Desktop", "Pictures"] {
+                push(home.join(name));
+            }
+            for name in ["Documents", "Desktop", "Pictures"] {
+                push(home.join("OneDrive").join(name));
+            }
+        }
+        "linux" => {
+            for (key, fallback) in [
+                ("XDG_DOCUMENTS_DIR", "Documents"),
+                ("XDG_DESKTOP_DIR", "Desktop"),
+                ("XDG_PICTURES_DIR", "Pictures"),
+            ] {
+                push(parse_xdg_user_dir(xdg_text, key, home).unwrap_or_else(|| home.join(fallback)));
+            }
+        }
+        _ => {
+            for name in ["Documents", "Desktop", "Pictures"] {
+                push(home.join(name));
+            }
+        }
+    }
+    roots
+}
+
+fn doc_roots() -> Vec<PathBuf> {
+    let home = doc_home_dir().unwrap_or_default();
+    if home.as_os_str().is_empty() {
+        return Vec::new();
+    }
+    let platform = if cfg!(windows) {
+        "windows"
+    } else if cfg!(target_os = "linux") {
+        "linux"
+    } else if cfg!(target_os = "macos") {
+        "macos"
+    } else {
+        "other"
+    };
+    let xdg_path = home.join(".config").join("user-dirs.dirs");
+    let xdg_text = if platform == "linux" {
+        fs::read_to_string(xdg_path).unwrap_or_default()
+    } else {
+        String::new()
+    };
+    doc_roots_for(platform, &home, &xdg_text)
+}
+
 /// 文档防勒索备份：把桌面/文档/图片中的常见办公文档与照片复制到配置目录
 /// ransom_backup/<时间戳>/，用于勒索软件加密前的干净快照。只复制，不删除原文件。
+/// Windows / Linux / macOS 使用各自用户目录（Linux 读取 XDG user-dirs.dirs）。
 #[no_mangle]
 pub extern "C" fn doc_backup(buf: *mut u8, len: usize) -> i32 {
     crate::ffi_guard!(buf, len, {
-        if !cfg!(windows) {
-            return fail(buf, len, -3, "仅支持 Windows");
-        }
-        let home = std::env::var("USERPROFILE").unwrap_or_default();
-        if home.trim().is_empty() {
+        let roots = doc_roots();
+        if roots.is_empty() {
             return fail(buf, len, -3, "无法获取用户目录");
         }
-        let h = PathBuf::from(&home);
-        let mut roots = vec![
-            h.join("Documents"), h.join("Desktop"), h.join("Pictures"),
-            h.join("OneDrive").join("Documents"), h.join("OneDrive").join("Desktop"), h.join("OneDrive").join("Pictures"),
-        ];
-        roots.dedup();
         let exts = ["doc","docx","xls","xlsx","ppt","pptx","pdf","wps","et","dps","rtf","txt","csv","jpg","jpeg","png","heic","ofd"];
         let mut files = Vec::new();
         for r in &roots {
@@ -1396,11 +1494,116 @@ pub extern "C" fn doc_restore(_req: *const c_char, buf: *mut u8, len: usize) -> 
 
 // ================= U 盘防护 =================
 
-/// 扫描/清理可移动磁盘 autorun.inf。mode="clean" 时先备份 autorun.inf 内容再删除。
-pub fn usb_scan_value(clean: bool) -> Result<serde_json::Value, String> {
-    if !cfg!(windows) {
-        return Err("仅支持 Windows".into());
+/// 把 `/proc/mounts` 里的八进制转义还原成真实路径（空格/制表符/换行/反斜杠）。
+pub(crate) fn decode_mount_path(raw: &str) -> String {
+    let b = raw.as_bytes();
+    let mut out = String::with_capacity(raw.len());
+    let mut i = 0usize;
+    while i < b.len() {
+        if b[i] == b'\\' && i + 3 < b.len() {
+            let ok_oct = b[i + 1..i + 4].iter().all(|c| (b'0'..=b'7').contains(c));
+            if ok_oct {
+                let val = ((b[i + 1] - b'0') * 64 + (b[i + 2] - b'0') * 8 + (b[i + 3] - b'0')) as u8;
+                out.push(val as char);
+                i += 4;
+                continue;
+            }
+        }
+        out.push(b[i] as char);
+        i += 1;
     }
+    out
+}
+
+/// Linux `/proc/mounts` 中筛选可移动盘挂载点：只接受 /dev 设备且位于常见外接挂载目录。
+pub(crate) fn parse_proc_mounts_removable(text: &str) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let mut it = line.split_whitespace();
+        let Some(source) = it.next() else { continue };
+        let Some(mount_raw) = it.next() else { continue };
+        if !source.starts_with("/dev/") {
+            continue;
+        }
+        let mount = decode_mount_path(mount_raw);
+        let mp = PathBuf::from(&mount);
+        let media = mp.starts_with("/media")
+            || mp.starts_with("/run/media")
+            || (mp.starts_with("/mnt") && mp != Path::new("/mnt"));
+        if media && mp != Path::new("/") && !out.contains(&mp) {
+            out.push(mp);
+        }
+    }
+    out
+}
+
+#[cfg(not(windows))]
+fn removable_roots() -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    #[cfg(target_os = "linux")]
+    {
+        if let Ok(txt) = fs::read_to_string("/proc/mounts") {
+            out = parse_proc_mounts_removable(&txt);
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let root_dev = fs::metadata("/").map(|m| m.dev()).unwrap_or(0);
+        if let Ok(rd) = fs::read_dir("/Volumes") {
+            for e in rd.flatten() {
+                let p = e.path();
+                let Ok(ft) = e.file_type() else { continue };
+                if ft.is_symlink() || !ft.is_dir() {
+                    continue;
+                }
+                if let Ok(meta) = fs::metadata(&p) {
+                    if meta.dev() == root_dev {
+                        continue;
+                    }
+                }
+                out.push(p);
+            }
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+#[cfg(not(windows))]
+fn find_autorun(root: &Path) -> Option<PathBuf> {
+    let exact = root.join("autorun.inf");
+    if exact.is_file() {
+        return Some(exact);
+    }
+    let rd = fs::read_dir(root).ok()?;
+    for e in rd.flatten() {
+        if e.file_name().to_string_lossy().eq_ignore_ascii_case("autorun.inf") {
+            let p = e.path();
+            if p.is_file() {
+                return Some(p);
+            }
+        }
+    }
+    None
+}
+
+fn usb_backup_label(drive: &str, idx: usize) -> String {
+    let trimmed = drive.trim_end_matches(':').trim_end_matches(['/', '\\']);
+    let last = trimmed.rsplit(['/', '\\']).next().unwrap_or(trimmed);
+    let mut label: String = last
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .collect();
+    if label.is_empty() {
+        label = format!("usb{idx}");
+    }
+    format!("{label}_{idx}")
+}
+
+#[cfg(windows)]
+fn usb_scan_windows(clean: bool) -> Result<serde_json::Value, String> {
     let script = r#"
 $ErrorActionPreference='SilentlyContinue'
 $drives=@(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=2' | ForEach-Object { [string]$_.DeviceID })
@@ -1425,12 +1628,13 @@ foreach($d in $drives){
         let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
         let bakdir = cfg_dir().join("usb_backup").join(ts.to_string());
         let _ = fs::create_dir_all(&bakdir);
-        for h in &hits {
+        for (idx, h) in hits.iter().enumerate() {
             let file = h.get("file").and_then(|x| x.as_str()).unwrap_or("");
-            let drive = h.get("drive").and_then(|x| x.as_str()).unwrap_or("usb").trim_end_matches(':');
+            let drive = h.get("drive").and_then(|x| x.as_str()).unwrap_or("usb");
             let content = h.get("content").and_then(|x| x.as_str()).unwrap_or("");
             if file.is_empty() { failed += 1; continue; }
-            let _ = fs::write(bakdir.join(format!("{drive}_autorun.inf.txt")), content.as_bytes());
+            let label = usb_backup_label(drive, idx);
+            let _ = fs::write(bakdir.join(format!("{label}_autorun.inf.txt")), content.as_bytes());
             match fs::remove_file(file) {
                 Ok(_) => cleaned += 1,
                 Err(_) => failed += 1,
@@ -1444,6 +1648,61 @@ foreach($d in $drives){
         "failed": failed,
         "note": if clean { "已备份 autorun.inf 内容后再删除" } else { "只读扫描，未删除任何文件" }
     }))
+}
+
+#[cfg(not(windows))]
+fn usb_scan_unix(clean: bool) -> Result<serde_json::Value, String> {
+    let roots = removable_roots();
+    let drives: Vec<String> = roots.iter().map(|p| p.to_string_lossy().to_string()).collect();
+    let mut hits: Vec<serde_json::Value> = Vec::new();
+    for root in &roots {
+        let Some(af) = find_autorun(root) else { continue };
+        let content = fs::read_to_string(&af).unwrap_or_default();
+        hits.push(json!({
+            "drive": root.to_string_lossy(),
+            "file": af.to_string_lossy(),
+            "content": content,
+        }));
+    }
+    let mut cleaned = 0usize;
+    let mut failed = 0usize;
+    if clean && !hits.is_empty() {
+        let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        let bakdir = cfg_dir().join("usb_backup").join(ts.to_string());
+        let _ = fs::create_dir_all(&bakdir);
+        for (idx, h) in hits.iter().enumerate() {
+            let file = h.get("file").and_then(|x| x.as_str()).unwrap_or("");
+            let drive = h.get("drive").and_then(|x| x.as_str()).unwrap_or("usb");
+            let content = h.get("content").and_then(|x| x.as_str()).unwrap_or("");
+            if file.is_empty() { failed += 1; continue; }
+            let label = usb_backup_label(drive, idx);
+            let _ = fs::write(bakdir.join(format!("{label}_autorun.inf.txt")), content.as_bytes());
+            match fs::remove_file(file) {
+                Ok(_) => cleaned += 1,
+                Err(_) => failed += 1,
+            }
+        }
+    }
+    Ok(json!({
+        "drives": drives,
+        "hits": hits,
+        "cleaned": cleaned,
+        "failed": failed,
+        "note": if clean { "已备份 autorun.inf 内容后再删除" } else { "只读扫描，未删除任何文件" }
+    }))
+}
+
+/// 扫描/清理可移动磁盘 autorun.inf。mode="clean" 时先备份 autorun.inf 内容再删除。
+/// Windows 走 DriveType=2；Linux 解析 /proc/mounts；macOS 枚举 /Volumes。
+pub fn usb_scan_value(clean: bool) -> Result<serde_json::Value, String> {
+    #[cfg(windows)]
+    {
+        usb_scan_windows(clean)
+    }
+    #[cfg(not(windows))]
+    {
+        usb_scan_unix(clean)
+    }
 }
 
 #[no_mangle]
@@ -1465,12 +1724,81 @@ pub extern "C" fn usb_guard(mode: *const c_char, buf: *mut u8, len: usize) -> i3
 
 // ================= U 盘快速查杀 =================
 
+const USB_SCAN_EXTS: &[&str] = &[
+    "exe", "dll", "scr", "com", "bat", "cmd", "vbs", "js", "ps1", "lnk", "hta",
+    "sh", "command", "py", "jar", "applescript", "scpt",
+];
+
+#[cfg(not(windows))]
+fn collect_usb_scan_files(dir: &Path, out: &mut Vec<PathBuf>, depth: usize, max_files: usize) {
+    if depth > 6 || out.len() >= max_files {
+        return;
+    }
+    let Ok(rd) = fs::read_dir(dir) else { return };
+    for e in rd.flatten() {
+        if out.len() >= max_files {
+            break;
+        }
+        let Ok(ft) = e.file_type() else { continue };
+        if ft.is_symlink() {
+            continue;
+        }
+        let name = e.file_name().to_string_lossy().to_string();
+        let lower = name.to_ascii_lowercase();
+        if ft.is_dir() {
+            if matches!(lower.as_str(), "$recycle.bin" | "system volume information" | ".spotlight-v100" | ".trashes" | ".fseventsd" | ".git" | "node_modules") {
+                continue;
+            }
+            collect_usb_scan_files(&e.path(), out, depth + 1, max_files);
+        } else if ft.is_file() {
+            let ext = Path::new(&name).extension().and_then(|x| x.to_str()).unwrap_or("").to_ascii_lowercase();
+            if !USB_SCAN_EXTS.contains(&ext.as_str()) {
+                continue;
+            }
+            if let Ok(meta) = e.metadata() {
+                if meta.len() <= 20 * 1024 * 1024 {
+                    out.push(e.path());
+                }
+            }
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn usb_autoscan_unix(max_files: usize) -> Result<serde_json::Value, String> {
+    let roots = removable_roots();
+    let drives: Vec<String> = roots.iter().map(|p| p.to_string_lossy().to_string()).collect();
+    let mut paths = Vec::new();
+    for root in &roots {
+        collect_usb_scan_files(root, &mut paths, 0, max_files);
+        if paths.len() >= max_files {
+            break;
+        }
+    }
+    let mut hits = Vec::new();
+    let mut scanned = 0usize;
+    for p in paths {
+        let f = p.to_string_lossy().to_string();
+        if !p.exists() || crate::ext::is_whitelisted(&f) {
+            continue;
+        }
+        scanned += 1;
+        let (h1, t1, score) = crate::engines::heuristic_scan_scored(&f);
+        let (h2, t2) = crate::engines::yara_scan(&f);
+        if h1 || h2 {
+            let mut th = t1;
+            th.extend(t2);
+            hits.push(json!({"file": f, "score": score, "threats": th}));
+        }
+    }
+    Ok(json!({"drives": drives, "scanned": scanned, "hits": hits, "note": "只读查杀，未自动删除；如命中需人工确认后处理"}))
+}
+
 /// 扫描可移动磁盘上的可执行/脚本文件（启发式 + YARA），max_files 限制数量。
 pub fn usb_autoscan_value(max_files: usize) -> Result<serde_json::Value, String> {
-    if !cfg!(windows) {
-        return Err("仅支持 Windows".into());
-    }
-    let script = format!(r#"
+    #[cfg(windows)]
+    {
+        let script = format!(r#"
 $ErrorActionPreference='SilentlyContinue'
 $drives=@(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=2' | ForEach-Object {{ [string]$_.DeviceID }})
 $files=@()
@@ -1480,23 +1808,28 @@ foreach($d in $drives){{
 }}
 @{{ drives=@($drives); files=@($files | Select-Object -Unique) }} | ConvertTo-Json -Depth 3 -Compress
 "#);
-    let v = crate::proc::ps_json(&script)?;
-    let drives: Vec<String> = v.get("drives").and_then(|x| x.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect()).unwrap_or_default();
-    let files: Vec<String> = v.get("files").and_then(|x| x.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect()).unwrap_or_default();
-    let mut hits = Vec::new();
-    let mut scanned = 0usize;
-    for f in files {
-        if !Path::new(&f).exists() { continue; }
-        if crate::ext::is_whitelisted(&f) { continue; }
-        scanned += 1;
-        let (h1, t1, score) = crate::engines::heuristic_scan_scored(&f);
-        let (h2, t2) = crate::engines::yara_scan(&f);
-        if h1 || h2 {
-            let mut th = t1; th.extend(t2);
-            hits.push(json!({"file": f, "score": score, "threats": th}));
+        let v = crate::proc::ps_json(&script)?;
+        let drives: Vec<String> = v.get("drives").and_then(|x| x.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect()).unwrap_or_default();
+        let files: Vec<String> = v.get("files").and_then(|x| x.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect()).unwrap_or_default();
+        let mut hits = Vec::new();
+        let mut scanned = 0usize;
+        for f in files {
+            if !Path::new(&f).exists() { continue; }
+            if crate::ext::is_whitelisted(&f) { continue; }
+            scanned += 1;
+            let (h1, t1, score) = crate::engines::heuristic_scan_scored(&f);
+            let (h2, t2) = crate::engines::yara_scan(&f);
+            if h1 || h2 {
+                let mut th = t1; th.extend(t2);
+                hits.push(json!({"file": f, "score": score, "threats": th}));
+            }
         }
+        Ok(json!({"drives": drives, "scanned": scanned, "hits": hits, "note": "只读查杀，未自动删除；如命中需人工确认后处理"}))
     }
-    Ok(json!({"drives": drives, "scanned": scanned, "hits": hits, "note": "只读查杀，未自动删除；如命中需人工确认后处理"}))
+    #[cfg(not(windows))]
+    {
+        usb_autoscan_unix(max_files)
+    }
 }
 
 #[no_mangle]
@@ -1736,6 +2069,88 @@ pub extern "C" fn os_version(buf: *mut u8, len: usize) -> i32 {
             }),
         )
     })
+}
+
+#[cfg(test)]
+mod tests_usb_mounts {
+    use super::{decode_mount_path, parse_proc_mounts_removable, usb_backup_label};
+    use std::path::PathBuf;
+
+    #[test]
+    fn mount_path_decodes_octal_spaces() {
+        assert_eq!(decode_mount_path("/media/alice/My\\040USB"), "/media/alice/My USB");
+        assert_eq!(decode_mount_path("/run/media/a/b"), "/run/media/a/b");
+    }
+
+    #[test]
+    fn proc_mounts_keeps_only_dev_removable_dirs() {
+        let txt = r#"
+/dev/sda1 / ext4 rw 0 0
+/dev/sdb1 /media/alice/USB\040DISK vfat rw 0 0
+/dev/sdc1 /run/media/alice/CARD exfat rw 0 0
+//server/share /mnt/share cifs rw 0 0
+tmpfs /run tmpfs rw 0 0
+/dev/loop0 /mnt/loop ext4 ro 0 0
+"#;
+        let got = parse_proc_mounts_removable(txt);
+        assert_eq!(
+            got,
+            vec![
+                PathBuf::from("/media/alice/USB DISK"),
+                PathBuf::from("/run/media/alice/CARD"),
+                PathBuf::from("/mnt/loop"),
+            ]
+        );
+    }
+
+    #[test]
+    fn usb_backup_label_is_path_safe() {
+        assert_eq!(usb_backup_label("D:", 0), "D_0");
+        assert_eq!(usb_backup_label("/Volumes/My USB/", 1), "My_USB_1");
+        assert_eq!(usb_backup_label("/", 2), "usb2_2");
+    }
+}
+
+#[cfg(test)]
+mod tests_doc_roots {
+    use super::{doc_roots_for, parse_xdg_user_dir};
+    use std::path::{Path, PathBuf};
+
+    #[test]
+    fn xdg_dirs_parse_quotes_and_home() {
+        let home = Path::new("/home/alice");
+        let txt = r#"
+# comment
+XDG_DESKTOP_DIR="$HOME/桌面"
+XDG_DOCUMENTS_DIR='/data/docs'
+XDG_PICTURES_DIR="$HOME"
+"#;
+        assert_eq!(parse_xdg_user_dir(txt, "XDG_DESKTOP_DIR", home), Some(PathBuf::from("/home/alice/桌面")));
+        assert_eq!(parse_xdg_user_dir(txt, "XDG_DOCUMENTS_DIR", home), Some(PathBuf::from("/data/docs")));
+        // home 本身不能作为备份根目录，避免把整个家目录扫进去
+        assert_eq!(parse_xdg_user_dir(txt, "XDG_PICTURES_DIR", home), None);
+    }
+
+    #[test]
+    fn roots_respect_platform_and_dedupe() {
+        let home = Path::new("/home/alice");
+        let xdg = "XDG_DOCUMENTS_DIR=\"$HOME/Documents\"\nXDG_DESKTOP_DIR=\"$HOME/Desktop\"\n";
+        let linux = doc_roots_for("linux", home, xdg);
+        assert_eq!(
+            linux,
+            vec![
+                home.join("Documents"),
+                home.join("Desktop"),
+                home.join("Pictures"),
+            ]
+        );
+        let mac = doc_roots_for("macos", home, "");
+        assert!(mac.contains(&home.join("Documents")));
+        assert!(mac.contains(&home.join("Desktop")));
+        let win = doc_roots_for("windows", Path::new("C:/Users/alice"), "");
+        assert!(win.contains(&PathBuf::from("C:/Users/alice/OneDrive").join("Documents")));
+        assert_eq!(win.len(), 6);
+    }
 }
 
 #[cfg(test)]
