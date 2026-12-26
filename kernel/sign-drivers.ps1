@@ -75,13 +75,15 @@ try {
         [IO.File]::WriteAllBytes($releasePfx, [Convert]::FromBase64String($releaseB64))
         if (-not $releasePassword) { throw "QWGUARD_SIGN_PFX_PASSWORD is required when QWGUARD_SIGN_PFX_BASE64 is set" }
 
+        $tsExtra = @()
+        if ($useTimestamp) { $tsExtra += @("/tr", $timestampUrl, "/td", "sha256") }
         $extra = @()
         if (-not [string]::IsNullOrWhiteSpace($crossB64)) {
             $releaseCross = Join-Path $out "qwguard_release_cross.cer"
             [IO.File]::WriteAllBytes($releaseCross, [Convert]::FromBase64String($crossB64))
             $extra += @("/ac", $releaseCross)
         }
-        if ($useTimestamp) { $extra += @("/tr", $timestampUrl, "/td", "sha256") }
+        $extra += $tsExtra
 
         $elamPfx = $releasePfx
         $elamPasswordToUse = $releasePassword
@@ -98,7 +100,8 @@ try {
         foreach ($d in @("qwguard_kernel.sys", "qwguard_fs.sys", "qwguard_wfp.sys")) {
             Invoke-SignDriver -File (Join-Path $out $d) -Pfx $releasePfx -Password $releasePassword -Extra $extra
         }
-        Invoke-SignDriver -File (Join-Path $out "qwguard_elam.sys") -Pfx $elamPfx -Password $elamPasswordToUse -Extra $extra
+        $elamExtra = if ($elamMode -eq "dedicated") { $tsExtra } else { $extra }
+        Invoke-SignDriver -File (Join-Path $out "qwguard_elam.sys") -Pfx $elamPfx -Password $elamPasswordToUse -Extra $elamExtra
 
         foreach ($d in $drivers) {
             $file = Join-Path $out $d

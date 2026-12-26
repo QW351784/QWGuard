@@ -32,6 +32,8 @@ Windows x64 的 `build-windows.yml` / `build-windows-task4.yml` 会先在 CI 重
 
 未配置正式密钥时 CI 仍会自动回退 `CN=QWGuard Test Driver` 测试自签名，不会阻塞构建；测试签名不能替代 EV + WHQL/Attestation 正式分发签名。
 
+驱动之外，`installer/sign-windows-release.ps1` 在 `build-windows.yml`、`build-windows-task4.yml`、`build-windows-arm64.yml` 中复用同一组 Secrets，对 `QWGuard.exe`、`toolkit_native.dll`、可选 `qw_mcp.exe` 及三个安装包做 SHA-256 时间戳签名并 `signtool verify /pa`。未配置 `QWGUARD_SIGN_PFX_BASE64` 时跳过并输出 `unsigned-skipped` 模式文件。ELAM 专用证书仅使用时间戳参数，不会附带主证书交叉证书。
+
 ## 安装（需要管理员 + 测试签名）
 
 当前产物用 CI 生成的自签名证书签名，仅用于测试。加载前在目标机执行：

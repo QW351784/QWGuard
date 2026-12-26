@@ -180,6 +180,20 @@ jobs:
               Remove-Item -Force
             Get-ChildItem (Join-Path $rel 'runtime') | Select-Object Name, Length
           } else { Write-Warning 'vendor\runtime 不存在' }
+
+      - name: Sign Windows app binaries (EV cert if configured)
+        shell: pwsh
+        env:
+          QWGUARD_SIGN_PFX_BASE64: ${{ secrets.QWGUARD_SIGN_PFX_BASE64 }}
+          QWGUARD_SIGN_PFX_PASSWORD: ${{ secrets.QWGUARD_SIGN_PFX_PASSWORD }}
+          QWGUARD_SIGN_CROSS_CERT_B64: ${{ secrets.QWGUARD_SIGN_CROSS_CERT_B64 }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $rel = 'app\build\windows\x64\runner\Release'
+          $paths = @("$rel\QWGuard.exe", "$rel\toolkit_native.dll")
+          if (Test-Path "$rel\qw_mcp.exe") { $paths += "$rel\qw_mcp.exe" }
+          & .\installer\sign-windows-release.ps1 -Paths $paths
+
       # 生成完整性清单：安装时 Rust 会按这份清单逐个比对 SHA-256，
       # 任何一个文件和清单对不上就拒绝安装，避免「解压坏了还装进去」
       - name: 生成 SHA-256 校验清单
@@ -229,6 +243,16 @@ jobs:
           $fs.Close()
           Get-Item $out | Select-Object Name, Length
 
+      - name: Sign single-file installer (EV cert if configured)
+        shell: pwsh
+        env:
+          QWGUARD_SIGN_PFX_BASE64: ${{ secrets.QWGUARD_SIGN_PFX_BASE64 }}
+          QWGUARD_SIGN_PFX_PASSWORD: ${{ secrets.QWGUARD_SIGN_PFX_PASSWORD }}
+          QWGUARD_SIGN_CROSS_CERT_B64: ${{ secrets.QWGUARD_SIGN_CROSS_CERT_B64 }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & .\installer\sign-windows-release.ps1 -Paths @('QWGuard-Setup-1.4.0.exe') -ModeFile 'windows-signing-mode.txt'
+
       # 只发安装版：不再产 portable（解压即用）包。
       # 原因：工具箱里的运行库工具、yara 规则等会被单独提取出去，
       # 脱离安装目录就是缺依赖的残包，用户拿到手只会报「缺少必要文件」。
@@ -247,4 +271,5 @@ jobs:
           path: |
             QWGuard-Setup-1.4.0.exe
             SHA256SUMS.txt
+            windows-signing-mode.txt
           if-no-files-found: warn

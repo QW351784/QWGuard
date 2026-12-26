@@ -4690,6 +4690,13 @@ class I18n {
     '默认网关：{gw} · 不可达': '默认网关：{gw} · 不可达',
     '默认网关：{gw} · 可达（{ms} ms）': '默认网关：{gw} · 可达（{ms} ms）',
     '默认网关：未获取到': '默认网关：未获取到',
+    '已检测到 {v}；系统内核隔离（VBS/HVCI）已开启': '已检测到 {v}；系统内核隔离（VBS/HVCI）已开启',
+    '已检测到 {v}；已配置 VBS/HVCI，重启后生效': '已检测到 {v}；已配置 VBS/HVCI，重启后生效',
+    '已检测到 {v}；HVCI 被系统篡改保护锁定，请到 Windows 安全中心操作': '已检测到 {v}；HVCI 被系统篡改保护锁定，请到 Windows 安全中心操作',
+    '已检测到 {v}；开启后调用 Windows 内核隔离 VBS/HVCI（非自研 HVM 驱动），需管理员权限并重启': '已检测到 {v}；开启后调用 Windows 内核隔离 VBS/HVCI（非自研 HVM 驱动），需管理员权限并重启',
+    '未检测到 VT-x/AMD-V，当前不可配置硬件虚拟化加固': '未检测到 VT-x/AMD-V，当前不可配置硬件虚拟化加固',
+    '系统内核隔离操作失败': '系统内核隔离操作失败',
+
   };
   static const Map<String, String> _moreEn = {
     'mExitTitle': 'Quit QWGuard?',
@@ -5881,6 +5888,13 @@ class I18n {
     '默认网关：{gw} · 不可达': 'Default gateway: {gw} · unreachable',
     '默认网关：{gw} · 可达（{ms} ms）': 'Default gateway: {gw} · reachable ({ms} ms)',
     '默认网关：未获取到': 'Default gateway: not available',
+    '已检测到 {v}；系统内核隔离（VBS/HVCI）已开启': 'Detected {v}; System kernel isolation (VBS/HVCI) is enabled',
+    '已检测到 {v}；已配置 VBS/HVCI，重启后生效': 'Detected {v}; VBS/HVCI configured, takes effect after reboot',
+    '已检测到 {v}；HVCI 被系统篡改保护锁定，请到 Windows 安全中心操作': 'Detected {v}; HVCI is locked by tamper protection, manage it in Windows Security',
+    '已检测到 {v}；开启后调用 Windows 内核隔离 VBS/HVCI（非自研 HVM 驱动），需管理员权限并重启': 'Detected {v}; enabling uses Windows kernel isolation VBS/HVCI (not a custom HVM driver), requires administrator rights and reboot',
+    '未检测到 VT-x/AMD-V，当前不可配置硬件虚拟化加固': 'VT-x/AMD-V not detected; hardware virtualization hardening cannot be configured',
+    '系统内核隔离操作失败': 'System kernel isolation operation failed',
+
   };
   static const Map<String, String> _moreJa = {
     'mExitTitle': '終了しますか？',
@@ -7072,6 +7086,13 @@ class I18n {
     '默认网关：{gw} · 不可达': 'デフォルトゲートウェイ：{gw} · 到達不可',
     '默认网关：{gw} · 可达（{ms} ms）': 'デフォルトゲートウェイ：{gw} · 到達可能（{ms} ms）',
     '默认网关：未获取到': 'デフォルトゲートウェイ：取得できません',
+    '已检测到 {v}；系统内核隔离（VBS/HVCI）已开启': '{v} を検出しました。システム カーネル分離（VBS/HVCI）が有効です',
+    '已检测到 {v}；已配置 VBS/HVCI，重启后生效': '{v} を検出しました。VBS/HVCI は設定済みで、再起動後に有効になります',
+    '已检测到 {v}；HVCI 被系统篡改保护锁定，请到 Windows 安全中心操作': '{v} を検出しました。HVCI は改ざん防止によりロックされています。Windows セキュリティで操作してください',
+    '已检测到 {v}；开启后调用 Windows 内核隔离 VBS/HVCI（非自研 HVM 驱动），需管理员权限并重启': '{v} を検出しました。有効にすると Windows カーネル分離 VBS/HVCI を使用します（独自 HVM ドライバーではありません）。管理者権限と再起動が必要です',
+    '未检测到 VT-x/AMD-V，当前不可配置硬件虚拟化加固': 'VT-x/AMD-V が検出されないため、ハードウェア仮想化の強化を設定できません',
+    '系统内核隔离操作失败': 'システム カーネル分離の操作に失敗しました',
+
   };
   static const Map<String, String> _moreKo = {
     'mExitTitle': '종료하시겠습니까?',
@@ -8263,6 +8284,13 @@ class I18n {
     '默认网关：{gw} · 不可达': '기본 게이트웨이: {gw} · 연결 불가',
     '默认网关：{gw} · 可达（{ms} ms）': '기본 게이트웨이: {gw} · 연결 가능({ms} ms)',
     '默认网关：未获取到': '기본 게이트웨이: 가져오지 못함',
+    '已检测到 {v}；系统内核隔离（VBS/HVCI）已开启': '{v}가 감지되었습니다. 시스템 커널 격리(VBS/HVCI)가 활성화되었습니다',
+    '已检测到 {v}；已配置 VBS/HVCI，重启后生效': '{v}가 감지되었습니다. VBS/HVCI가 구성되었으며 재부팅 후 적용됩니다',
+    '已检测到 {v}；HVCI 被系统篡改保护锁定，请到 Windows 安全中心操作': '{v}가 감지되었습니다. HVCI가 변조 방지로 잠겨 있습니다. Windows 보안에서 조작하세요',
+    '已检测到 {v}；开启后调用 Windows 内核隔离 VBS/HVCI（非自研 HVM 驱动），需管理员权限并重启': '{v}가 감지되었습니다. 활성화하면 Windows 커널 격리 VBS/HVCI를 사용합니다(자체 HVM 드라이버 아님). 관리자 권한과 재부팅이 필요합니다',
+    '未检测到 VT-x/AMD-V，当前不可配置硬件虚拟化加固': 'VT-x/AMD-V가 감지되지 않아 하드웨어 가상화 강화를 구성할 수 없습니다',
+    '系统内核隔离操作失败': '시스템 커널 격리 작업에 실패했습니다',
+
   };
   // <<< MORE_I18N_END
 

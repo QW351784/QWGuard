@@ -31,6 +31,7 @@ mod persistence;
 mod popup;
 pub mod ext;
 mod gpu;
+mod hvm;
 mod installer;
 mod manage;
 mod netdiag;
@@ -4963,6 +4964,45 @@ pub extern "C" fn system_repair(buf: *mut u8, len: usize) -> i32 {
             ok(buf, len, &msg, v)
         } else {
             fail(buf, len, -3, "系统修复失败")
+        }
+    })
+}
+
+/// 硬件虚拟化加固（Windows VBS/HVCI）状态。
+#[no_mangle]
+pub extern "C" fn hvm_status(buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        let v = crate::hvm::status();
+        let msg = v
+            .get("note")
+            .and_then(Value::as_str)
+            .unwrap_or("硬件虚拟化加固状态")
+            .to_string();
+        ok(buf, len, &msg, v)
+    })
+}
+
+/// 开启/关闭 Windows VBS/HVCI 硬件虚拟化加固（写入前自动备份，需管理员权限并重启）。
+#[no_mangle]
+pub extern "C" fn hvm_configure(
+    req: *const c_char,
+    buf: *mut u8,
+    len: usize,
+) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        let Some(r) = cstr(req) else {
+            return fail(buf, len, -1, "参数为空");
+        };
+        match crate::hvm::configure(&r) {
+            Ok(v) => {
+                let msg = v
+                    .get("note")
+                    .and_then(Value::as_str)
+                    .unwrap_or("已保存硬件虚拟化加固配置")
+                    .to_string();
+                ok(buf, len, &msg, v)
+            }
+            Err(e) => fail(buf, len, -3, &e),
         }
     })
 }

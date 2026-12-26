@@ -5,6 +5,8 @@ on:
     paths:
       - "installer/detect-render.ps1"
       - "installer/test-render-probe.ps1"
+      - "installer/test-hvm-status.ps1"
+      - "native/src/hvm.rs"
       - ".github/workflows/test-render-probe.yml"
   workflow_dispatch:
 
@@ -26,6 +28,11 @@ jobs:
         shell: pwsh
         run: |
           & .\installer\test-render-probe.ps1
+
+      - name: HVM/VBS status probe
+        shell: pwsh
+        run: |
+          & .\installer\test-hvm-status.ps1
 
       - name: Run render probe
         shell: pwsh

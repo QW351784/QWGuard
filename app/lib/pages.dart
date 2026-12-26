@@ -1817,6 +1817,7 @@ class _ScanPageState extends State<ScanPage> {
     final ks0 = await Native.kernelStatusAsync();
     final fs0 = await Native.fsHipsStatusAsync();
     final sec0 = Api.securitySettings();
+    final hv0 = await Native.hvmStatusAsync();
     if (!context.mounted) return;
     var rtOn = ((rt0['data'] as Map?)?['enabled']) == true;
     var rtBlock = ((rt0['data'] as Map?)?['block_enabled']) == true;
@@ -1828,6 +1829,16 @@ class _ScanPageState extends State<ScanPage> {
     var fsOnline = ((fs0['data'] as Map?)?['available']) == true;
     var fsRules = (((fs0['data'] as Map?)?['rules'] as List?) ?? const []).map((e) => e.toString()).toList();
     final sd0 = (sec0['success'] == true && sec0['data'] is Map) ? (sec0['data'] as Map).cast<String, dynamic>() : <String, dynamic>{};
+    final hd0 = (hv0['success'] == true && hv0['data'] is Map) ? (hv0['data'] as Map).cast<String, dynamic>() : <String, dynamic>{};
+    var hvmPlatform = hd0['platform']?.toString() ?? '';
+    var hvmSupported = hd0['supported'] == true;
+    var hvmRunning = hd0['running'] == true;
+    var hvmConfigured = hd0['hvci_configured'] == true;
+    var hvmReboot = hd0['reboot_required'] == true;
+    var hvmLocked = hd0['hvci_locked'] == true;
+    var hvmCan = hd0['can_configure'] == true;
+    var hvmVirt = hd0['virt']?.toString() ?? I18n.t('硬件虚拟化');
+    var hvmOn = hvmRunning || hvmConfigured;
     var cloudOn = sd0['cloud_enabled'] == true;
     var netOn = sd0['scan_network_drives'] == true;
     var busy = false;
@@ -1865,6 +1876,21 @@ class _ScanPageState extends State<ScanPage> {
         Future<void> toggleSec(String key, bool v) async {
           final r = Api.securitySet(key, v);
           if (r['success'] != true) note = r['message']?.toString() ?? I18n.t('保存失败');
+        }
+        Future<void> refreshHvm() async {
+          final r = await Native.hvmStatusAsync();
+          final d = (r['success'] == true && r['data'] is Map)
+              ? (r['data'] as Map).cast<String, dynamic>()
+              : <String, dynamic>{};
+          hvmPlatform = d['platform']?.toString() ?? '';
+          hvmSupported = d['supported'] == true;
+          hvmRunning = d['running'] == true;
+          hvmConfigured = d['hvci_configured'] == true;
+          hvmReboot = d['reboot_required'] == true;
+          hvmLocked = d['hvci_locked'] == true;
+          hvmCan = d['can_configure'] == true;
+          hvmVirt = d['virt']?.toString() ?? I18n.t('硬件虚拟化');
+          hvmOn = hvmRunning || hvmConfigured;
         }
         return AlertDialog(
           title: Text(I18n.t('防护开关'), style: TextStyle(fontSize: 16)),
@@ -1995,12 +2021,35 @@ class _ScanPageState extends State<ScanPage> {
                     value: netOn, onChanged: (busy || !_virtSupported) ? null : (v) async { setS(() => netOn = v); await toggleSec('scan_network_drives', v); },
                   ),
                   const Divider(height: 16),
-                  ListTile(
+                  SwitchListTile(
                     dense: true, contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.memory_rounded, size: 20),
-                    title: Text(I18n.t('核晶硬件虚拟化防护'), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                    subtitle: Text(_virtSupported ? I18n.ts('已检测到 {v}；真正的虚拟化防护驱动尚未实现，目前仅用于解锁网络驱动器查杀/云查杀，因此没有可切换开关。', {'v': _virtText}) : I18n.t('未检测到 VT-x/AMD-V，当前不可用；其独立防护驱动也尚未实现。'), style: const TextStyle(fontSize: 11)),
-                    trailing: Chip(label: Text(I18n.t('未实现'), style: TextStyle(fontSize: 10)), visualDensity: VisualDensity.compact),
+                    title: Text(I18n.t('核晶硬件虚拟化防护'), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                    subtitle: Text(
+                      hvmPlatform != 'windows'
+                          ? I18n.t('仅支持 Windows')
+                          : !hvmSupported
+                              ? I18n.t('未检测到 VT-x/AMD-V，当前不可配置硬件虚拟化加固')
+                              : hvmRunning
+                                  ? I18n.ts('已检测到 {v}；系统内核隔离（VBS/HVCI）已开启', {'v': hvmVirt})
+                                  : (hvmConfigured && hvmReboot)
+                                      ? I18n.ts('已检测到 {v}；已配置 VBS/HVCI，重启后生效', {'v': hvmVirt})
+                                      : hvmLocked
+                                          ? I18n.ts('已检测到 {v}；HVCI 被系统篡改保护锁定，请到 Windows 安全中心操作', {'v': hvmVirt})
+                                          : I18n.ts('已检测到 {v}；开启后调用 Windows 内核隔离 VBS/HVCI（非自研 HVM 驱动），需管理员权限并重启', {'v': hvmVirt}),
+                      style: const TextStyle(fontSize: 11),
+                    ),
+                    value: hvmOn,
+                    onChanged: (busy || hvmPlatform != 'windows' || !hvmSupported || !hvmCan || hvmLocked) ? null : (v) async {
+                      setS(() => busy = true);
+                      final r = await Native.hvmConfigureAsync(v);
+                      if (r['success'] == true) {
+                        await refreshHvm();
+                        note = r['message']?.toString() ?? '';
+                      } else {
+                        note = r['message']?.toString() ?? I18n.t('系统内核隔离操作失败');
+                      }
+                      if (ctx.mounted) setS(() => busy = false);
+                    },
                   ),
                   if (note.isNotEmpty) Padding(
                     padding: const EdgeInsets.only(top: 6),
