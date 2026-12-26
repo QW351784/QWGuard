@@ -887,11 +887,13 @@ fn pe_checks(data: &[u8], out: &mut Vec<String>) {
 // ================= 规则库：内置默认 YARA + 本地哈希导入（全部离线） =================
 
 /// 内置的原创基础规则（自己写的，不是抄社区规则集，许可证干净）
-const YARA_BASIC_REV: &str = "// QW_BUILTIN_YARA_REV=2";
+const YARA_BASIC_REV: &str = "// QW_BUILTIN_YARA_REV=3";
 
 const DEFAULT_YARA: &str = r#"// QW 引擎内置基础规则 · 原创 · 随 QW 安全电脑管家分发
-// QW_BUILTIN_YARA_REV=2
+// QW_BUILTIN_YARA_REV=3
 // 这些规则只匹配公开的行为特征，不针对任何具体家族
+
+import "macho"
 
 rule QW_PS_Encoded_Download
 {
@@ -1275,6 +1277,56 @@ rule QW_Startup_Folder_Script
         $d = "mshta" ascii nocase
     condition:
         filesize < 8MB and $a and ($b or $c or $d)
+}
+
+rule QW_Macho_Unsigned_Shell_Launcher
+{
+    meta:
+        author = "QWGuard"
+        desc = "未签名 Mach-O 调用命令执行接口并携带 shell 特征"
+        severity = 6
+    strings:
+        $sh = "/bin/sh" ascii
+        $osascript = "osascript" ascii
+    condition:
+        filesize < 100MB and
+        not defined macho.code_signature_data.datasize and
+        (macho.has_import("_system") or macho.has_import("_popen") or macho.has_import("_posix_spawn")) and
+        any of ($sh, $osascript)
+}
+
+rule QW_Macho_Unsigned_DownloadExec
+{
+    meta:
+        author = "QWGuard"
+        desc = "未签名 Mach-O 链接 libcurl 并动态加载执行"
+        severity = 6
+    strings:
+        $http = "http://" ascii nocase
+        $https = "https://" ascii nocase
+    condition:
+        filesize < 100MB and
+        not defined macho.code_signature_data.datasize and
+        macho.has_dylib("/usr/lib/libcurl.4.dylib") and
+        (macho.has_import("_dlopen") or macho.has_import("_dlsym")) and
+        any of ($http, $https)
+}
+
+rule QW_Macho_Unsigned_Exec_Rpath
+{
+    meta:
+        author = "QWGuard"
+        desc = "未签名 Mach-O 通过可写 rpath 动态加载"
+        severity = 5
+    strings:
+        $tmp = "/tmp/" ascii
+        $var = "/private/var/tmp/" ascii
+    condition:
+        filesize < 100MB and
+        not defined macho.code_signature_data.datasize and
+        macho.has_import("_dlopen") and
+        (macho.has_rpath("@executable_path/../Frameworks") or macho.has_rpath("@loader_path/../Frameworks")) and
+        any of ($tmp, $var)
 }
 "#;
 
