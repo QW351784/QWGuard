@@ -971,11 +971,41 @@ class _CleanPageState extends State<CleanPage> {
                                     children: [
                                       Row(
                                         children: [
-                                          Text(
-                                            it['category'].toString(),
-                                            style: const TextStyle(
-                                              fontSize: 14,
-                                              fontWeight: FontWeight.w600,
+                                          if ((it['risk'] ?? 'review').toString() == 'safe')
+                                            Container(
+                                              margin: const EdgeInsets.only(right: 6),
+                                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                                              decoration: BoxDecoration(
+                                                color: const Color(0xFF22A06B).withAlpha(28),
+                                                borderRadius: BorderRadius.circular(8),
+                                              ),
+                                              child: Text(
+                                                I18n.t('pClRiskSafe'),
+                                                style: const TextStyle(fontSize: 10, color: Color(0xFF22A06B), fontWeight: FontWeight.w600),
+                                              ),
+                                            )
+                                          else
+                                            Container(
+                                              margin: const EdgeInsets.only(right: 6),
+                                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                                              decoration: BoxDecoration(
+                                                color: const Color(0xFFE08A00).withAlpha(28),
+                                                borderRadius: BorderRadius.circular(8),
+                                              ),
+                                              child: Text(
+                                                I18n.t('pClRiskReview'),
+                                                style: const TextStyle(fontSize: 10, color: Color(0xFFE08A00), fontWeight: FontWeight.w600),
+                                              ),
+                                            ),
+                                          Expanded(
+                                            child: Text(
+                                              it['category'].toString(),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                fontSize: 14,
+                                                fontWeight: FontWeight.w600,
+                                              ),
                                             ),
                                           ),
                                         ],
@@ -992,15 +1022,27 @@ class _CleanPageState extends State<CleanPage> {
                                               : Colors.black38,
                                         ),
                                       ),
-                                      if ((it['source'] ?? '').toString().isNotEmpty)
+                                      if ((it['reason'] ?? it['source'] ?? '').toString().isNotEmpty)
                                         Text(
-                                          it['source'].toString(),
+                                          (it['reason'] ?? it['source']).toString(),
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: TextStyle(
                                             fontSize: 10,
                                             color: isDark
-                                                ? Colors.white30
+                                                ? Colors.white38
+                                                : Colors.black38,
+                                          ),
+                                        ),
+                                      if ((it['source'] ?? '').toString().isNotEmpty && (it['reason'] ?? '').toString().isNotEmpty)
+                                        Text(
+                                          it['source'].toString(),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 9,
+                                            color: isDark
+                                                ? Colors.white24
                                                 : Colors.black26,
                                           ),
                                         ),

@@ -686,6 +686,32 @@ struct CleanItem {
     size_bytes: u64,
     default_checked: bool,
     source: String,
+    risk: &'static str,
+    reason: &'static str,
+}
+
+/// 清理项风险分级：safe 可默认清理，review 需要用户确认。
+fn cleanup_risk_for(id: &str, default_checked: bool) -> (&'static str, &'static str) {
+    if id.starts_with("proj:") {
+        return ("review", "项目生成目录，删除后需重新安装依赖/构建");
+    }
+    if id.starts_with("dup:") {
+        return ("review", "重复文件，确认保留副本后再删除");
+    }
+    if id.starts_with("winapp2:") {
+        return ("review", "导入规则，按规则匹配");
+    }
+    if id.starts_with("custom") {
+        return ("review", "指定位置，删除前请确认内容");
+    }
+    if id.starts_with("full:") {
+        return ("review", "全盘扫描项，删除前请确认内容");
+    }
+    if default_checked {
+        ("safe", "系统/应用可再生成的缓存与日志")
+    } else {
+        ("review", "含用户可恢复内容或重建成本高，默认不勾选")
+    }
 }
 
 fn macos_rules() -> Vec<(&'static str, &'static str, &'static str, &'static str)> {
@@ -1318,6 +1344,8 @@ pub extern "C" fn cleanup_scan_mode(
                     "size_bytes": bytes,
                     "default_checked": false,
                     "source": source,
+                    "risk": "review",
+                    "reason": "项目生成目录，删除后需重新安装依赖/构建",
                 }));
             }
             CLEAN_RUNNING.store(false, Ordering::Relaxed);
@@ -1356,6 +1384,8 @@ pub extern "C" fn cleanup_scan_mode(
                     "size_bytes": bytes,
                     "default_checked": false,
                     "source": source,
+                    "risk": "review",
+                    "reason": "重复文件，确认保留副本后再删除",
                 }));
             }
             CLEAN_RUNNING.store(false, Ordering::Relaxed);
@@ -1424,6 +1454,7 @@ pub extern "C" fn cleanup_scan_mode(
             }
             let base_id = id.split(':').next().unwrap_or(&id);
             let is_optional_trace = cleanup_optional_default_off(base_id);
+            let (risk, reason) = cleanup_risk_for(&id, !is_optional_trace);
             items.push(CleanItem {
                 id,
                 category,
@@ -1431,6 +1462,8 @@ pub extern "C" fn cleanup_scan_mode(
                 size_bytes: b,
                 default_checked: !is_optional_trace,
                 source,
+                risk,
+                reason,
             });
         }
 
@@ -1440,6 +1473,7 @@ pub extern "C" fn cleanup_scan_mode(
         }
         for (id, category, path, b, default_checked, source) in cleanup_ext::scan_winapp2(300) {
             total += b;
+            let (risk, reason) = cleanup_risk_for(&id, default_checked);
             items.push(CleanItem {
                 id: id.clone(),
                 category: category.clone(),
@@ -1447,6 +1481,8 @@ pub extern "C" fn cleanup_scan_mode(
                 size_bytes: b,
                 default_checked,
                 source: source.clone(),
+                risk,
+                reason,
             });
             if let Ok(mut g) = CLEAN_ITEMS.lock() {
                 if g.len() < 40 {
@@ -1479,13 +1515,16 @@ pub extern "C" fn cleanup_scan_mode(
                         continue;
                     }
                     total += b;
+                    let checked = !sub.contains("$Recycle.Bin") && !sub.contains("Package Cache");
                     items.push(CleanItem {
                         id: format!("full:{}", sub),
                         category: "系统级垃圾".into(),
                         path: p.to_string_lossy().into(),
                         size_bytes: b,
-                        default_checked: !sub.contains("$Recycle.Bin") && !sub.contains("Package Cache"),
+                        default_checked: checked,
                         source: "全盘扫描".into(),
+                        risk: "review",
+                        reason: "全盘扫描项，删除前请确认内容",
                     });
                 }
             }
@@ -1509,6 +1548,8 @@ pub extern "C" fn cleanup_scan_mode(
                     size_bytes: b,
                     default_checked: true,
                     source: "指定位置".into(),
+                    risk: "review",
+                    reason: "指定位置，删除前请确认内容",
                 });
             }
         }
@@ -1579,18 +1620,23 @@ pub extern "C" fn scan_cleanup(buf: *mut u8, len: usize) -> i32 {
                     continue;
                 }
                 total += size;
+                let item_id = format!("{}:{}", id, p.display());
+                let (risk, reason) = cleanup_risk_for(&item_id, !trace);
                 items.push(CleanItem {
-                    id: format!("{}:{}", id, p.display()),
+                    id: item_id,
                     category: category.into(),
                     path: p.to_string_lossy().into(),
                     size_bytes: size,
                     default_checked: !trace,
                     source: source.into(),
+                    risk,
+                    reason,
                 });
             }
         }
         for (id, category, path, size, default_checked, source) in cleanup_ext::scan_winapp2(300) {
             total += size;
+            let (risk, reason) = cleanup_risk_for(&id, default_checked);
             items.push(CleanItem {
                 id,
                 category,
@@ -1598,6 +1644,8 @@ pub extern "C" fn scan_cleanup(buf: *mut u8, len: usize) -> i32 {
                 size_bytes: size,
                 default_checked,
                 source,
+                risk,
+                reason,
             });
         }
         ok(
@@ -6401,6 +6449,17 @@ mod tests {
         assert!(path.ends_with("sub/b.bin") || path.ends_with("sub\\b.bin"));
         assert!(source.contains("a.bin"));
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn cleanup_risk_grading_matches_safety_defaults() {
+        assert_eq!(cleanup_risk_for("mac_user_cache:/tmp/x", true).0, "safe");
+        assert_eq!(cleanup_risk_for("mac_trash:/tmp/x", false).0, "review");
+        assert_eq!(cleanup_risk_for("proj:Node:/tmp/x", false).0, "review");
+        assert_eq!(cleanup_risk_for("dup:abc:/tmp/x", false).0, "review");
+        assert_eq!(cleanup_risk_for("custom:/tmp/x", true).0, "review");
+        assert_eq!(cleanup_risk_for("winapp2:1:2", true).0, "review");
+        assert!(!cleanup_risk_for("mac_user_cache:/tmp/x", true).1.is_empty());
     }
 
     #[test]

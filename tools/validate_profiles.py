@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 PROFILE_FILE = ROOT / "platform" / "profiles.toml"
 
-PLATFORMS = {"windows", "linux", "macos"}
+PLATFORMS = {"windows", "linux", "macos", "harmonyos"}
 ARCHES = {"x64", "arm64"}
 STATUSES = {"ready", "shell", "planned", "blocked"}
 RENDER_ENGINES = {
@@ -21,6 +21,7 @@ RENDER_ENGINES = {
     "d3d12",
     "vulkan",
     "metal",
+    "arkui",
 }
 FALLBACKS = {"none", "d3d11", "opengl"}
 

@@ -94,3 +94,8 @@ macOS：`app/macos/Runner/Info.plist` 增加 `FLTEnableImpeller=true`。
 
 - `794e335` 的 `Build Rust + Flutter multi-platform` run `51067651132`：macOS ARM64 改在 `macos-15-intel` 交叉构建成功，`lipo` 确认主程序为 `x86_64 arm64` 通用二进制、Rust 动态库含 `arm64`，并成功生成 zip/dmg 安装包。
 - 同一 run 的 macOS x64 因校验脚本用 `x64` 匹配 `lipo` 输出的 `x86_64` 失败，已在 `c62d36f` 修正；macOS ARM64 runner 容量不足的阻塞由此绕过。
+
+## 鸿蒙 PC 预留（2026-12-26）
+
+- 已在 `platform/profiles.toml` 增加 `harmonyos-pc-arm64-arkui`（`platform=harmonyos`，`arch=arm64`，`status=planned`）并在 `tools/validate_profiles.py` 放开 `harmonyos` 平台与 `arkui` 渲染标记。
+- 路线：Rust 核心（`aarch64-unknown-linux-ohos`）→ NAPI JSON FFI → ArkUI 壳 → HAP 打包；详见 `docs/harmonyos-pc.md`。当前不进入 CI 构建矩阵。

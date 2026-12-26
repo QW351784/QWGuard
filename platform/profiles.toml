@@ -124,3 +124,15 @@ render_engine = "metal"
 render_fallback = "none"
 status = "ready"
 default = false
+
+[[profiles]]
+id = "harmonyos-pc-arm64-arkui"
+platform = "harmonyos"
+arch = "arm64"
+languages = ["rust", "arkts"]
+app_framework = "openharmony-native"
+ui_framework = "arkui"
+render_engine = "arkui"
+render_fallback = "none"
+status = "planned"
+default = true
