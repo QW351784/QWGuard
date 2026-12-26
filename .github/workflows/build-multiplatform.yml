@@ -93,6 +93,10 @@ jobs:
         if: matrix.name == 'linux-x64'
         run: dart --packages=app/.dart_tool/package_config.json app/tool/test_ai_search.dart
 
+      - name: Test Treemap layout
+        if: matrix.name == 'linux-x64'
+        run: dart app/tool/test_treemap.dart
+
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
 

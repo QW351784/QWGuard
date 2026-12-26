@@ -69,6 +69,7 @@ def main() -> int:
         ("i18n 词表", ["python3", "tools/check_i18n.py"], ROOT),
         ("平台配置", ["python3", "tools/validate_profiles.py"], ROOT),
         ("NativeI18n", [tool("dart"), "run", "tools/test_native_i18n.dart"], ROOT),
+        ("Treemap 布局", [tool("dart"), "app/tool/test_treemap.dart"], ROOT),
         ("Rust cargo check", [tool("cargo"), "check", "--lib", "--locked"], ROOT / "native"),
     ]
     if args.full:

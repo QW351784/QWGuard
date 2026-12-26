@@ -208,6 +208,18 @@ void main() {
       expectEq(NativeI18n.tr(zh), expected[lang], '$lang backend: $zh');
     });
   }
+  // 新工具 UI 动态文案占位符回归。
+  const startupSummary = '共 {total} 项：高风险 {high}，中风险 {medium}，已禁用 {disabled}，可管理 {manageable}';
+  final startupVars = {'total': '12', 'high': '3', 'medium': '4', 'disabled': '2', 'manageable': '6'};
+  I18n.lang = 'en';
+  expectEq(I18n.ts(startupSummary, startupVars),
+      '12 items: 3 high risk, 4 medium risk, 2 disabled, 6 manageable', 'en startup summary');
+  I18n.lang = 'ja';
+  expectEq(I18n.ts(startupSummary, startupVars),
+      '合計 12 項目：高リスク 3、中リスク 4、無効 2、管理可能 6', 'ja startup summary');
+  I18n.lang = 'ko';
+  expectEq(I18n.ts(startupSummary, startupVars),
+      '총 12개 항목: 고위험 3, 중위험 4, 비활성 2, 관리 가능 6', 'ko startup summary');
   I18n.lang = 'zh';
   print('NativeI18n test OK: ${cases.length} cases × 4 languages + value aliases + multiline/path regressions + ${backendCases.length} backend cases');
 }
