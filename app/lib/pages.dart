@@ -19,6 +19,7 @@ import 'i18n.dart';
 import 'harmony_slider.dart';
 import 'scan_fx.dart';
 import 'theme.dart';
+import 'treemap.dart';
 import 'update_util.dart';
 
 String _num0(dynamic v) {
@@ -623,6 +624,7 @@ class _CleanPageState extends State<CleanPage> {
   bool _scanning = false;
   bool _busy = false;
   bool _trash = true;
+  bool _showTreemap = false;
   String? _note;
   String _stage = I18n.t('pClScanStage');
   final TextEditingController _cleanPath = TextEditingController();
@@ -793,6 +795,138 @@ class _CleanPageState extends State<CleanPage> {
         ? I18n.ts('pClImported', {'s': '${d?['sections'] ?? 0}', 'n': '${d?['file_keys'] ?? 0}'})
         : (r['message']?.toString() ?? I18n.t('pClImportFail'));
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+  }
+
+  Widget _treemapTile(
+    List<Map<String, dynamic>> entries,
+    List<double> values,
+    double total,
+    TreemapRect rect,
+    List<Color> palette,
+    bool isDark,
+  ) {
+    final it = entries[rect.index];
+    final path = it['path'].toString();
+    final name = path.split(RegExp(r'[\\/]')).where((s) => s.isNotEmpty).lastOrNull ?? path;
+    final on = _checked.contains(path);
+    final color = palette[rect.index % palette.length];
+    final pct = total > 0 ? values[rect.index] / total * 100 : 0.0;
+    final showLabel = rect.width >= 88 && rect.height >= 44;
+    final showSmall = rect.width >= 46 && rect.height >= 24;
+    final w = rect.width > 2 ? rect.width - 2 : rect.width;
+    final h = rect.height > 2 ? rect.height - 2 : rect.height;
+    return Positioned(
+      left: rect.left,
+      top: rect.top,
+      width: w,
+      height: h,
+      child: Tooltip(
+        message: '$path\n${_size(values[rect.index])} · ${pct.toStringAsFixed(1)}%',
+        child: GestureDetector(
+          key: ValueKey('treemap-cell-$path'),
+          onTap: () => setState(() => on ? _checked.remove(path) : _checked.add(path)),
+          child: Container(
+            decoration: BoxDecoration(
+              color: color.withAlpha(on ? 220 : 150),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(
+                color: on ? Colors.white : color.withAlpha(60),
+                width: on ? 2 : 1,
+              ),
+            ),
+            padding: const EdgeInsets.all(6),
+            child: showLabel
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Colors.white),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '${_size(values[rect.index])} · ${pct.toStringAsFixed(0)}%',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 10, color: Colors.white70),
+                      ),
+                    ],
+                  )
+                : showSmall
+                    ? Center(
+                        child: Text(
+                          '${pct.toStringAsFixed(0)}%',
+                          style: const TextStyle(fontSize: 10, color: Colors.white),
+                        ),
+                      )
+                    : const SizedBox.shrink(),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTreemap(bool isDark) {
+    final entries = <Map<String, dynamic>>[];
+    final values = <double>[];
+    for (final it in _items) {
+      final b = (it['size_bytes'] as num?)?.toDouble() ?? 0;
+      if (b > 0) {
+        entries.add(it);
+        values.add(b);
+      }
+    }
+    if (entries.isEmpty) {
+      return Center(
+        child: Text(
+          I18n.t('empty'),
+          style: TextStyle(color: isDark ? Colors.white54 : Colors.black45),
+        ),
+      );
+    }
+    final total = values.fold<double>(0, (s, v) => s + v);
+    const palette = [
+      Color(0xFF2F7BFF),
+      Color(0xFF22A06B),
+      Color(0xFFE08A00),
+      Color(0xFF9B51E0),
+      Color(0xFF00A3C4),
+      Color(0xFFD9486F),
+      Color(0xFF5C6BC0),
+      Color(0xFF3F8F5F),
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          I18n.t('pClTreemapHint'),
+          style: TextStyle(fontSize: 11, color: isDark ? Colors.white54 : Colors.black54),
+        ),
+        const SizedBox(height: 6),
+        Expanded(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final w = constraints.maxWidth;
+              final h = constraints.maxHeight;
+              if (w <= 0 || h <= 0) return const SizedBox.shrink();
+              final rects = squarify(values, w, h);
+              return ClipRRect(
+                key: const ValueKey('cleanup-treemap'),
+                borderRadius: BorderRadius.circular(14),
+                child: Stack(
+                  children: [
+                    for (final r in rects) _treemapTile(entries, values, total, r, palette, isDark),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
   }
 
   Future<void> _undoLast() async {
@@ -984,6 +1118,16 @@ class _CleanPageState extends State<CleanPage> {
                 icon: const Icon(Icons.link_off_rounded, size: 16),
                 label: Text(I18n.t('pClBadLinkScan'), style: const TextStyle(fontSize: 12)),
               ),
+              TextButton.icon(
+                onPressed: (_scanning || _busy || _items.isEmpty)
+                    ? null
+                    : () => setState(() => _showTreemap = !_showTreemap),
+                icon: Icon(_showTreemap ? Icons.view_list_rounded : Icons.grid_view_rounded, size: 16),
+                label: Text(
+                  I18n.t(_showTreemap ? 'pClListView' : 'pClTreemap'),
+                  style: const TextStyle(fontSize: 12),
+                ),
+              ),
             ],
           ),
           Row(
@@ -1032,7 +1176,9 @@ class _CleanPageState extends State<CleanPage> {
                           ),
                         ),
                       )
-                    : ListView.separated(
+                    : _showTreemap
+                        ? _buildTreemap(isDark)
+                        : ListView.separated(
                         itemCount: _items.length,
                         separatorBuilder: (_, __) => const SizedBox(height: 10),
                         itemBuilder: (context, i) {
