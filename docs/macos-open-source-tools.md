@@ -45,3 +45,9 @@
 1. 清理核心：Purge/PureMac 的开发缓存分类 + Mac Sai 的项目垃圾识别 + Tidymint 的回收站优先/撤销 + Peel 的残留解释 + GrandPerspective 树状图。
 2. 查杀核心：YARA-X 1.25.0（含 Mach-O 规则）+ ClamAV 独立进程 + 签名二进制白名单 + 启动项/进程/网络告警。
 3. 许可边界：MIT/BSD/Apache 可带版权声明复用；GPL/AGPL 只做独立进程/CLI 调用，不把代码复制进主程序；不复制商业软件规则库。
+## 四、已落地记录（增量）
+
+- Tidymint / MangoDisk：清理默认移入系统回收站，新增“撤销上次清理”一键还原；原位置已有同名项时拒绝覆盖，跨磁盘时递归复制后删源，XDG Trash 同步清理 `.trashinfo`。Windows 通过 Shell 回收站枚举与还原动作为尽力而为，尚待真机复验。
+- Peel：清理项补充 `safe/review` 风险分级与可解释理由（已在前序提交落地）。
+- Czkawka / rmlint：大文件、目录占用、重复文件（大小 + 前缀指纹 + 完整 SHA256，保留首份）扫描已在清理页提供。
+- GrandPerspective：目录占用扫描先提供子目录体积排序，树状图可视化待接。

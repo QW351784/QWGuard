@@ -1964,7 +1964,8 @@ fn move_to_trash_in(path: &Path, trash_root: &Path) -> Result<PathBuf, String> {
 }
 
 /// 移入系统回收站（Windows 走 Shell，macOS 走 ~/.Trash，Linux 走 XDG Trash）。
-fn move_to_trash(path: &Path) -> Result<(), String> {
+/// 返回回收站内的目标路径；Windows Shell 不返回该路径，用空 PathBuf 表示。
+fn move_to_trash(path: &Path) -> Result<PathBuf, String> {
     #[cfg(windows)]
     {
         let script = r#"$ErrorActionPreference='Stop'; Add-Type -AssemblyName Microsoft.VisualBasic; $p=$env:QW_TRASH_PATH; if([System.IO.Directory]::Exists($p)){[Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($p,[Microsoft.VisualBasic.FileIO.UIOption]::OnlyErrorDialogs,[Microsoft.VisualBasic.FileIO.RecycleOption]::SendToRecycleBin)}else{[Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($p,[Microsoft.VisualBasic.FileIO.UIOption]::OnlyErrorDialogs,[Microsoft.VisualBasic.FileIO.RecycleOption]::SendToRecycleBin)}"#;
@@ -1973,7 +1974,7 @@ fn move_to_trash(path: &Path) -> Result<(), String> {
             .output()
             .map_err(|e| format!("调用回收站失败: {e}"))?;
         if out.status.success() {
-            Ok(())
+            Ok(PathBuf::new())
         } else {
             Err(format!(
                 "移入回收站失败: {}",
@@ -1988,7 +1989,8 @@ fn move_to_trash(path: &Path) -> Result<(), String> {
         fs::create_dir_all(&trash).map_err(|e| format!("创建回收站失败: {e}"))?;
         let name = path.file_name().ok_or_else(|| "路径没有文件名".to_string())?;
         let dest = unique_trash_name(&trash, name);
-        fs::rename(path, dest).map_err(|e| format!("移入回收站失败: {e}"))
+        fs::rename(path, &dest).map_err(|e| format!("移入回收站失败: {e}"))?;
+        Ok(dest)
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
@@ -1999,8 +2001,258 @@ fn move_to_trash(path: &Path) -> Result<(), String> {
                 PathBuf::from(home).join(".local/share/Trash")
             }
         };
-        move_to_trash_in(path, &trash_root).map(|_| ())
+        move_to_trash_in(path, &trash_root)
     }
+}
+
+/// 上一次“移入回收站”清理的撤销记录，用于 Tidymint/MangoDisk 式可撤销清理。
+#[derive(Serialize, serde::Deserialize, Clone, Debug)]
+struct TrashEntry {
+    original: String,
+    /// 回收站内的实际位置；Windows Shell 不暴露路径时为空。
+    #[serde(default)]
+    trashed: String,
+}
+
+#[derive(Serialize, serde::Deserialize, Default, Debug)]
+struct UndoJournal {
+    #[serde(default)]
+    created_at: u64,
+    #[serde(default)]
+    entries: Vec<TrashEntry>,
+}
+
+fn now_unix_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+#[cfg(windows)]
+fn qw_state_dir() -> Option<PathBuf> {
+    std::env::var("LOCALAPPDATA")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+        .map(|v| PathBuf::from(v).join("QWGuard"))
+}
+
+#[cfg(target_os = "macos")]
+fn qw_state_dir() -> Option<PathBuf> {
+    std::env::var("HOME")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+        .map(|v| PathBuf::from(v).join("Library/Application Support/QWGuard"))
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn qw_state_dir() -> Option<PathBuf> {
+    if let Ok(x) = std::env::var("XDG_DATA_HOME") {
+        if !x.trim().is_empty() {
+            return Some(PathBuf::from(x).join("qwguard"));
+        }
+    }
+    std::env::var("HOME")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+        .map(|v| PathBuf::from(v).join(".local/share/qwguard"))
+}
+
+fn undo_journal_path() -> Option<PathBuf> {
+    qw_state_dir().map(|d| d.join("cleanup_undo.json"))
+}
+
+fn write_undo_journal(path: &Path, entries: &[TrashEntry]) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("创建撤销记录目录失败: {e}"))?;
+    }
+    let journal = UndoJournal {
+        created_at: now_unix_secs(),
+        entries: entries.to_vec(),
+    };
+    let body = serde_json::to_string_pretty(&journal).map_err(|e| format!("序列化撤销记录失败: {e}"))?;
+    fs::write(path, body).map_err(|e| format!("写撤销记录失败: {e}"))
+}
+
+/// 还原一项：同盘 rename 优先，跨盘（如回收站在 home、文件在挂载盘）时递归复制再删源。
+#[cfg(not(windows))]
+fn move_path_within_or_across_devices(src: &Path, dst: &Path) -> std::io::Result<()> {
+    if fs::rename(src, dst).is_ok() {
+        return Ok(());
+    }
+    let meta = fs::symlink_metadata(src)?;
+    if meta.file_type().is_symlink() {
+        #[cfg(unix)]
+        {
+            let target = fs::read_link(src)?;
+            std::os::unix::fs::symlink(target, dst)?;
+            fs::remove_file(src)?;
+            return Ok(());
+        }
+        #[cfg(not(unix))]
+        {
+            return Err(std::io::Error::new(std::io::ErrorKind::Other, "不支持还原符号链接"));
+        }
+    }
+    if meta.is_dir() {
+        copy_dir_recursive(src, dst)?;
+        fs::remove_dir_all(src)?;
+    } else {
+        fs::copy(src, dst)?;
+        fs::remove_file(src)?;
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn copy_dir_recursive(src: &Path, dst: &Path) -> std::io::Result<()> {
+    fs::create_dir_all(dst)?;
+    for entry in fs::read_dir(src)? {
+        let entry = entry?;
+        let from = entry.path();
+        let to = dst.join(entry.file_name());
+        let ty = entry.file_type()?;
+        if ty.is_symlink() {
+            #[cfg(unix)]
+            {
+                let target = fs::read_link(&from)?;
+                std::os::unix::fs::symlink(target, &to)?;
+            }
+            #[cfg(not(unix))]
+            {
+                return Err(std::io::Error::new(std::io::ErrorKind::Other, "不支持复制符号链接"));
+            }
+        } else if ty.is_dir() {
+            copy_dir_recursive(&from, &to)?;
+        } else {
+            fs::copy(&from, &to)?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn restore_windows_recycle(original: &str) -> Result<(), String> {
+    let script = r#"$ErrorActionPreference='Stop'; $want=$env:QW_UNDO_PATH; $shell=New-Object -ComObject Shell.Application; $bin=$shell.Namespace(10); $hit=$null; foreach($it in $bin.Items()){ $from=$it.ExtendedProperty('System.Recycle.DeletedFrom'); if($from -and ([string]$from).TrimEnd('\') -ieq ([string]$want).TrimEnd('\')){ $hit=$it; break } }; if(-not $hit){ throw '回收站中未找到该项' }; $done=$false; try { $hit.InvokeVerb('undelete'); $done=$true } catch {}; if(-not $done){ foreach($v in $hit.Verbs()){ if($v.Name -match '还原|復原|Restore|복원'){ $v.DoIt(); $done=$true; break } } }; if(-not $done){ throw '系统未提供还原动作' }; Start-Sleep -Milliseconds 400; if(-not (Test-Path -LiteralPath $want)){ throw '还原未完成' }"#;
+    let out = crate::proc::ps(script)
+        .env("QW_UNDO_PATH", original)
+        .output()
+        .map_err(|e| format!("调用回收站还原失败: {e}"))?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err(format!(
+            "还原失败: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ))
+    }
+}
+
+/// 还原单条回收站记录；原位置已有同名项时绝不覆盖。
+fn restore_trash_entry(entry: &TrashEntry) -> Result<(), String> {
+    if is_protected(&entry.original) {
+        return Err("系统关键目录，已拒绝".into());
+    }
+    let original = Path::new(&entry.original);
+    if original.exists() {
+        return Err("原位置已存在同名项，未覆盖".into());
+    }
+    #[cfg(windows)]
+    {
+        restore_windows_recycle(&entry.original)
+    }
+    #[cfg(not(windows))]
+    {
+        if entry.trashed.is_empty() {
+            return Err("缺少回收站位置记录".into());
+        }
+        let trashed = Path::new(&entry.trashed);
+        if !trashed.exists() && fs::symlink_metadata(trashed).is_err() {
+            return Err("回收站中的文件已不存在".into());
+        }
+        if let Some(parent) = original.parent() {
+            fs::create_dir_all(parent).map_err(|e| format!("重建原目录失败: {e}"))?;
+        }
+        move_path_within_or_across_devices(trashed, original)
+            .map_err(|e| format!("还原失败: {e}"))?;
+        // XDG Trash：顺带删除对应的 .trashinfo；macOS 无元数据
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            if let (Some(files), Some(name)) = (trashed.parent(), trashed.file_name()) {
+                if files.file_name().and_then(|s| s.to_str()) == Some("files") {
+                    if let Some(root) = files.parent() {
+                        let _ = fs::remove_file(
+                            root.join("info")
+                                .join(format!("{}.trashinfo", name.to_string_lossy())),
+                        );
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// 撤销上一次移入回收站的清理。返回（成功数，逐项失败原因）；失败的条目留在记录里供重试。
+fn undo_last_cleanup_at(journal_path: &Path) -> Result<(usize, Vec<String>), String> {
+    let raw = fs::read_to_string(journal_path).map_err(|_| "没有可撤销的清理记录".to_string())?;
+    let journal: UndoJournal =
+        serde_json::from_str(&raw).map_err(|_| "清理撤销记录已损坏".to_string())?;
+    if journal.entries.is_empty() {
+        return Err("没有可撤销的清理记录".into());
+    }
+    let mut restored = 0usize;
+    let mut failed = Vec::new();
+    let mut remaining = Vec::new();
+    for entry in journal.entries.into_iter().rev() {
+        match restore_trash_entry(&entry) {
+            Ok(()) => restored += 1,
+            Err(e) => {
+                failed.push(format!("{}: {}", entry.original, e));
+                remaining.push(entry);
+            }
+        }
+    }
+    if remaining.is_empty() {
+        let _ = fs::remove_file(journal_path);
+    } else if let Err(e) = write_undo_journal(journal_path, &remaining) {
+        failed.push(format!("更新撤销记录失败: {e}"));
+    }
+    Ok((restored, failed))
+}
+
+#[no_mangle]
+pub extern "C" fn undo_last_cleanup(buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        if let Err(e) = crate::security::require_admin("还原回收站文件") {
+            return fail(buf, len, -5, &e);
+        }
+        let Some(path) = undo_journal_path() else {
+            return fail(buf, len, -3, "无法定位用户数据目录");
+        };
+        match undo_last_cleanup_at(&path) {
+            Ok((restored, failed)) => {
+                let msg = if restored == 0 {
+                    "还原失败"
+                } else if failed.is_empty() {
+                    "已还原上次清理"
+                } else {
+                    "部分还原完成"
+                };
+                ok(
+                    buf,
+                    len,
+                    msg,
+                    serde_json::json!({
+                        "restored": restored,
+                        "failed": failed,
+                        "remaining": failed.len()
+                    }),
+                )
+            }
+            Err(e) => fail(buf, len, -3, &e),
+        }
+    })
 }
 
 #[no_mangle]
@@ -2020,6 +2272,7 @@ pub extern "C" fn execute_cleanup(req: *const c_char, buf: *mut u8, len: usize) 
 
         let (mut deleted, mut freed, mut failed) = (0u64, 0u64, Vec::new());
         let use_trash = r.trash && !r.dry_run;
+        let mut trash_entries: Vec<TrashEntry> = Vec::new();
         for p in &r.paths {
             if is_protected(p) {
                 failed.push(format!("{}: 系统关键目录，已拒绝", p));
@@ -2041,16 +2294,26 @@ pub extern "C" fn execute_cleanup(req: *const c_char, buf: *mut u8, len: usize) 
                     1
                 };
                 match move_to_trash(path) {
-                    Ok(()) => {
+                    Ok(dest) => {
                         deleted += 1;
                         freed += bytes;
                         CLEAN_FILES.fetch_add(files, Ordering::Relaxed);
+                        trash_entries.push(TrashEntry {
+                            original: p.clone(),
+                            trashed: dest.to_string_lossy().to_string(),
+                        });
                     }
                     Err(e) => failed.push(format!("{}: {}", p, e)),
                 }
                 continue;
             }
             wipe(path, r.dry_run, &mut deleted, &mut freed, &mut failed);
+        }
+        let mut undo_available = false;
+        if use_trash && !trash_entries.is_empty() {
+            if let Some(journal) = undo_journal_path() {
+                undo_available = write_undo_journal(&journal, &trash_entries).is_ok();
+            }
         }
         ok(
             buf,
@@ -2067,7 +2330,8 @@ pub extern "C" fn execute_cleanup(req: *const c_char, buf: *mut u8, len: usize) 
                 "freed_bytes": freed,
                 "failed": failed,
                 "dry_run": r.dry_run,
-                "trash": use_trash
+                "trash": use_trash,
+                "undo_available": undo_available
             }),
         )
     })
@@ -6832,6 +7096,56 @@ mod tests {
         assert_eq!(std::fs::read(&dest).unwrap(), b"abc");
         assert_eq!(std::fs::read(&dest2).unwrap(), b"def");
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    #[test]
+    fn undo_last_cleanup_restores_files_and_refuses_overwrite() {
+        let base = std::env::temp_dir().join(format!("qw_undo_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let src = base.join("src");
+        fs::create_dir_all(&src).unwrap();
+        let f = src.join("a.txt");
+        fs::write(&f, b"abc").unwrap();
+        let trash = base.join("Trash");
+        let journal = base.join("qwguard/cleanup_undo.json");
+
+        let dest = move_to_trash_in(&f, &trash).unwrap();
+        write_undo_journal(
+            &journal,
+            &[TrashEntry {
+                original: f.to_string_lossy().to_string(),
+                trashed: dest.to_string_lossy().to_string(),
+            }],
+        )
+        .unwrap();
+        let (restored, failed) = undo_last_cleanup_at(&journal).unwrap();
+        assert_eq!(restored, 1);
+        assert!(failed.is_empty());
+        assert_eq!(fs::read(&f).unwrap(), b"abc");
+        assert!(!dest.exists());
+        assert!(!trash.join("info/a.txt.trashinfo").exists());
+        assert!(!journal.exists());
+
+        // 原位置已有同名项：不覆盖、记录保留、回收站副本保留
+        let dest2 = move_to_trash_in(&f, &trash).unwrap();
+        fs::write(&f, b"new").unwrap();
+        write_undo_journal(
+            &journal,
+            &[TrashEntry {
+                original: f.to_string_lossy().to_string(),
+                trashed: dest2.to_string_lossy().to_string(),
+            }],
+        )
+        .unwrap();
+        let (restored2, failed2) = undo_last_cleanup_at(&journal).unwrap();
+        assert_eq!(restored2, 0);
+        assert_eq!(failed2.len(), 1);
+        assert!(failed2[0].contains("已存在"));
+        assert_eq!(fs::read(&f).unwrap(), b"new");
+        assert!(dest2.exists());
+        assert!(journal.exists());
+        let _ = fs::remove_dir_all(&base);
     }
 
     #[test]

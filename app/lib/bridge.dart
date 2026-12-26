@@ -461,6 +461,28 @@ class Native {
     }
   }
 
+  /// 撤销上一次移入回收站的清理（还原到原位置，不覆盖已有文件）。
+  static Map<String, dynamic> undoLastCleanup() {
+    final l = lib;
+    if (l == null)
+      return {
+        'success': false,
+        'message': loadError ?? 'native library missing'
+      };
+    final f = l.lookupFunction<
+        ffi.Int32 Function(ffi.Pointer<ffi.Uint8>, ffi.Size),
+        int Function(ffi.Pointer<ffi.Uint8>, int)>('undo_last_cleanup');
+    final buf = calloc<ffi.Uint8>(16384);
+    try {
+      final ret = f(buf, 16384);
+      final text = buf.cast<ffi.Char>().cast<Utf8>().toDartString();
+      if (text.trim().isEmpty) return {'success': false, 'code': ret};
+      return NativeI18n.decode(text);
+    } finally {
+      calloc.free(buf);
+    }
+  }
+
   /// 清理范围扫描：quick / full / custom
   static Map<String, dynamic> cleanupScanMode(String mode, String path) {
     final l = lib;

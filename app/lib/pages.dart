@@ -791,6 +791,25 @@ class _CleanPageState extends State<CleanPage> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
   }
 
+  Future<void> _undoLast() async {
+    if (!await strictAuth(context, I18n.t('pClAuthUndo'))) return;
+    setState(() => _busy = true);
+    final res = Native.undoLastCleanup();
+    if (!mounted) return;
+    setState(() => _busy = false);
+    final data = res['data'];
+    if (data is Map) {
+      final restored = (data['restored'] as num?)?.toInt() ?? 0;
+      final failed = ((data['failed'] as List?) ?? const []).length;
+      setState(() => _note = I18n.ts('pClUndoDone', {
+            'n': '$restored',
+            'f': '$failed',
+          }));
+    } else {
+      setState(() => _note = res['message']?.toString());
+    }
+  }
+
   Future<void> _run({required bool dryRun}) async {
     final paths = _checked.toList();
     if (paths.isEmpty) return;
@@ -969,6 +988,15 @@ class _CleanPageState extends State<CleanPage> {
                 style: TextStyle(
                   fontSize: 12,
                   color: isDark ? Colors.white60 : Colors.black54,
+                ),
+              ),
+              const Spacer(),
+              TextButton.icon(
+                onPressed: (_scanning || _busy) ? null : _undoLast,
+                icon: const Icon(Icons.undo_rounded, size: 16),
+                label: Text(
+                  I18n.t('pClUndoLast'),
+                  style: const TextStyle(fontSize: 12),
                 ),
               ),
             ],
