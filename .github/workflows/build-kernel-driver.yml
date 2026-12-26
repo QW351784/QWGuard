@@ -55,23 +55,19 @@ jobs:
           if errorlevel 1 exit /b 1
           dir kernel\out
 
-      - name: 自签名（测试用）
+      - name: 签名驱动（EV 证书可用时正式签名，否则测试自签名）
         shell: pwsh
+        env:
+          QWGUARD_SIGN_PFX_BASE64: ${{ secrets.QWGUARD_SIGN_PFX_BASE64 }}
+          QWGUARD_SIGN_PFX_PASSWORD: ${{ secrets.QWGUARD_SIGN_PFX_PASSWORD }}
+          QWGUARD_SIGN_CROSS_CERT_B64: ${{ secrets.QWGUARD_SIGN_CROSS_CERT_B64 }}
+          QWGUARD_ELAM_PFX_BASE64: ${{ secrets.QWGUARD_ELAM_PFX_BASE64 }}
+          QWGUARD_ELAM_PFX_PASSWORD: ${{ secrets.QWGUARD_ELAM_PFX_PASSWORD }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=QWGuard Test Driver' -KeyUsage DigitalSignature -CertStoreLocation Cert:\CurrentUser\My -NotAfter (Get-Date).AddYears(3)
-          $pwd = ConvertTo-SecureString -String 'qwguard' -Force -AsPlainText
-          Export-PfxCertificate -Cert $cert -FilePath kernel\out\qwguard_test.pfx -Password $pwd | Out-Null
-          $signtool = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe' | Sort-Object FullName | Select-Object -Last 1
-          & $signtool.FullName sign /fd sha256 /f kernel\out\qwguard_test.pfx /p qwguard kernel\out\qwguard_kernel.sys
-          if ($LASTEXITCODE -ne 0) { throw 'signtool 失败' }
-          & $signtool.FullName sign /fd sha256 /f kernel\out\qwguard_test.pfx /p qwguard kernel\out\qwguard_fs.sys
-          if ($LASTEXITCODE -ne 0) { throw 'signtool fs 失败' }
-          & $signtool.FullName sign /fd sha256 /f kernel\out\qwguard_test.pfx /p qwguard kernel\out\qwguard_wfp.sys
-          if ($LASTEXITCODE -ne 0) { throw 'signtool wfp 失败' }
-          & $signtool.FullName sign /fd sha256 /f kernel\out\qwguard_test.pfx /p qwguard kernel\out\qwguard_elam.sys
-          if ($LASTEXITCODE -ne 0) { throw 'signtool elam 失败' }
+          & .\kernel\sign-drivers.ps1
           Get-AuthenticodeSignature kernel\out\qwguard_kernel.sys | Format-List Status, SignatureType, Subject
+          Get-AuthenticodeSignature kernel\out\qwguard_elam.sys | Format-List Status, SignatureType, Subject
 
       - name: 上传产物
         uses: actions/upload-artifact@v4
@@ -82,6 +78,8 @@ jobs:
             kernel/out/qwguard_fs.sys
             kernel/out/qwguard_wfp.sys
             kernel/out/qwguard_elam.sys
+            kernel/out/signing-mode.txt
+            kernel/sign-drivers.ps1
             kernel/qwguard_kernel.inf
             kernel/qwguard_fs.inf
             kernel/README.md

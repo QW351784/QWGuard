@@ -1,13 +1,21 @@
 [CmdletBinding()]
 param(
-    [string]$OutFile = ""
+    [string]$OutFile = "",
+    # 仅用于回归测试注入；生产调用不传，保持真实 WMI/D3D12 探测。
+    [scriptblock]$WmiProbe = $null,
+    [scriptblock]$D3D12Probe = $null
 )
 
 $ErrorActionPreference = "Stop"
+$script:WmiProbe = $WmiProbe
+$script:D3D12Probe = $D3D12Probe
 
 # Windows 自带的 WARP 也能创建 D3D12 设备，但无显卡的 CI/服务器上
 # Impeller 的 D3D12 后端建窗口会失败。先确认存在物理显卡，再申请设备。
 function Test-PhysicalGpuPresent {
+    if ($null -ne $script:WmiProbe) {
+        try { return (& $script:WmiProbe) } catch { return $null }
+    }
     try {
         $gpus = Get-CimInstance -ClassName Win32_VideoController -ErrorAction Stop
         foreach ($gpu in $gpus) {
@@ -28,6 +36,10 @@ function Test-PhysicalGpuPresent {
 function Test-D3D12Available {
     $gpuPresent = Test-PhysicalGpuPresent
     if ($gpuPresent -eq $false) { return $false }
+
+    if ($null -ne $script:D3D12Probe) {
+        try { return (& $script:D3D12Probe) } catch { return $null }
+    }
 
     $d3d12 = Join-Path $env:SystemRoot "System32\d3d12.dll"
     if (-not (Test-Path -LiteralPath $d3d12)) { return $false }
@@ -81,4 +93,3 @@ if ($OutFile) {
 }
 
 Write-Output $backend
-exit 0

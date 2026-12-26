@@ -21,7 +21,16 @@
 
 > 注意：用户态必须按 `CTL_CODE(0x22, 0x810..0x814, METHOD_BUFFERED, FILE_READ/WRITE_DATA)` 计算完整值，access 位位于 bit14-15，例如取事件为 `0x00226041`、下发规则为 `0x0022A044`。旧版本漏算 access 位会导致 `DeviceIoControl` 返回 `ERROR_INVALID_FUNCTION`。
 
-Windows x64 的 `build-windows.yml` / `build-windows-task4.yml` 会先在 CI 重新编译并自签名驱动，再覆盖 `native/kernel/qwguard_kernel.sys` 后编译 Rust 核心，保证嵌入 DLL 的驱动与 `kernel/qwguard_kernel.c` 同源。
+Windows x64 的 `build-windows.yml` / `build-windows-task4.yml` 会先在 CI 重新编译驱动，再由 `kernel/sign-drivers.ps1` 签名（正式 EV 证书可用时走正式签名并 `signtool verify /pa`，否则回退测试自签名），然后覆盖 `native/kernel/*.sys` 后编译 Rust 核心，保证嵌入 DLL 的驱动与 `kernel/*.c` 同源。`Build Kernel Driver` 上传 `kernel/out/signing-mode.txt` 记录本次签名模式。
+
+## 签名密钥（GitHub Actions Secrets）
+
+- `QWGUARD_SIGN_PFX_BASE64`：EV/WHQL 代码签名证书 PFX 的 Base64；`QWGUARD_SIGN_PFX_PASSWORD`：PFX 密码。
+- `QWGUARD_SIGN_CROSS_CERT_B64`：可选，交叉证书 `.cer` 的 Base64（传给 `signtool /ac`）。
+- `QWGUARD_ELAM_PFX_BASE64` / `QWGUARD_ELAM_PFX_PASSWORD`：可选，微软 ELAM 审核通过后的专用 ELAM 证书；未提供时 ELAM 沿用主签名证书，但 Secure Boot 环境正式加载仍需微软 ELAM 证书和审核。
+- `QWGUARD_SIGN_TIMESTAMP_URL`：可选，时间戳服务地址；默认 `http://timestamp.digicert.com`，设为 `none` 可关闭。
+
+未配置正式密钥时 CI 仍会自动回退 `CN=QWGuard Test Driver` 测试自签名，不会阻塞构建；测试签名不能替代 EV + WHQL/Attestation 正式分发签名。
 
 ## 安装（需要管理员 + 测试签名）
 

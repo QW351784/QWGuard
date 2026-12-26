@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - "installer/detect-render.ps1"
+      - "installer/test-render-probe.ps1"
       - ".github/workflows/test-render-probe.yml"
   workflow_dispatch:
 
@@ -20,6 +21,11 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Deterministic three-state regression
+        shell: pwsh
+        run: |
+          & .\installer\test-render-probe.ps1
 
       - name: Run render probe
         shell: pwsh

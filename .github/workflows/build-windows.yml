@@ -58,7 +58,7 @@ jobs:
         with:
           arch: x64
 
-      - name: Build & sign kernel driver (x64)
+      - name: Build kernel driver (x64)
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -86,18 +86,18 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'cl elam failed' }
           link /nologo /DRIVER /SUBSYSTEM:NATIVE /ENTRY:DriverEntry /INTEGRITYCHECK /LIBPATH:"$lib" /OUT:kernel\out\qwguard_elam.sys /VERSION:10.0 kernel\out\qwguard_elam.obj ntoskrnl.lib hal.lib BufferOverflowK.lib
           if ($LASTEXITCODE -ne 0) { throw 'link elam failed' }
-          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=QWGuard Test Driver' -KeyUsage DigitalSignature -CertStoreLocation Cert:\CurrentUser\My -NotAfter (Get-Date).AddYears(3)
-          $pwd = ConvertTo-SecureString -String 'qwguard' -Force -AsPlainText
-          Export-PfxCertificate -Cert $cert -FilePath kernel\out\qwguard_test.pfx -Password $pwd | Out-Null
-          $signtool = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe' | Sort-Object FullName | Select-Object -Last 1
-          & $signtool.FullName sign /fd sha256 /f kernel\out\qwguard_test.pfx /p qwguard kernel\out\qwguard_kernel.sys
-          if ($LASTEXITCODE -ne 0) { throw 'signtool failed' }
-          & $signtool.FullName sign /fd sha256 /f kernel\out\qwguard_test.pfx /p qwguard kernel\out\qwguard_fs.sys
-          if ($LASTEXITCODE -ne 0) { throw 'signtool fs failed' }
-          & $signtool.FullName sign /fd sha256 /f kernel\out\qwguard_test.pfx /p qwguard kernel\out\qwguard_wfp.sys
-          if ($LASTEXITCODE -ne 0) { throw 'signtool wfp failed' }
-          & $signtool.FullName sign /fd sha256 /f kernel\out\qwguard_test.pfx /p qwguard kernel\out\qwguard_elam.sys
-          if ($LASTEXITCODE -ne 0) { throw 'signtool elam failed' }
+
+      - name: Sign kernel driver (x64，EV 证书可用时正式签名，否则测试自签名)
+        shell: pwsh
+        env:
+          QWGUARD_SIGN_PFX_BASE64: ${{ secrets.QWGUARD_SIGN_PFX_BASE64 }}
+          QWGUARD_SIGN_PFX_PASSWORD: ${{ secrets.QWGUARD_SIGN_PFX_PASSWORD }}
+          QWGUARD_SIGN_CROSS_CERT_B64: ${{ secrets.QWGUARD_SIGN_CROSS_CERT_B64 }}
+          QWGUARD_ELAM_PFX_BASE64: ${{ secrets.QWGUARD_ELAM_PFX_BASE64 }}
+          QWGUARD_ELAM_PFX_PASSWORD: ${{ secrets.QWGUARD_ELAM_PFX_PASSWORD }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & .\kernel\sign-drivers.ps1
           Copy-Item kernel\out\qwguard_kernel.sys native\kernel\qwguard_kernel.sys -Force
           Copy-Item kernel\out\qwguard_fs.sys native\kernel\qwguard_fs.sys -Force
           Copy-Item kernel\out\qwguard_wfp.sys native\kernel\qwguard_wfp.sys -Force
