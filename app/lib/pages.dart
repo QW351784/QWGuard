@@ -651,7 +651,9 @@ class _CleanPageState extends State<CleanPage> {
               ? I18n.t('pClStageCustom')
               : mode == 'projects'
                   ? I18n.t('pClStageProject')
-                  : I18n.t('pClStageQuick');
+                  : mode == 'duplicates'
+                      ? I18n.t('pClStageDup')
+                      : I18n.t('pClStageQuick');
     });
     _fx.value = ScanFxData(stage: _stage);
 
@@ -725,6 +727,22 @@ class _CleanPageState extends State<CleanPage> {
         _note = res['message']?.toString();
       }
     });
+  }
+
+  void _scanScope(String mode) {
+    final typed = _cleanPath.text.trim();
+    final root = typed.isNotEmpty
+        ? typed
+        : (Platform.environment['HOME'] ??
+            Platform.environment['USERPROFILE'] ??
+            '');
+    if (root.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(I18n.t('pClPathHint'))),
+      );
+      return;
+    }
+    _cleanScan(mode: mode, path: root);
   }
 
   Future<void> _importWinapp2() async {
@@ -880,34 +898,27 @@ class _CleanPageState extends State<CleanPage> {
             ],
           ),
           const SizedBox(height: 6),
-          Row(
+          Wrap(
+            spacing: 4,
             children: [
               TextButton.icon(
                 onPressed: _scanning ? null : _importWinapp2,
                 icon: const Icon(Icons.rule_folder_rounded, size: 16),
                 label: Text(I18n.t('pClImportLabel'), style: const TextStyle(fontSize: 12)),
               ),
-              const SizedBox(width: 4),
               TextButton.icon(
                 onPressed: _scanning
                     ? null
-                    : () {
-                        final typed = _cleanPath.text.trim();
-                        final root = typed.isNotEmpty
-                            ? typed
-                            : (Platform.environment['HOME'] ??
-                                Platform.environment['USERPROFILE'] ??
-                                '');
-                        if (root.isEmpty) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text(I18n.t('pClPathHint'))),
-                          );
-                          return;
-                        }
-                        _cleanScan(mode: 'projects', path: root);
-                      },
+                    : () => _scanScope('projects'),
                 icon: const Icon(Icons.auto_awesome_rounded, size: 16),
                 label: Text(I18n.t('pClProjectJunk'), style: const TextStyle(fontSize: 12)),
+              ),
+              TextButton.icon(
+                onPressed: _scanning
+                    ? null
+                    : () => _scanScope('duplicates'),
+                icon: const Icon(Icons.copy_all_rounded, size: 16),
+                label: Text(I18n.t('pClDuplicateScan'), style: const TextStyle(fontSize: 12)),
               ),
             ],
           ),
@@ -981,6 +992,18 @@ class _CleanPageState extends State<CleanPage> {
                                               : Colors.black38,
                                         ),
                                       ),
+                                      if ((it['source'] ?? '').toString().isNotEmpty)
+                                        Text(
+                                          it['source'].toString(),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            color: isDark
+                                                ? Colors.white30
+                                                : Colors.black26,
+                                          ),
+                                        ),
                                     ],
                                   ),
                                 ),

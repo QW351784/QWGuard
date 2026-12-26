@@ -409,6 +409,9 @@ class NativeI18n {
     '错误报告': ['Error report', 'エラーレポート', '오류 보고서'],
     '崩溃转储': ['Crash dump', 'クラッシュダンプ', '크래시 덤프'],
     '用户缓存': ['User cache', 'ユーザーキャッシュ', '사용자 캐시'],
+    '重复文件扫描完成': ['Duplicate file scan completed', '重複ファイル スキャン完了', '중복 파일 검사 완료'],
+    '扫描重复文件': ['Scanning duplicate files', '重複ファイルをスキャン中', '중복 파일 검사 중'],
+    '重复文件': ['Duplicate files', '重複ファイル', '중복 파일'],
     '项目缓存扫描完成': ['Project cache scan completed', 'プロジェクト キャッシュ スキャン完了', '프로젝트 캐시 검사 완료'],
     '扫描项目缓存': ['Scanning project caches', 'プロジェクト キャッシュをスキャン中', '프로젝트 캐시 검사 중'],
     '项目缓存': ['Project cache', 'プロジェクト キャッシュ', '프로젝트 캐시'],
@@ -1015,6 +1018,7 @@ class NativeI18n {
     'label',
     'description',
     'category',
+    'source',
     'action',
     'kind',
     'hint',
@@ -1029,6 +1033,11 @@ class NativeI18n {
 
   // 动态消息模板：按正则捕获参数，再按语言拼接。
   static final List<(RegExp, List<String>)> _templates = [
+    (RegExp(r'^保留同组: (.+)$'), [
+      'Kept copy: {1}',
+      '保持コピー: {1}',
+      '보관 사본: {1}',
+    ]),
     (RegExp(r'^最多 (\d+) 个拦截 IP$'), [
       'Up to {1} blocked IPs',
       'ブロックできる IP は最大 {1} 件',

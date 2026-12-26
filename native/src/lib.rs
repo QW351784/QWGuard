@@ -1127,6 +1127,155 @@ fn project_junk_items(
     out
 }
 
+fn resolve_cleanup_root(extra: &str) -> Option<PathBuf> {
+    let raw = extra.trim();
+    let root_s = if raw.is_empty() {
+        std::env::var("HOME")
+            .or_else(|_| std::env::var("USERPROFILE"))
+            .unwrap_or_default()
+    } else {
+        cleanup_ext::expand_vars(raw).unwrap_or_else(|| raw.to_string())
+    };
+    let root = PathBuf::from(root_s);
+    root.is_dir().then_some(root)
+}
+
+fn fast_file_fingerprint(path: &Path) -> Option<String> {
+    use sha2::{Digest, Sha256};
+    let mut f = fs::File::open(path).ok()?;
+    let mut buf = vec![0u8; 64 * 1024];
+    let mut h = Sha256::new();
+    let mut total = 0usize;
+    loop {
+        let n = std::io::Read::read(&mut f, &mut buf).ok()?;
+        if n == 0 {
+            break;
+        }
+        h.update(&buf[..n]);
+        total += n;
+        if total >= 64 * 1024 {
+            break;
+        }
+    }
+    Some(format!("{:x}", h.finalize()))
+}
+
+/// 重复文件扫描：先按大小分组，再按前 64KB 指纹过滤，最后完整 SHA-256 确认；
+/// 每组保留路径排序最前的一份，其余返回并默认不勾选。
+fn duplicate_file_items(
+    root: &Path,
+    max_depth: usize,
+    max_files: usize,
+    min_size: u64,
+    max_items: usize,
+) -> Vec<(String, String, String, u64, String)> {
+    let skip_names = [
+        ".git",
+        "Library",
+        "AppData",
+        "Applications",
+        "Windows",
+        "Program Files",
+        "Program Files (x86)",
+        "System Volume Information",
+        "$RECYCLE.BIN",
+        "node_modules",
+        ".venv",
+        "venv",
+        "target",
+        ".dart_tool",
+    ];
+    let mut by_size: std::collections::HashMap<u64, Vec<PathBuf>> = std::collections::HashMap::new();
+    let mut seen = 0usize;
+    let mut stack = vec![(root.to_path_buf(), 0usize)];
+    while let Some((dir, depth)) = stack.pop() {
+        if seen >= max_files || depth > max_depth {
+            continue;
+        }
+        let Ok(rd) = fs::read_dir(&dir) else { continue };
+        let mut children = Vec::new();
+        for e in rd.flatten() {
+            let p = e.path();
+            let Ok(md) = fs::symlink_metadata(&p) else { continue };
+            if md.file_type().is_symlink() || crate::util::is_reparse(&md) {
+                continue;
+            }
+            if md.is_dir() {
+                let name = e.file_name().to_string_lossy().to_string();
+                if !skip_names.contains(&name.as_str()) && !name.starts_with('.') && depth < max_depth {
+                    children.push(p);
+                }
+                continue;
+            }
+            if md.is_file() && md.len() >= min_size && seen < max_files {
+                by_size.entry(md.len()).or_default().push(p);
+                seen += 1;
+                if seen % 256 == 0 {
+                    CLEAN_FILES.store(seen as u64, Ordering::Relaxed);
+                    if let Ok(mut g) = CLEAN_CUR.lock() {
+                        *g = "重复文件：按大小初筛".to_string();
+                    }
+                }
+            }
+        }
+        for c in children {
+            stack.push((c, depth + 1));
+        }
+    }
+
+    let mut out = Vec::new();
+    let mut size_groups: Vec<(u64, Vec<PathBuf>)> = by_size
+        .into_iter()
+        .filter(|(_, v)| v.len() >= 2)
+        .collect();
+    size_groups.sort_by(|a, b| b.0.cmp(&a.0));
+    for (size, mut files) in size_groups {
+        if out.len() >= max_items {
+            break;
+        }
+        files.sort();
+        let mut by_prefix: std::collections::HashMap<String, Vec<PathBuf>> =
+            std::collections::HashMap::new();
+        for p in files {
+            if let Some(fp) = fast_file_fingerprint(&p) {
+                by_prefix.entry(fp).or_default().push(p);
+            }
+        }
+        for (_, candidates) in by_prefix {
+            if candidates.len() < 2 || out.len() >= max_items {
+                continue;
+            }
+            let mut by_hash: std::collections::BTreeMap<String, Vec<PathBuf>> =
+                std::collections::BTreeMap::new();
+            for p in candidates {
+                if let Ok(h) = crate::engines::sha256_std(&p) {
+                    by_hash.entry(h).or_default().push(p);
+                }
+            }
+            for (hash, mut same) in by_hash {
+                if same.len() < 2 {
+                    continue;
+                }
+                same.sort();
+                let keep = same[0].clone();
+                for p in same.into_iter().skip(1) {
+                    if out.len() >= max_items {
+                        break;
+                    }
+                    out.push((
+                        format!("dup:{}:{}", &hash[..16.min(hash.len())], p.display()),
+                        "重复文件".to_string(),
+                        p.to_string_lossy().to_string(),
+                        size,
+                        format!("保留同组: {}", keep.display()),
+                    ));
+                }
+            }
+        }
+    }
+    out
+}
+
 /// 清理范围扫描：quick 内置垃圾目录 / full 全部固定盘的系统级垃圾 / custom 指定目录
 #[no_mangle]
 pub extern "C" fn cleanup_scan_mode(
@@ -1151,19 +1300,10 @@ pub extern "C" fn cleanup_scan_mode(
         // 项目缓存模式：只找带项目标记的生成目录，默认不勾选，避免误删源码。
         if mode.eq_ignore_ascii_case("projects") {
             let mut total = 0u64;
-            let raw = extra.trim();
-            let root_s = if raw.is_empty() {
-                std::env::var("HOME")
-                    .or_else(|_| std::env::var("USERPROFILE"))
-                    .unwrap_or_default()
-            } else {
-                cleanup_ext::expand_vars(raw).unwrap_or_else(|| raw.to_string())
-            };
-            let root = PathBuf::from(&root_s);
-            if root_s.is_empty() || !root.is_dir() {
+            let Some(root) = resolve_cleanup_root(extra.as_str()) else {
                 CLEAN_RUNNING.store(false, Ordering::Relaxed);
                 return fail(buf, len, -3, "目录不存在");
-            }
+            };
             if let Ok(mut g) = CLEAN_CUR.lock() {
                 *g = "扫描项目缓存".to_string();
             }
@@ -1191,6 +1331,44 @@ pub extern "C" fn cleanup_scan_mode(
                     "items": api_items,
                     "busy_apps": cleanup_ext::running_busy_apps(),
                     "scope": "项目缓存",
+                }),
+            );
+        }
+
+        // 重复文件模式：按大小+前 64KB+完整哈希确认，只返回可删副本，默认不勾选。
+        if mode.eq_ignore_ascii_case("duplicates") {
+            let Some(root) = resolve_cleanup_root(extra.as_str()) else {
+                CLEAN_RUNNING.store(false, Ordering::Relaxed);
+                return fail(buf, len, -3, "目录不存在");
+            };
+            if let Ok(mut g) = CLEAN_CUR.lock() {
+                *g = "扫描重复文件".to_string();
+            }
+            let found = duplicate_file_items(&root, 6, 12_000, 1024 * 1024, 80);
+            let mut total = 0u64;
+            let mut api_items = Vec::new();
+            for (id, category, path, bytes, source) in &found {
+                total += *bytes;
+                api_items.push(serde_json::json!({
+                    "id": id,
+                    "category": category,
+                    "path": path,
+                    "size_bytes": bytes,
+                    "default_checked": false,
+                    "source": source,
+                }));
+            }
+            CLEAN_RUNNING.store(false, Ordering::Relaxed);
+            return ok(
+                buf,
+                len,
+                "重复文件扫描完成",
+                serde_json::json!({
+                    "total_bytes": total,
+                    "files": CLEAN_FILES.load(Ordering::Relaxed),
+                    "items": api_items,
+                    "busy_apps": cleanup_ext::running_busy_apps(),
+                    "scope": "重复文件",
                 }),
             );
         }
@@ -6199,6 +6377,29 @@ mod tests {
         assert!(items.iter().any(|(_, c, p, _, _)| c == "Python 虚拟环境"
             && (p.ends_with("py-project/.venv") || p.ends_with("py-project\\.venv"))));
         assert!(!items.iter().any(|(_, _, p, _, _)| p.contains("not-a-project")));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn duplicate_file_items_keep_first_and_skip_same_size_different_content() {
+        let root = std::env::temp_dir().join(format!(
+            "qw_duplicate_test_{}_{}",
+            std::process::id(),
+            crate::util::now_millis()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("sub")).unwrap();
+        fs::write(root.join("a.bin"), "hello world").unwrap();
+        fs::write(root.join("sub").join("b.bin"), "hello world").unwrap();
+        fs::write(root.join("c.bin"), "HELLO WORLD").unwrap();
+
+        let items = duplicate_file_items(&root, 5, 100, 4, 10);
+        assert_eq!(items.len(), 1);
+        let (_, category, path, bytes, source) = &items[0];
+        assert_eq!(category, "重复文件");
+        assert_eq!(*bytes, 11);
+        assert!(path.ends_with("sub/b.bin") || path.ends_with("sub\\b.bin"));
+        assert!(source.contains("a.bin"));
         let _ = fs::remove_dir_all(&root);
     }
 
