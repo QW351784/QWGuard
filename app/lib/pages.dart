@@ -653,7 +653,9 @@ class _CleanPageState extends State<CleanPage> {
                   ? I18n.t('pClStageProject')
                   : mode == 'duplicates'
                       ? I18n.t('pClStageDup')
-                      : I18n.t('pClStageQuick');
+                      : mode == 'bigfiles'
+                          ? I18n.t('pClStageBig')
+                          : I18n.t('pClStageQuick');
     });
     _fx.value = ScanFxData(stage: _stage);
 
@@ -919,6 +921,13 @@ class _CleanPageState extends State<CleanPage> {
                     : () => _scanScope('duplicates'),
                 icon: const Icon(Icons.copy_all_rounded, size: 16),
                 label: Text(I18n.t('pClDuplicateScan'), style: const TextStyle(fontSize: 12)),
+              ),
+              TextButton.icon(
+                onPressed: _scanning
+                    ? null
+                    : () => _scanScope('bigfiles'),
+                icon: const Icon(Icons.zoom_out_map_rounded, size: 16),
+                label: Text(I18n.t('pClBigScan'), style: const TextStyle(fontSize: 12)),
               ),
             ],
           ),

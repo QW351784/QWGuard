@@ -698,6 +698,9 @@ fn cleanup_risk_for(id: &str, default_checked: bool) -> (&'static str, &'static 
     if id.starts_with("dup:") {
         return ("review", "重复文件，确认保留副本后再删除");
     }
+    if id.starts_with("big:") {
+        return ("review", "大文件，删除前请确认用途");
+    }
     if id.starts_with("winapp2:") {
         return ("review", "导入规则，按规则匹配");
     }
@@ -1303,6 +1306,56 @@ fn duplicate_file_items(
 }
 
 /// 清理范围扫描：quick 内置垃圾目录 / full 全部固定盘的系统级垃圾 / custom 指定目录
+/// 大文件扫描：列出目录内最大的文件（>= min_bytes），默认不勾选，只做定位参考。
+fn big_file_items(root: &Path, min_bytes: u64, limit: usize) -> Vec<(String, String, String, u64, String)> {
+    let mut out = Vec::new();
+    let mut stack = vec![root.to_path_buf()];
+    let mut seen_files = 0usize;
+    while let Some(dir) = stack.pop() {
+        if seen_files > 60_000 || out.len() >= limit * 4 {
+            break;
+        }
+        let Ok(rd) = std::fs::read_dir(&dir) else { continue };
+        for ent in rd.flatten() {
+            let p = ent.path();
+            let Ok(ft) = ent.file_type() else { continue };
+            if ft.is_symlink() {
+                continue;
+            }
+            if ft.is_dir() {
+                let name = ent.file_name().to_string_lossy().to_string();
+                if name.starts_with('.') || matches!(name.as_str(), "node_modules" | "target" | "AppData" | "Windows" | "System32") {
+                    continue;
+                }
+                if stack.len() < 64 {
+                    stack.push(p);
+                }
+                continue;
+            }
+            if !ft.is_file() {
+                continue;
+            }
+            seen_files += 1;
+            let Ok(md) = ent.metadata() else { continue };
+            let b = md.len();
+            if b >= min_bytes {
+                let path = p.to_string_lossy().to_string();
+                let mb = b as f64 / (1024.0 * 1024.0);
+                out.push((
+                    format!("big:{}", path),
+                    "大文件".to_string(),
+                    path.clone(),
+                    b,
+                    format!("体积 {:.1} MB，确认用途后再清理", mb),
+                ));
+            }
+        }
+    }
+    out.sort_by(|a, b| b.3.cmp(&a.3));
+    out.truncate(limit);
+    out
+}
+
 #[no_mangle]
 pub extern "C" fn cleanup_scan_mode(
     mode: *const c_char,
@@ -1359,6 +1412,46 @@ pub extern "C" fn cleanup_scan_mode(
                     "items": api_items,
                     "busy_apps": cleanup_ext::running_busy_apps(),
                     "scope": "项目缓存",
+                }),
+            );
+        }
+
+        // 大文件模式：只列出最大的文件，默认不勾选，由用户确认用途。
+        if mode.eq_ignore_ascii_case("bigfiles") {
+            let Some(root) = resolve_cleanup_root(extra.as_str()) else {
+                CLEAN_RUNNING.store(false, Ordering::Relaxed);
+                return fail(buf, len, -3, "目录不存在");
+            };
+            if let Ok(mut g) = CLEAN_CUR.lock() {
+                *g = "扫描大文件".to_string();
+            }
+            let found = big_file_items(&root, 50 * 1024 * 1024, 50);
+            let mut total = 0u64;
+            let mut api_items = Vec::new();
+            for (id, category, path, bytes, source) in &found {
+                total += *bytes;
+                api_items.push(serde_json::json!({
+                    "id": id,
+                    "category": category,
+                    "path": path,
+                    "size_bytes": bytes,
+                    "default_checked": false,
+                    "source": source,
+                    "risk": "review",
+                    "reason": "大文件，删除前请确认用途",
+                }));
+            }
+            CLEAN_RUNNING.store(false, Ordering::Relaxed);
+            return ok(
+                buf,
+                len,
+                "大文件扫描完成",
+                serde_json::json!({
+                    "total_bytes": total,
+                    "files": api_items.len(),
+                    "items": api_items,
+                    "busy_apps": cleanup_ext::running_busy_apps(),
+                    "scope": "大文件",
                 }),
             );
         }
@@ -6426,6 +6519,21 @@ mod tests {
             && (p.ends_with("py-project/.venv") || p.ends_with("py-project\\.venv"))));
         assert!(!items.iter().any(|(_, _, p, _, _)| p.contains("not-a-project")));
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn big_file_items_returns_largest_first_and_respects_threshold() {
+        let dir = std::env::temp_dir().join(format!("qw_big_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("a.bin"), vec![1u8; 128]).unwrap();
+        std::fs::write(dir.join("b.bin"), vec![1u8; 512]).unwrap();
+        std::fs::write(dir.join("c.bin"), vec![1u8; 64]).unwrap();
+        let got = big_file_items(&dir, 100, 10);
+        assert_eq!(got.len(), 2);
+        assert!(got[0].2.ends_with("b.bin"));
+        assert!(got[1].2.ends_with("a.bin"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -409,6 +409,7 @@ class NativeI18n {
     '错误报告': ['Error report', 'エラーレポート', '오류 보고서'],
     '崩溃转储': ['Crash dump', 'クラッシュダンプ', '크래시 덤프'],
     '用户缓存': ['User cache', 'ユーザーキャッシュ', '사용자 캐시'],
+    '大文件，删除前请确认用途': ['Large file; confirm its purpose before deleting', '大きいファイル。削除前に用途を確認してください', '큰 파일이므로 삭제 전에 용도를 확인하세요'],
     '系统/应用可再生成的缓存与日志': ['Regenerable system/app caches and logs', 'システム/アプリが再生成できるキャッシュとログ', '시스템/앱이 다시 생성할 수 있는 캐시와 로그'],
     '含用户可恢复内容或重建成本高，默认不勾选': ['Contains recoverable user data or is expensive to rebuild; unchecked by default', 'ユーザーが復元できる内容を含むか再作成コストが高いため、既定ではチェックしません', '사용자가 복구할 수 있는 내용이 있거나 재생성 비용이 높아 기본적으로 선택하지 않음'],
     '项目生成目录，删除后需重新安装依赖/构建': ['Generated project directory; dependencies/build must be regenerated after deletion', 'プロジェクト生成ディレクトリ。削除後は依存関係/ビルドの再実行が必要です', '프로젝트 생성 디렉터리이며 삭제 후 의존성 설치/빌드를 다시 해야 함'],
