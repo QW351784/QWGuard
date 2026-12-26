@@ -3943,7 +3943,7 @@ class _ToolsPageState extends State<ToolsPage> {
     (I18n.t('文件粉碎机'), Icons.delete_forever_rounded, I18n.t('先解除占用，再随机多遍覆写'), I18n.t('磁盘与文件')),
     (I18n.t('弹窗拦截'), Icons.block_rounded, I18n.t('识别广告弹窗，一键关闭'), I18n.t('网络与安全')),
     (I18n.t('断网修复'), Icons.wifi_off_rounded, I18n.t('重置 Winsock / TCP-IP / DNS / 代理'), I18n.t('网络与安全')),
-    (I18n.t('漏洞扫描'), Icons.bug_report_rounded, I18n.t('检查补丁 / 防火墙 / UAC / SMBv1 等风险'), I18n.t('网络与安全')),
+    (I18n.t('漏洞扫描'), Icons.bug_report_rounded, I18n.t('检查补丁 / 防火墙 / 加密 / 权限等风险'), I18n.t('网络与安全')),
     (I18n.t('感染型病毒专杀'), Icons.healing_rounded, I18n.t('检测 PE 附加覆盖层并备份修复'), I18n.t('网络与安全')),
     (I18n.t('DNS 优化'), Icons.dns_rounded, I18n.t('切换自动 / 阿里 / DNSPod / 114 DNS，刷新缓存'), I18n.t('网络与安全')),
     (I18n.t('自动垃圾清理'), Icons.auto_delete_rounded, I18n.t('一键统计并清理临时文件、缓存和错误报告'), I18n.t('磁盘与文件')),

@@ -496,6 +496,50 @@ $res | ConvertTo-Json -Compress -Depth 4
 
 /// 漏洞/安全基线扫描：系统构建与补丁时间、SMBv1、UAC、防火墙、Guest 账户、
 /// 远程桌面、自动更新、Defender 实时防护等。只读扫描，不修改系统。
+/// 把跨平台防御体检结果转换成漏洞扫描的统一格式，供 Linux/macOS 使用。
+fn summarize_defense_vuln(audit: &serde_json::Value) -> (String, serde_json::Value) {
+    let checks = audit.get("checks").and_then(|x| x.as_array()).cloned().unwrap_or_default();
+    let mut items = Vec::new();
+    let (mut pass, mut warn, mut fail) = (0u32, 0u32, 0u32);
+    for c in &checks {
+        let status = c.get("status").and_then(|x| x.as_str()).unwrap_or("unknown");
+        match status {
+            "pass" => pass += 1,
+            "warn" => warn += 1,
+            "fail" => fail += 1,
+            _ => {}
+        }
+        items.push(json!({
+            "id": c.get("id").and_then(|x| x.as_str()).unwrap_or(""),
+            "name": c.get("name").and_then(|x| x.as_str()).unwrap_or(""),
+            "status": status,
+            "severity": c.get("severity").and_then(|x| x.as_str()).unwrap_or("low"),
+            "detail": c.get("detail").and_then(|x| x.as_str()).unwrap_or(""),
+            "recommendation": c.get("recommendation").and_then(|x| x.as_str()).unwrap_or(""),
+        }));
+    }
+    let total = (pass + warn + fail).max(1);
+    let score = audit
+        .get("score")
+        .and_then(|x| x.as_u64())
+        .unwrap_or(((pass as f64 * 100.0 / total as f64).round()) as u64);
+    let msg = if fail > 0 {
+        "发现高危漏洞/风险项".to_string()
+    } else if warn > 0 {
+        "发现可加固项".to_string()
+    } else {
+        "未发现明显漏洞".to_string()
+    };
+    let data = json!({
+        "score": score, "pass": pass, "warn": warn, "fail": fail,
+        "unknown": audit.get("unknown").and_then(|x| x.as_u64()).unwrap_or(0),
+        "platform": audit.get("platform").cloned().unwrap_or_else(|| json!(std::env::consts::OS)),
+        "items": items,
+        "note": audit.get("note").cloned().unwrap_or_else(|| json!("只读体检，不会修改系统设置")),
+    });
+    (msg, data)
+}
+
 #[no_mangle]
 pub extern "C" fn vuln_scan(buf: *mut u8, len: usize) -> i32 {
     crate::ffi_guard!(buf, len, {
@@ -572,7 +616,8 @@ try {
         }
         #[cfg(not(windows))]
         {
-            fail(buf, len, -3, "漏洞扫描当前仅支持 Windows")
+            let (msg, data) = summarize_defense_vuln(&crate::defense::audit());
+            ok(buf, len, &msg, data)
         }
     })
 }
@@ -2069,6 +2114,43 @@ pub extern "C" fn os_version(buf: *mut u8, len: usize) -> i32 {
             }),
         )
     })
+}
+
+#[cfg(test)]
+mod tests_vuln_summary {
+    use super::summarize_defense_vuln;
+    use serde_json::json;
+
+    #[test]
+    fn defense_audit_maps_to_vuln_scan_shape() {
+        let audit = json!({
+            "score": 55,
+            "unknown": 1,
+            "platform": "linux",
+            "note": "只读体检",
+            "checks": [
+                {"id":"aslr","name":"ASLR","status":"pass","severity":"medium","detail":"2","recommendation":"保持"},
+                {"id":"ptrace_scope","name":"ptrace","status":"warn","severity":"medium","detail":"0","recommendation":"设为 1"},
+                {"id":"firewall","name":"防火墙","status":"fail","severity":"high","detail":"未开启","recommendation":"开启"}
+            ]
+        });
+        let (msg, data) = summarize_defense_vuln(&audit);
+        assert_eq!(msg, "发现高危漏洞/风险项");
+        assert_eq!(data["score"], 55);
+        assert_eq!(data["pass"], 1);
+        assert_eq!(data["warn"], 1);
+        assert_eq!(data["fail"], 1);
+        assert_eq!(data["platform"], "linux");
+        assert_eq!(data["items"][2]["recommendation"], "开启");
+    }
+
+    #[test]
+    fn clean_defense_audit_reports_no_obvious_risk() {
+        let audit = json!({"score": 100, "checks": [{"id":"a","name":"A","status":"pass"}]});
+        let (msg, data) = summarize_defense_vuln(&audit);
+        assert_eq!(msg, "未发现明显漏洞");
+        assert_eq!(data["items"][0]["severity"], "low");
+    }
 }
 
 #[cfg(test)]
