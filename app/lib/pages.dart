@@ -622,6 +622,7 @@ class _CleanPageState extends State<CleanPage> {
   final Set<String> _checked = {};
   bool _scanning = false;
   bool _busy = false;
+  bool _trash = true;
   String? _note;
   String _stage = I18n.t('pClScanStage');
   final TextEditingController _cleanPath = TextEditingController();
@@ -818,18 +819,26 @@ class _CleanPageState extends State<CleanPage> {
     }
 
     setState(() => _busy = true);
-    final res = Native.executeCleanup(paths, dryRun: dryRun);
+    final res = Native.executeCleanup(paths, dryRun: dryRun, trash: _trash);
     if (!mounted) return;
     setState(() => _busy = false);
     final data = res['data'];
     if (data is Map) {
       final freed = data['freed_bytes'] ?? 0;
       final n = data['deleted_files'] ?? 0;
+      final movedToTrash = data['trash'] == true;
       setState(
-        () => _note = I18n.ts(dryRun ? 'pClDryRun' : 'pClDoneRun', {
-          'n': '$n',
-          'size': _size(freed as num),
-        }),
+        () => _note = I18n.ts(
+          dryRun
+              ? 'pClDryRun'
+              : movedToTrash
+                  ? 'pClTrashDone'
+                  : 'pClDoneRun',
+          {
+            'n': '$n',
+            'size': _size(freed as num),
+          },
+        ),
       );
       if (!dryRun) _scan();
     } else {
@@ -940,7 +949,31 @@ class _CleanPageState extends State<CleanPage> {
               ),
             ],
           ),
-          const SizedBox(height: 10),
+          Row(
+            children: [
+              SizedBox(
+                width: 26,
+                height: 26,
+                child: Checkbox(
+                  value: _trash,
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  visualDensity: VisualDensity.compact,
+                  onChanged: (_scanning || _busy)
+                      ? null
+                      : (v) => setState(() => _trash = v ?? true),
+                ),
+              ),
+              const SizedBox(width: 2),
+              Text(
+                I18n.t('pClTrashFirst'),
+                style: TextStyle(
+                  fontSize: 12,
+                  color: isDark ? Colors.white60 : Colors.black54,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
           Expanded(
             child: _scanning
                 ? Center(child: ScanFxLive(data: _fx, size: 180))

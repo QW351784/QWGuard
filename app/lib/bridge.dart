@@ -436,7 +436,7 @@ class Native {
       _callBuf('scan_cleanup') ?? <String, dynamic>{};
 
   static Map<String, dynamic> executeCleanup(List<String> paths,
-      {bool dryRun = true}) {
+      {bool dryRun = true, bool trash = true}) {
     final l = lib;
     if (l == null)
       return {
@@ -448,7 +448,7 @@ class Native {
             ffi.Pointer<ffi.Char>, ffi.Pointer<ffi.Uint8>, ffi.Size),
         int Function(ffi.Pointer<ffi.Char>, ffi.Pointer<ffi.Uint8>,
             int)>('execute_cleanup');
-    final cstr = jsonEncode({'paths': paths, 'dry_run': dryRun}).toNativeUtf8();
+    final cstr = jsonEncode({'paths': paths, 'dry_run': dryRun, 'trash': trash}).toNativeUtf8();
     final buf = calloc<ffi.Uint8>(8192);
     try {
       final ret = f(cstr.cast(), buf, 8192);

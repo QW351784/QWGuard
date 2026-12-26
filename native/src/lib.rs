@@ -1828,6 +1828,13 @@ struct CleanReq {
     paths: Vec<String>,
     #[serde(default)]
     dry_run: bool,
+    /// 默认优先移入回收站；显式传 false 才永久删除。
+    #[serde(default = "default_true")]
+    trash: bool,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 pub(crate) fn wipe(
@@ -1864,6 +1871,138 @@ pub(crate) fn is_protected(p: &str) -> bool {
     crate::util::is_protected(Path::new(p))
 }
 
+/// 目录或文件的占用体积（只统计不修改）。
+fn cleanup_path_bytes(path: &Path) -> u64 {
+    let Ok(md) = fs::symlink_metadata(path) else { return 0 };
+    if md.is_file() {
+        md.len()
+    } else if md.is_dir() {
+        let (mut f, mut b) = (0u64, 0u64);
+        walk_stat(path, &mut f, &mut b, 0);
+        b
+    } else {
+        0
+    }
+}
+
+fn unique_trash_name(dir: &Path, name: &std::ffi::OsStr) -> PathBuf {
+    let base = name.to_string_lossy().to_string();
+    let mut cand = dir.join(&base);
+    let mut i = 1u32;
+    while cand.exists() {
+        cand = dir.join(format!("{base}.{i}"));
+        i += 1;
+    }
+    cand
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn percent_encode_trash_path(p: &str) -> String {
+    let mut out = String::new();
+    for &b in p.as_bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'/' | b'-' | b'_' | b'.' | b'~') {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{:02X}", b));
+        }
+    }
+    out
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn format_utc_datetime(secs: u64) -> String {
+    let days = (secs / 86400) as i64;
+    let rem = secs % 86400;
+    let z = days + 719468;
+    let era = if z >= 0 { z } else { z - 146096 } / 146097;
+    let doe = z - era * 146097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = if m <= 2 { y + 1 } else { y };
+    format!(
+        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}",
+        y,
+        m,
+        d,
+        rem / 3600,
+        (rem % 3600) / 60,
+        rem % 60
+    )
+}
+
+/// Linux/XDG 回收站：先移动文件，再写 .trashinfo；失败时回滚移动。
+#[cfg(all(unix, not(target_os = "macos")))]
+fn move_to_trash_in(path: &Path, trash_root: &Path) -> Result<PathBuf, String> {
+    let files = trash_root.join("files");
+    let info = trash_root.join("info");
+    fs::create_dir_all(&files).map_err(|e| format!("创建回收站失败: {e}"))?;
+    fs::create_dir_all(&info).map_err(|e| format!("创建回收站失败: {e}"))?;
+    let name = path.file_name().ok_or_else(|| "路径没有文件名".to_string())?;
+    let dest = unique_trash_name(&files, name);
+    let dest_name = dest.file_name().unwrap_or(name);
+    let info_path = info.join(format!("{}.trashinfo", dest_name.to_string_lossy()));
+    let abs = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let body = format!(
+        "[Trash Info]\nPath={}\nDeletionDate={}\n",
+        percent_encode_trash_path(&abs.to_string_lossy()),
+        format_utc_datetime(now)
+    );
+    fs::rename(path, &dest).map_err(|e| format!("移入回收站失败: {e}"))?;
+    if let Err(e) = fs::write(&info_path, body) {
+        let _ = fs::rename(&dest, path);
+        return Err(format!("写回收站信息失败: {e}"));
+    }
+    Ok(dest)
+}
+
+/// 移入系统回收站（Windows 走 Shell，macOS 走 ~/.Trash，Linux 走 XDG Trash）。
+fn move_to_trash(path: &Path) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        let script = r#"$ErrorActionPreference='Stop'; Add-Type -AssemblyName Microsoft.VisualBasic; $p=$env:QW_TRASH_PATH; if([System.IO.Directory]::Exists($p)){[Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($p,[Microsoft.VisualBasic.FileIO.UIOption]::OnlyErrorDialogs,[Microsoft.VisualBasic.FileIO.RecycleOption]::SendToRecycleBin)}else{[Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($p,[Microsoft.VisualBasic.FileIO.UIOption]::OnlyErrorDialogs,[Microsoft.VisualBasic.FileIO.RecycleOption]::SendToRecycleBin)}"#;
+        let out = crate::proc::ps(script)
+            .env("QW_TRASH_PATH", path)
+            .output()
+            .map_err(|e| format!("调用回收站失败: {e}"))?;
+        if out.status.success() {
+            Ok(())
+        } else {
+            Err(format!(
+                "移入回收站失败: {}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            ))
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let home = std::env::var("HOME").map_err(|_| "读取 HOME 失败".to_string())?;
+        let trash = PathBuf::from(home).join(".Trash");
+        fs::create_dir_all(&trash).map_err(|e| format!("创建回收站失败: {e}"))?;
+        let name = path.file_name().ok_or_else(|| "路径没有文件名".to_string())?;
+        let dest = unique_trash_name(&trash, name);
+        fs::rename(path, dest).map_err(|e| format!("移入回收站失败: {e}"))
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let trash_root = match std::env::var("XDG_DATA_HOME") {
+            Ok(x) if !x.trim().is_empty() => PathBuf::from(x).join("Trash"),
+            _ => {
+                let home = std::env::var("HOME").map_err(|_| "读取 HOME 失败".to_string())?;
+                PathBuf::from(home).join(".local/share/Trash")
+            }
+        };
+        move_to_trash_in(path, &trash_root).map(|_| ())
+    }
+}
+
 #[no_mangle]
 pub extern "C" fn execute_cleanup(req: *const c_char, buf: *mut u8, len: usize) -> i32 {
     crate::ffi_guard!(buf, len, {
@@ -1880,24 +2019,46 @@ pub extern "C" fn execute_cleanup(req: *const c_char, buf: *mut u8, len: usize) 
         }
 
         let (mut deleted, mut freed, mut failed) = (0u64, 0u64, Vec::new());
+        let use_trash = r.trash && !r.dry_run;
         for p in &r.paths {
             if is_protected(p) {
                 failed.push(format!("{}: 系统关键目录，已拒绝", p));
                 continue;
             }
-            wipe(
-                Path::new(p),
-                r.dry_run,
-                &mut deleted,
-                &mut freed,
-                &mut failed,
-            );
+            let path = Path::new(p);
+            if use_trash {
+                if !path.exists() {
+                    failed.push(format!("{}: 不存在", p));
+                    continue;
+                }
+                let bytes = cleanup_path_bytes(path);
+                let files = if path.is_dir() {
+                    let mut f = 0u64;
+                    let mut b = 0u64;
+                    walk_stat(path, &mut f, &mut b, 0);
+                    f
+                } else {
+                    1
+                };
+                match move_to_trash(path) {
+                    Ok(()) => {
+                        deleted += 1;
+                        freed += bytes;
+                        CLEAN_FILES.fetch_add(files, Ordering::Relaxed);
+                    }
+                    Err(e) => failed.push(format!("{}: {}", p, e)),
+                }
+                continue;
+            }
+            wipe(path, r.dry_run, &mut deleted, &mut freed, &mut failed);
         }
         ok(
             buf,
             len,
             if r.dry_run {
                 "预演完成（未删除）"
+            } else if use_trash {
+                "已移入回收站"
             } else {
                 "清理完成"
             },
@@ -1905,7 +2066,8 @@ pub extern "C" fn execute_cleanup(req: *const c_char, buf: *mut u8, len: usize) 
                 "deleted_files": deleted,
                 "freed_bytes": freed,
                 "failed": failed,
-                "dry_run": r.dry_run
+                "dry_run": r.dry_run,
+                "trash": use_trash
             }),
         )
     })
@@ -6645,6 +6807,31 @@ mod tests {
         assert!(path.ends_with("sub/b.bin") || path.ends_with("sub\\b.bin"));
         assert!(source.contains("a.bin"));
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    #[test]
+    fn xdg_trash_moves_file_and_writes_info() {
+        let base = std::env::temp_dir().join(format!("qw_trash_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let src = base.join("src");
+        std::fs::create_dir_all(&src).unwrap();
+        let f = src.join("a b.txt");
+        std::fs::write(&f, b"abc").unwrap();
+        let trash = base.join("Trash");
+        let dest = move_to_trash_in(&f, &trash).unwrap();
+        assert!(!f.exists());
+        assert_eq!(std::fs::read(&dest).unwrap(), b"abc");
+        let info = std::fs::read_to_string(trash.join("info/a b.txt.trashinfo")).unwrap();
+        assert!(info.contains("Path=/"));
+        assert!(info.contains("DeletionDate="));
+        // 重名再放一次，不能覆盖前一份
+        std::fs::write(&f, b"def").unwrap();
+        let dest2 = move_to_trash_in(&f, &trash).unwrap();
+        assert_ne!(dest, dest2);
+        assert_eq!(std::fs::read(&dest).unwrap(), b"abc");
+        assert_eq!(std::fs::read(&dest2).unwrap(), b"def");
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]
