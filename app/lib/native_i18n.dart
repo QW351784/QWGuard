@@ -1049,6 +1049,12 @@ class NativeI18n {
     '网关地址不合法': ['Invalid gateway address', 'ゲートウェイアドレスが無効です', '게이트웨이 주소가 유효하지 않습니다'],
     '未找到要清理的项目，请重新扫描': ['No items selected to clean; rescan and try again', '清掃する項目が見つかりません。再スキャンしてください', '정리할 항목을 찾지 못했습니다. 다시 검사하세요'],
     '备份 .reg 失败，未删除': ['Failed to back up the .reg file; nothing was deleted', '.reg のバックアップに失敗したため削除しませんでした', '.reg 백업에 실패하여 삭제하지 않았습니다'],
+    '启动项指向的程序不存在': ['Program pointed to by startup entry does not exist', 'スタートアップ項目が指すプログラムが存在しません', '시작 항목이 가리키는 프로그램이 없습니다'],
+    'App Paths 指向的路径不存在': ['Path pointed to by App Paths does not exist', 'App Paths が指すパスが存在しません', 'App Paths가 가리키는 경로가 없습니다'],
+    'DNS 解析超时': ['DNS lookup timed out', 'DNS 解決がタイムアウトしました', 'DNS 조회 시간 초과'],
+    '未解析到地址': ['No address resolved', 'アドレスを解決できませんでした', '주소를 확인하지 못했습니다'],
+    '没有解析到地址': ['No address resolved', 'アドレスを解決できませんでした', '주소를 확인하지 못했습니다'],
+    '无法连接': ['Unable to connect', '接続できません', '연결할 수 없습니다'],
   };
 
   static const Set<String> _translatableFields = {
@@ -2460,6 +2466,13 @@ class NativeI18n {
       'レジストリの読み取りに失敗しました：{1}',
       '레지스트리 읽기 실패: {1}',
     ]),
+    (RegExp(r'^调用 reg 失败：(.+)$'), [
+      'Failed to call reg: {1}', 'reg の呼び出しに失敗しました：{1}', 'reg 호출 실패: {1}',
+    ]),
+    (RegExp(r'^地址无效：(.+)$'), [
+      'Invalid address: {1}', 'アドレスが無効です：{1}', '주소가 유효하지 않습니다: {1}',
+    ]),
+
   ];
 
 static String tr(String s) {

@@ -201,6 +201,11 @@ void main() {
     '目标主机格式无效': {'en': 'Invalid target host format', 'ja': '対象ホストの形式が無効です', 'ko': '대상 호스트 형식이 유효하지 않습니다'},
     '端口必须在 1-65535 之间': {'en': 'Port must be between 1 and 65535', 'ja': 'ポートは 1～65535 の範囲で指定してください', 'ko': '포트는 1-65535 사이여야 합니다'},
     '备份 .reg 失败，未删除': {'en': 'Failed to back up the .reg file; nothing was deleted', 'ja': '.reg のバックアップに失敗したため削除しませんでした', 'ko': '.reg 백업에 실패하여 삭제하지 않았습니다'},
+    '启动项指向的程序不存在': {'en': 'Program pointed to by startup entry does not exist', 'ja': 'スタートアップ項目が指すプログラムが存在しません', 'ko': '시작 항목이 가리키는 프로그램이 없습니다'},
+    'App Paths 指向的路径不存在': {'en': 'Path pointed to by App Paths does not exist', 'ja': 'App Paths が指すパスが存在しません', 'ko': 'App Paths가 가리키는 경로가 없습니다'},
+    'DNS 解析超时': {'en': 'DNS lookup timed out', 'ja': 'DNS 解決がタイムアウトしました', 'ko': 'DNS 조회 시간 초과'},
+    '调用 reg 失败：exit 5': {'en': 'Failed to call reg: exit 5', 'ja': 'reg の呼び出しに失敗しました：exit 5', 'ko': 'reg 호출 실패: exit 5'},
+    '地址无效：1.2.3.4:443': {'en': 'Invalid address: 1.2.3.4:443', 'ja': 'アドレスが無効です：1.2.3.4:443', 'ko': '주소가 유효하지 않습니다: 1.2.3.4:443'},
   };
   for (final lang in ['en', 'ja', 'ko']) {
     I18n.lang = lang;

@@ -5,7 +5,7 @@
 - 语言：简体中文 `zh`、繁体中文 `hant`（2635 字 OpenCC s2tw 字符映射）、英文 `en`、日文 `ja`、韩文 `ko`。
 - `app/lib/i18n.dart`：
   - 原有语义 key 表 `_zh/_en/_ja/_ko` 保留；
-  - 新增 `// >>> MORE_I18N_BEGIN` 至 `// <<< MORE_I18N_END` 区间，生成 `_moreZh/_moreEn/_moreJa/_moreKo` 四张表（当前 1106 条）；
+  - 新增 `// >>> MORE_I18N_BEGIN` 至 `// <<< MORE_I18N_END` 区间，生成 `_moreZh/_moreEn/_moreJa/_moreKo` 四张表（当前 1189 条）；
   - `I18n.t(key)` 先查 `_more*` 再查原表；`I18n.ts(key, {vars})` 支持 `{name}` 占位符，用于拼接动态文案；
   - ja/ko 已逐条翻译全部界面词条；仅语言中立项（OK/Mica、DNS 地址、UAC/TPM 等技术标签、占位符模板）保留英文。
 - `app/lib/pages.dart` / `main.dart`：界面字面量直接以中文原文作为 key 调用 `I18n.t`，动态文案使用 `I18n.ts` 占位符模板。
@@ -30,5 +30,11 @@
 - 工具合集 PowerShell 脚本正文仍输出中文标签，由展示层替换；后续脚本若新增中文标签需同步补 `I18n` 词条；
 - 语言选择器保留各语言原生名称；
 - Rust 后端返回的 `message/detail/note/error` 已在 FFI JSON 解码入口接入 `NativeI18n`：962 条静态失败/成功/字段标签消息与 265 条动态正则模板（路径、错误详情、数量等参数）已支持 en/ja/ko，繁体走字符映射；剩余未覆盖的动态拼接消息仍会回退中文，需继续补齐；
-- 日语/韩语 1106 条词条已全部完成，后续新增词条需同步补齐 ja/ko，避免回退英文；
+- 日语/韩语 1189 条词条已全部完成，后续新增词条需同步补齐 ja/ko，避免回退英文；
 - 完成后重新打包 Windows 安装器并做五语言冒烟验证。
+
+## 2026-12-26 更新：五个工具入口多语言
+
+- `pages.dart` 新增启动项管理、进程管理、磁盘分析、注册表清理、网络诊断五个工具页，共新增 56 条界面词条并同步补齐英/日/韩，`check_i18n.py` 验证 1189 条词条四语 key 与占位符一致、日韩无英文回退。
+- `native_i18n.dart` 新增 24 条静态消息与 9 条动态模板（注册表扫描/清理、启动项开关、进程结束、磁盘与网络诊断）；`test_native_i18n.dart` 增补 16 组后端与动态占位符回归，共 31 组后端用例通过。
+- 新增纯 Dart `app/tool/test_treemap.dart`（磁盘分析树状图布局回归），并接入 `verify_fast.py` 与 `build-multiplatform.yml` 的 linux-x64 校验步骤；CI 同时新增 `cargo test --lib --locked`。
