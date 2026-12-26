@@ -704,6 +704,12 @@ fn cleanup_risk_for(id: &str, default_checked: bool) -> (&'static str, &'static 
     if id.starts_with("dir:") {
         return ("review", "目录占用信息，清理前请进入目录确认内容");
     }
+    if id.starts_with("empty:") {
+        return ("review", "空目录，删除前请确认无需保留");
+    }
+    if id.starts_with("badlink:") {
+        return ("review", "失效的符号链接，指向的目标不存在");
+    }
     if id.starts_with("winapp2:") {
         return ("review", "导入规则，按规则匹配");
     }
@@ -1389,6 +1395,107 @@ fn big_file_items(root: &Path, min_bytes: u64, limit: usize) -> Vec<(String, Str
     out
 }
 
+/// 空目录扫描（Czkawka / rmlint 思路）：不跟随符号链接、不进入隐藏目录和系统/依赖目录。
+fn empty_dir_items(root: &Path, max_depth: usize, max_items: usize) -> Vec<(String, String, String, u64, String)> {
+    let skip_names = [
+        ".git", "Library", "AppData", "Windows", "System32", "Program Files",
+        "Program Files (x86)", "Applications", "System Volume Information",
+        "$RECYCLE.BIN", "node_modules", "target", ".venv", "venv",
+    ];
+    let mut out = Vec::new();
+    let mut stack = vec![(root.to_path_buf(), 0usize)];
+    while let Some((dir, depth)) = stack.pop() {
+        if depth > max_depth || out.len() >= max_items {
+            continue;
+        }
+        let Ok(rd) = fs::read_dir(&dir) else { continue };
+        let mut entry_count = 0usize;
+        let mut child_dirs = Vec::new();
+        for e in rd.flatten() {
+            entry_count += 1;
+            let p = e.path();
+            let Ok(md) = fs::symlink_metadata(&p) else { continue };
+            if md.file_type().is_symlink() || crate::util::is_reparse(&md) || !md.is_dir() {
+                continue;
+            }
+            let name = e.file_name().to_string_lossy().to_string();
+            if skip_names.contains(&name.as_str()) || name.starts_with('.') {
+                continue;
+            }
+            if depth < max_depth && child_dirs.len() < 2000 {
+                child_dirs.push(p);
+            }
+        }
+        if entry_count == 0 && dir != root {
+            let path = dir.to_string_lossy().to_string();
+            out.push((
+                format!("empty:{}", path),
+                "空目录".to_string(),
+                path,
+                0,
+                "空目录，删除前请确认无需保留".to_string(),
+            ));
+            if out.len() >= max_items {
+                break;
+            }
+        }
+        for c in child_dirs {
+            stack.push((c, depth + 1));
+        }
+    }
+    out.sort_by(|a, b| a.2.cmp(&b.2));
+    out
+}
+
+/// 失效符号链接扫描：只报告目标不存在的链接，不跟随、不进入链接指向的位置。
+fn broken_link_items(root: &Path, max_depth: usize, max_items: usize) -> Vec<(String, String, String, u64, String)> {
+    let skip_names = [
+        ".git", "Library", "AppData", "Windows", "System32", "Program Files",
+        "Program Files (x86)", "Applications", "System Volume Information",
+        "$RECYCLE.BIN", "node_modules", "target", ".venv", "venv",
+    ];
+    let mut out = Vec::new();
+    let mut stack = vec![(root.to_path_buf(), 0usize)];
+    while let Some((dir, depth)) = stack.pop() {
+        if depth > max_depth || out.len() >= max_items {
+            continue;
+        }
+        let Ok(rd) = fs::read_dir(&dir) else { continue };
+        for e in rd.flatten() {
+            let p = e.path();
+            let Ok(md) = fs::symlink_metadata(&p) else { continue };
+            if md.file_type().is_symlink() {
+                if fs::metadata(&p).is_err() && out.len() < max_items {
+                    let path = p.to_string_lossy().to_string();
+                    let target = fs::read_link(&p)
+                        .map(|t| t.to_string_lossy().to_string())
+                        .unwrap_or_else(|_| "未知目标".to_string());
+                    out.push((
+                        format!("badlink:{}", path),
+                        "失效链接".to_string(),
+                        path,
+                        0,
+                        format!("指向的目标不存在: {}", target),
+                    ));
+                }
+                continue;
+            }
+            if crate::util::is_reparse(&md) || !md.is_dir() || depth >= max_depth {
+                continue;
+            }
+            let name = e.file_name().to_string_lossy().to_string();
+            if skip_names.contains(&name.as_str()) || name.starts_with('.') {
+                continue;
+            }
+            if stack.len() < 2000 {
+                stack.push((p, depth + 1));
+            }
+        }
+    }
+    out.sort_by(|a, b| a.2.cmp(&b.2));
+    out
+}
+
 #[no_mangle]
 pub extern "C" fn cleanup_scan_mode(
     mode: *const c_char,
@@ -1485,6 +1592,86 @@ pub extern "C" fn cleanup_scan_mode(
                     "items": api_items,
                     "busy_apps": cleanup_ext::running_busy_apps(),
                     "scope": "目录占用",
+                }),
+            );
+        }
+
+        // 空目录模式：列出真正的空目录，默认不勾选。
+        if mode.eq_ignore_ascii_case("emptydirs") {
+            let Some(root) = resolve_cleanup_root(extra.as_str()) else {
+                CLEAN_RUNNING.store(false, Ordering::Relaxed);
+                return fail(buf, len, -3, "目录不存在");
+            };
+            if let Ok(mut g) = CLEAN_CUR.lock() {
+                *g = "扫描空目录".to_string();
+            }
+            let found = empty_dir_items(&root, 8, 200);
+            let api_items: Vec<serde_json::Value> = found
+                .iter()
+                .map(|(id, category, path, bytes, source)| {
+                    serde_json::json!({
+                        "id": id,
+                        "category": category,
+                        "path": path,
+                        "size_bytes": bytes,
+                        "default_checked": false,
+                        "source": source,
+                        "risk": "review",
+                        "reason": "空目录，删除前请确认无需保留",
+                    })
+                })
+                .collect();
+            CLEAN_RUNNING.store(false, Ordering::Relaxed);
+            return ok(
+                buf,
+                len,
+                "空目录扫描完成",
+                serde_json::json!({
+                    "total_bytes": 0,
+                    "files": api_items.len(),
+                    "items": api_items,
+                    "busy_apps": cleanup_ext::running_busy_apps(),
+                    "scope": "空目录",
+                }),
+            );
+        }
+
+        // 失效链接模式：只列出目标不存在的符号链接，默认不勾选。
+        if mode.eq_ignore_ascii_case("badlinks") {
+            let Some(root) = resolve_cleanup_root(extra.as_str()) else {
+                CLEAN_RUNNING.store(false, Ordering::Relaxed);
+                return fail(buf, len, -3, "目录不存在");
+            };
+            if let Ok(mut g) = CLEAN_CUR.lock() {
+                *g = "扫描失效链接".to_string();
+            }
+            let found = broken_link_items(&root, 8, 200);
+            let api_items: Vec<serde_json::Value> = found
+                .iter()
+                .map(|(id, category, path, bytes, source)| {
+                    serde_json::json!({
+                        "id": id,
+                        "category": category,
+                        "path": path,
+                        "size_bytes": bytes,
+                        "default_checked": false,
+                        "source": source,
+                        "risk": "review",
+                        "reason": "失效的符号链接，指向的目标不存在",
+                    })
+                })
+                .collect();
+            CLEAN_RUNNING.store(false, Ordering::Relaxed);
+            return ok(
+                buf,
+                len,
+                "失效链接扫描完成",
+                serde_json::json!({
+                    "total_bytes": 0,
+                    "files": api_items.len(),
+                    "items": api_items,
+                    "busy_apps": cleanup_ext::running_busy_apps(),
+                    "scope": "失效链接",
                 }),
             );
         }
@@ -1849,6 +2036,27 @@ pub(crate) fn wipe(
         return;
     };
     if meta.file_type().is_symlink() || crate::util::is_reparse(&meta) {
+        // 只删除符号链接本身，绝不跟随到目标；Windows 目录符号链接要用 remove_dir。
+        if crate::util::is_reparse(&meta) && !meta.file_type().is_symlink() {
+            return;
+        }
+        if dry {
+            *deleted += 1;
+            return;
+        }
+        #[cfg(windows)]
+        let ok = if fs::metadata(path).map(|m| m.is_dir()).unwrap_or(false) {
+            fs::remove_dir(path).is_ok()
+        } else {
+            fs::remove_file(path).is_ok()
+        };
+        #[cfg(not(windows))]
+        let ok = fs::remove_file(path).is_ok();
+        if ok {
+            *deleted += 1;
+        } else {
+            failed.push(format!("{}: 删除链接失败", path.display()));
+        }
         return;
     }
     if meta.is_file() {
@@ -1860,9 +2068,21 @@ pub(crate) fn wipe(
         }
         return;
     }
-    if let Ok(rd) = fs::read_dir(path) {
-        for e in rd.flatten() {
-            wipe(&e.path(), dry, deleted, freed, failed);
+    if meta.is_dir() {
+        if let Ok(rd) = fs::read_dir(path) {
+            for e in rd.flatten() {
+                wipe(&e.path(), dry, deleted, freed, failed);
+            }
+        }
+        if dry {
+            return;
+        }
+        match fs::remove_dir(path) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::DirectoryNotEmpty => {
+                failed.push(format!("{}: 目录内仍有未删除项", path.display()));
+            }
+            Err(e) => failed.push(format!("{}: 删除目录失败: {e}", path.display())),
         }
     }
 }
@@ -7096,6 +7316,65 @@ mod tests {
         assert_eq!(std::fs::read(&dest).unwrap(), b"abc");
         assert_eq!(std::fs::read(&dest2).unwrap(), b"def");
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn empty_dir_items_finds_only_truly_empty_non_hidden_dirs() {
+        let root = std::env::temp_dir().join(format!("qw_empty_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("empty")).unwrap();
+        fs::create_dir_all(root.join("full")).unwrap();
+        fs::write(root.join("full/a.txt"), b"x").unwrap();
+        fs::create_dir_all(root.join("parent/child_empty")).unwrap();
+        fs::create_dir_all(root.join(".hidden_empty")).unwrap();
+        fs::create_dir_all(root.join("node_modules/empty_inside_dep")).unwrap();
+        let got = empty_dir_items(&root, 8, 100);
+        let names: Vec<String> = got
+            .iter()
+            .map(|(_, _, p, _, _)| Path::new(p).file_name().unwrap().to_string_lossy().to_string())
+            .collect();
+        assert_eq!(names, vec!["empty".to_string(), "child_empty".to_string()]);
+        assert!(got.iter().all(|(id, _, _, _, _)| id.starts_with("empty:")));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn broken_link_items_reports_only_dangling_links() {
+        let root = std::env::temp_dir().join(format!("qw_badlink_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("sub")).unwrap();
+        let target = root.join("target.txt");
+        fs::write(&target, b"ok").unwrap();
+        std::os::unix::fs::symlink(&target, root.join("good")).unwrap();
+        std::os::unix::fs::symlink(root.join("missing.txt"), root.join("sub/bad")).unwrap();
+        let got = broken_link_items(&root, 8, 100);
+        assert_eq!(got.len(), 1);
+        assert!(got[0].2.ends_with("sub/bad"));
+        assert!(got[0].0.starts_with("badlink:"));
+        assert!(got[0].4.contains("missing.txt"));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn wipe_removes_directories_and_symlinks_without_following() {
+        let base = std::env::temp_dir().join(format!("qw_wipe_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let dir = base.join("cleanme");
+        let outside = base.join("outside.txt");
+        fs::create_dir_all(dir.join("sub")).unwrap();
+        fs::write(dir.join("sub/a.bin"), b"12345").unwrap();
+        fs::write(&outside, b"keep").unwrap();
+        std::os::unix::fs::symlink(&outside, dir.join("link")).unwrap();
+        let (mut deleted, mut freed, mut failed) = (0u64, 0u64, Vec::new());
+        wipe(&dir, false, &mut deleted, &mut freed, &mut failed);
+        assert!(!dir.exists(), "目录本身也要被删除");
+        assert!(outside.exists(), "不能跟随符号链接删除目标");
+        assert_eq!(fs::read(&outside).unwrap(), b"keep");
+        assert!(failed.is_empty(), "failed: {failed:?}");
+        assert_eq!(freed, 5);
+        let _ = fs::remove_dir_all(&base);
     }
 
     #[cfg(all(unix, not(target_os = "macos")))]

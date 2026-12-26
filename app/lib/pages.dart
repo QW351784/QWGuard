@@ -658,7 +658,11 @@ class _CleanPageState extends State<CleanPage> {
                           ? I18n.t('pClStageBig')
                           : mode == 'tree'
                               ? I18n.t('pClStageTree')
-                              : I18n.t('pClStageQuick');
+                              : mode == 'emptydirs'
+                                  ? I18n.t('pClStageEmpty')
+                                  : mode == 'badlinks'
+                                      ? I18n.t('pClStageBadLink')
+                                      : I18n.t('pClStageQuick');
     });
     _fx.value = ScanFxData(stage: _stage);
 
@@ -965,6 +969,20 @@ class _CleanPageState extends State<CleanPage> {
                     : () => _scanScope('tree'),
                 icon: const Icon(Icons.account_tree_rounded, size: 16),
                 label: Text(I18n.t('pClTreeScan'), style: const TextStyle(fontSize: 12)),
+              ),
+              TextButton.icon(
+                onPressed: _scanning
+                    ? null
+                    : () => _scanScope('emptydirs'),
+                icon: const Icon(Icons.folder_delete_rounded, size: 16),
+                label: Text(I18n.t('pClEmptyScan'), style: const TextStyle(fontSize: 12)),
+              ),
+              TextButton.icon(
+                onPressed: _scanning
+                    ? null
+                    : () => _scanScope('badlinks'),
+                icon: const Icon(Icons.link_off_rounded, size: 16),
+                label: Text(I18n.t('pClBadLinkScan'), style: const TextStyle(fontSize: 12)),
               ),
             ],
           ),
