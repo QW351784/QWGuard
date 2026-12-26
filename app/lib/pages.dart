@@ -655,7 +655,9 @@ class _CleanPageState extends State<CleanPage> {
                       ? I18n.t('pClStageDup')
                       : mode == 'bigfiles'
                           ? I18n.t('pClStageBig')
-                          : I18n.t('pClStageQuick');
+                          : mode == 'tree'
+                              ? I18n.t('pClStageTree')
+                              : I18n.t('pClStageQuick');
     });
     _fx.value = ScanFxData(stage: _stage);
 
@@ -928,6 +930,13 @@ class _CleanPageState extends State<CleanPage> {
                     : () => _scanScope('bigfiles'),
                 icon: const Icon(Icons.zoom_out_map_rounded, size: 16),
                 label: Text(I18n.t('pClBigScan'), style: const TextStyle(fontSize: 12)),
+              ),
+              TextButton.icon(
+                onPressed: _scanning
+                    ? null
+                    : () => _scanScope('tree'),
+                icon: const Icon(Icons.account_tree_rounded, size: 16),
+                label: Text(I18n.t('pClTreeScan'), style: const TextStyle(fontSize: 12)),
               ),
             ],
           ),

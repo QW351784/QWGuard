@@ -701,6 +701,9 @@ fn cleanup_risk_for(id: &str, default_checked: bool) -> (&'static str, &'static 
     if id.starts_with("big:") {
         return ("review", "大文件，删除前请确认用途");
     }
+    if id.starts_with("dir:") {
+        return ("review", "目录占用信息，清理前请进入目录确认内容");
+    }
     if id.starts_with("winapp2:") {
         return ("review", "导入规则，按规则匹配");
     }
@@ -1306,6 +1309,36 @@ fn duplicate_file_items(
 }
 
 /// 清理范围扫描：quick 内置垃圾目录 / full 全部固定盘的系统级垃圾 / custom 指定目录
+/// 目录占用扫描：统计一级子目录体积并排序，方便定位“空间去哪了”。
+fn dir_usage_items(root: &Path, min_bytes: u64, limit: usize) -> Vec<(String, String, String, u64, String)> {
+    let mut out = Vec::new();
+    let Ok(rd) = std::fs::read_dir(root) else { return out };
+    for ent in rd.flatten() {
+        let p = ent.path();
+        let Ok(md) = std::fs::symlink_metadata(&p) else { continue };
+        if md.file_type().is_symlink() || !md.is_dir() {
+            continue;
+        }
+        let mut files = 0u64;
+        let mut bytes = 0u64;
+        walk_stat(&p, &mut files, &mut bytes, 0);
+        if bytes < min_bytes {
+            continue;
+        }
+        let path = p.to_string_lossy().to_string();
+        out.push((
+            format!("dir:{}", path),
+            "目录占用".to_string(),
+            path.clone(),
+            bytes,
+            format!("{} 个文件，{:.1} MB", files, bytes as f64 / (1024.0 * 1024.0)),
+        ));
+    }
+    out.sort_by(|a, b| b.3.cmp(&a.3));
+    out.truncate(limit);
+    out
+}
+
 /// 大文件扫描：列出目录内最大的文件（>= min_bytes），默认不勾选，只做定位参考。
 fn big_file_items(root: &Path, min_bytes: u64, limit: usize) -> Vec<(String, String, String, u64, String)> {
     let mut out = Vec::new();
@@ -1412,6 +1445,46 @@ pub extern "C" fn cleanup_scan_mode(
                     "items": api_items,
                     "busy_apps": cleanup_ext::running_busy_apps(),
                     "scope": "项目缓存",
+                }),
+            );
+        }
+
+        // 目录占用模式：列出指定目录下最占空间的一级子目录，默认不勾选。
+        if mode.eq_ignore_ascii_case("tree") {
+            let Some(root) = resolve_cleanup_root(extra.as_str()) else {
+                CLEAN_RUNNING.store(false, Ordering::Relaxed);
+                return fail(buf, len, -3, "目录不存在");
+            };
+            if let Ok(mut g) = CLEAN_CUR.lock() {
+                *g = "统计目录占用".to_string();
+            }
+            let found = dir_usage_items(&root, 20 * 1024 * 1024, 30);
+            let mut total = 0u64;
+            let mut api_items = Vec::new();
+            for (id, category, path, bytes, source) in &found {
+                total += *bytes;
+                api_items.push(serde_json::json!({
+                    "id": id,
+                    "category": category,
+                    "path": path,
+                    "size_bytes": bytes,
+                    "default_checked": false,
+                    "source": source,
+                    "risk": "review",
+                    "reason": "目录占用信息，清理前请进入目录确认内容",
+                }));
+            }
+            CLEAN_RUNNING.store(false, Ordering::Relaxed);
+            return ok(
+                buf,
+                len,
+                "目录占用扫描完成",
+                serde_json::json!({
+                    "total_bytes": total,
+                    "files": CLEAN_FILES.load(Ordering::Relaxed),
+                    "items": api_items,
+                    "busy_apps": cleanup_ext::running_busy_apps(),
+                    "scope": "目录占用",
                 }),
             );
         }
@@ -6519,6 +6592,21 @@ mod tests {
             && (p.ends_with("py-project/.venv") || p.ends_with("py-project\\.venv"))));
         assert!(!items.iter().any(|(_, _, p, _, _)| p.contains("not-a-project")));
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn dir_usage_items_lists_large_child_dirs_only() {
+        let dir = std::env::temp_dir().join(format!("qw_tree_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("large")).unwrap();
+        std::fs::create_dir_all(dir.join("small")).unwrap();
+        std::fs::write(dir.join("large/big.bin"), vec![1u8; 2048]).unwrap();
+        std::fs::write(dir.join("small/tiny.bin"), vec![1u8; 8]).unwrap();
+        let got = dir_usage_items(&dir, 1000, 10);
+        assert_eq!(got.len(), 1);
+        assert!(got[0].2.ends_with("large"));
+        assert_eq!(got[0].3, 2048);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

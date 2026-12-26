@@ -409,6 +409,7 @@ class NativeI18n {
     '错误报告': ['Error report', 'エラーレポート', '오류 보고서'],
     '崩溃转储': ['Crash dump', 'クラッシュダンプ', '크래시 덤프'],
     '用户缓存': ['User cache', 'ユーザーキャッシュ', '사용자 캐시'],
+    '目录占用信息，清理前请进入目录确认内容': ['Folder usage info; open the folder to confirm contents before cleaning', 'フォルダー容量情報。掃除前にフォルダー内を確認してください', '폴더 용량 정보이므로 정리 전에 폴더 내용을 확인하세요'],
     '大文件，删除前请确认用途': ['Large file; confirm its purpose before deleting', '大きいファイル。削除前に用途を確認してください', '큰 파일이므로 삭제 전에 용도를 확인하세요'],
     '系统/应用可再生成的缓存与日志': ['Regenerable system/app caches and logs', 'システム/アプリが再生成できるキャッシュとログ', '시스템/앱이 다시 생성할 수 있는 캐시와 로그'],
     '含用户可恢复内容或重建成本高，默认不勾选': ['Contains recoverable user data or is expensive to rebuild; unchecked by default', 'ユーザーが復元できる内容を含むか再作成コストが高いため、既定ではチェックしません', '사용자가 복구할 수 있는 내용이 있거나 재생성 비용이 높아 기본적으로 선택하지 않음'],
