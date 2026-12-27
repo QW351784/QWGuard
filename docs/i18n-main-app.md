@@ -45,4 +45,4 @@
 
 
 ## 2026-12-27 更新：HVM 内核能力探测文案
-- 新增 HVM 阶段七 HVM 内核能力探测、VMCS 明细、启动规划（VMXON/VMCS 区域、EPT 恒等映射、根模式状态）、VMX 控制位、完整 VMCS 状态预置自检及受控 VMLAUNCH/VM-exit 自检状态/确认文案，四语共 1216 条词条；`tools/check_i18n.py` 通过。
+- 新增 HVM 阶段七、阶段八 HVM 内核能力探测、VMCS 明细、启动规划（VMXON/VMCS 区域、EPT 恒等映射、根模式状态）、VMX 控制位、完整 VMCS 状态预置自检、受控 VMLAUNCH/VM-exit 及退出分发自检状态/确认文案，四语共 1222 条词条；`tools/check_i18n.py` 通过。

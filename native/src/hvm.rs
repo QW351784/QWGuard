@@ -201,11 +201,12 @@ pub fn configure(_req: &str) -> Result<Value, String> {
     Err("硬件虚拟化加固（VBS/HVCI）仅支持 Windows".to_string())
 }
 
-// ================= 自研 HVM 驱动（\\.\QWGuardHvm，阶段七） =================
+// ================= 自研 HVM 驱动（\\.\QWGuardHvm，阶段八） =================
 // 与 kernel/qwguard_hvm.c 配套：能力探测 + VMX 启动规划 + 阶段六 VMCS 全量预置自检
-// + 阶段七管理员显式触发的受控 VMLAUNCH（顾客机只执行 VMCALL，真实 VM-exit 后清理）。
+// + 阶段七管理员显式触发的受控 VMLAUNCH + 阶段八受控 VM-exit 分发（客户机先执行
+// CPUID 触发退出，处理函数推进 RIP 后 VMRESUME 返回客户机，再 VMCALL 退出并清理）。
 // 默认加载不执行 VMXON/VMLAUNCH，不持久驻留根模式；结构体必须与内核一致：
-// CAPS=64B，DETAILS=192B，PLAN=200B，SELFTEST=240B，LAUNCH=208B。
+// CAPS=64B，DETAILS=192B，PLAN=200B，SELFTEST=240B，LAUNCH=208B，DISPATCH=256B。
 #[cfg(windows)]
 const QW_HVM_IOCTL_GET_CAPS: u32 = 0x0022_6140;
 #[cfg(windows)]
@@ -224,6 +225,12 @@ const QW_HVM_IOCTL_GET_LAUNCH: u32 = 0x0022_6154;
 const QW_HVM_IOCTL_RUN_LAUNCH: u32 = 0x0022_A158;
 #[cfg(windows)]
 const QW_HVM_LAUNCH_MAGIC: u64 = 0x5157_4C41_554E_4348;
+#[cfg(windows)]
+const QW_HVM_IOCTL_GET_DISPATCH: u32 = 0x0022_615C;
+#[cfg(windows)]
+const QW_HVM_IOCTL_RUN_DISPATCH: u32 = 0x0022_A160;
+#[cfg(windows)]
+const QW_HVM_DISPATCH_MAGIC: u64 = 0x5157_4449_5350_4154;
 
 #[cfg(windows)]
 const QW_HVM_F_VMX_MSR_VALID: u64 = 1 << 0;
@@ -377,6 +384,77 @@ struct QwHvmSelftest {
     guest_efer: u64,
     host_efer: u64,
     vmentry_prepared: u64,
+}
+
+#[cfg(windows)]
+const QW_HVM_DP_F_LAUNCHED: u64 = 1 << 0;
+#[cfg(windows)]
+const QW_HVM_DP_F_EXIT_CPUID: u64 = 1 << 1;
+#[cfg(windows)]
+const QW_HVM_DP_F_VMXOFF_DONE: u64 = 1 << 2;
+#[cfg(windows)]
+const QW_HVM_DP_F_CR4_RESTORED: u64 = 1 << 3;
+#[cfg(windows)]
+const QW_HVM_DP_F_NOT_READY: u64 = 1 << 4;
+#[cfg(windows)]
+const QW_HVM_DP_F_VMXE_ALREADY_SET: u64 = 1 << 5;
+#[cfg(windows)]
+const QW_HVM_DP_F_THREAD_FAILED: u64 = 1 << 6;
+#[cfg(windows)]
+const QW_HVM_DP_F_CLEANUP_OK: u64 = 1 << 7;
+#[cfg(windows)]
+const QW_HVM_DP_F_EXIT_VMCALL: u64 = 1 << 8;
+#[cfg(windows)]
+const QW_HVM_DP_F_EXCEPTION_EXIT: u64 = 1 << 9;
+#[cfg(windows)]
+const QW_HVM_DP_F_FAIL_VMLAUNCH: u64 = 1 << 10;
+#[cfg(windows)]
+const QW_HVM_DP_F_FAIL_VMRESUME: u64 = 1 << 11;
+#[cfg(windows)]
+const QW_HVM_DP_F_TIMEOUT: u64 = 1 << 12;
+#[cfg(windows)]
+const QW_HVM_DP_F_ENTRY_FAILURE: u64 = 1 << 13;
+#[cfg(windows)]
+const QW_HVM_DP_F_EPT_VIOLATION: u64 = 1 << 14;
+#[cfg(windows)]
+const QW_HVM_DP_F_VMCS_FAULT: u64 = 1 << 15;
+#[cfg(windows)]
+const QW_HVM_DP_F_UNEXPECTED_EXIT: u64 = 1 << 16;
+
+#[cfg(windows)]
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct QwHvmDispatch {
+    version: u64,
+    stage: u64,
+    attempted: u64,
+    launched: u64,
+    success: u64,
+    last_step: u64,
+    vmxon_rc: u64,
+    vmclear_rc: u64,
+    vmptrld_rc: u64,
+    vm_launch_rc: u64,
+    vm_resume_rc: u64,
+    vm_instruction_error: u64,
+    exit_count: u64,
+    exits_handled: u64,
+    first_exit_reason: u64,
+    last_exit_reason: u64,
+    reason_bitmap: u64,
+    last_qualification: u64,
+    last_intr_info: u64,
+    last_guest_rip: u64,
+    last_guest_rsp: u64,
+    guest_cr0: u64,
+    guest_cr4: u64,
+    cr4_before: u64,
+    cr4_after: u64,
+    fields_written: u64,
+    fields_verified: u64,
+    failed_field: u64,
+    flags: u64,
+    reserved: [u64; 3],
 }
 
 #[cfg(windows)]
@@ -547,6 +625,28 @@ fn read_launch_raw() -> Option<QwHvmLaunch> {
     None
 }
 
+#[cfg(windows)]
+fn read_dispatch_raw() -> Option<QwHvmDispatch> {
+    if let Ok(h) = crate::kdrv::open_named("QWGuardHvm") {
+        let mut dp = QwHvmDispatch::default();
+        let r = unsafe {
+            crate::kdrv::ioctl(
+                h,
+                QW_HVM_IOCTL_GET_DISPATCH,
+                std::ptr::null_mut(),
+                0,
+                &mut dp as *mut QwHvmDispatch as *mut core::ffi::c_void,
+                std::mem::size_of::<QwHvmDispatch>() as u32,
+            )
+        };
+        crate::kdrv::close(h);
+        if r.is_ok() {
+            return Some(dp);
+        }
+    }
+    None
+}
+
 pub fn kernel_status() -> Value {
     let file = kernel_driver_path();
     let installed = std::path::Path::new(&file).exists();
@@ -554,8 +654,8 @@ pub fn kernel_status() -> Value {
         "available": false,
         "file_installed": installed,
         "driver_file": file,
-        "stage": 7,
-        "mode": "hvm-launch-plan",
+        "stage": 8,
+        "mode": "hvm-exit-dispatch",
         "vendor": 0,
         "vendor_name": "",
         "hypervisor_present": false,
@@ -586,9 +686,9 @@ pub fn kernel_status() -> Value {
         "ept_invvpid": false,
         "ept_wb": false,
         "note": if installed {
-            "HVM 驱动文件已安装；阶段七支持管理员显式触发的受控 VMLAUNCH/VM-exit 自检（客户机仅 VMCALL 后退出清理），默认加载不执行 VMXON/VMLAUNCH"
+            "HVM 驱动文件已安装；阶段八支持管理员显式触发的受控 VM-exit 分发自检（CPUID 退出分发后 VMRESUME，再由 VMCALL 退出并清理），默认加载不执行 VMXON/VMLAUNCH"
         } else {
-            "HVM 驱动未安装（阶段七：受控 VMLAUNCH 单次自检入口，仍非持久根模式完整核晶 HVM 替代）"
+            "HVM 驱动未安装（阶段八：受控 VM-exit 分发入口，仍非持久根模式完整核晶 HVM 替代）"
         },
     });
     let plan_defaults = json!({
@@ -711,6 +811,44 @@ pub fn kernel_status() -> Value {
         "launch_cleanup_ok": false
     });
     if let (Some(o), Some(d)) = (out.as_object_mut(), launch_defaults.as_object()) {
+        for (k, v) in d {
+            o.insert(k.clone(), v.clone());
+        }
+    }
+    let dispatch_defaults = json!({
+        "dispatch_available": false,
+        "dispatch_attempted": false,
+        "dispatch_launched": false,
+        "dispatch_success": false,
+        "dispatch_last_step": 0,
+        "dispatch_flags": 0,
+        "dispatch_vmxon_rc": 0,
+        "dispatch_vmclear_rc": 0,
+        "dispatch_vmptrld_rc": 0,
+        "dispatch_vm_launch_rc": 0,
+        "dispatch_vm_resume_rc": 0,
+        "dispatch_vm_instruction_error": 0,
+        "dispatch_exit_count": 0,
+        "dispatch_exits_handled": 0,
+        "dispatch_first_exit_reason": 0,
+        "dispatch_last_exit_reason": 0,
+        "dispatch_reason_bitmap": 0,
+        "dispatch_last_qualification": 0,
+        "dispatch_last_intr_info": 0,
+        "dispatch_last_guest_rip": 0,
+        "dispatch_last_guest_rsp": 0,
+        "dispatch_guest_cr0": 0,
+        "dispatch_guest_cr4": 0,
+        "dispatch_cr4_before": 0,
+        "dispatch_cr4_after": 0,
+        "dispatch_fields_written": 0,
+        "dispatch_fields_verified": 0,
+        "dispatch_failed_field": 0,
+        "dispatch_cpuid_exit": false,
+        "dispatch_vmcall_exit": false,
+        "dispatch_cleanup_ok": false
+    });
+    if let (Some(o), Some(d)) = (out.as_object_mut(), dispatch_defaults.as_object()) {
         for (k, v) in d {
             o.insert(k.clone(), v.clone());
         }
@@ -920,6 +1058,51 @@ pub fn kernel_status() -> Value {
                         }));
                     }
                 }
+                // 阶段八：读取最近一次受控 VM-exit 分发结果。
+                if let Some(dp) = read_dispatch_raw() {
+                    let f = dp.flags;
+                    if let Some(o) = out.as_object_mut() {
+                        o.insert("stage".into(), json!(dp.stage));
+                        o.insert("dispatch_available".into(), json!(true));
+                        o.insert("dispatch_attempted".into(), json!(dp.attempted != 0));
+                        o.insert("dispatch_launched".into(), json!(dp.launched != 0));
+                        o.insert("dispatch_success".into(), json!(dp.success != 0));
+                        o.insert("dispatch_last_step".into(), json!(dp.last_step));
+                        o.insert("dispatch_flags".into(), json!(f));
+                        o.insert("dispatch_vmxon_rc".into(), json!(dp.vmxon_rc));
+                        o.insert("dispatch_vmclear_rc".into(), json!(dp.vmclear_rc));
+                        o.insert("dispatch_vmptrld_rc".into(), json!(dp.vmptrld_rc));
+                        o.insert("dispatch_vm_launch_rc".into(), json!(dp.vm_launch_rc));
+                        o.insert("dispatch_vm_resume_rc".into(), json!(dp.vm_resume_rc));
+                        o.insert("dispatch_vm_instruction_error".into(), json!(dp.vm_instruction_error));
+                        o.insert("dispatch_exit_count".into(), json!(dp.exit_count));
+                        o.insert("dispatch_exits_handled".into(), json!(dp.exits_handled));
+                        o.insert("dispatch_first_exit_reason".into(), json!(dp.first_exit_reason));
+                        o.insert("dispatch_last_exit_reason".into(), json!(dp.last_exit_reason));
+                        o.insert("dispatch_reason_bitmap".into(), json!(dp.reason_bitmap));
+                        o.insert("dispatch_last_qualification".into(), json!(dp.last_qualification));
+                        o.insert("dispatch_last_intr_info".into(), json!(dp.last_intr_info));
+                        o.insert("dispatch_last_guest_rip".into(), json!(dp.last_guest_rip));
+                        o.insert("dispatch_last_guest_rsp".into(), json!(dp.last_guest_rsp));
+                        o.insert("dispatch_guest_cr0".into(), json!(dp.guest_cr0));
+                        o.insert("dispatch_guest_cr4".into(), json!(dp.guest_cr4));
+                        o.insert("dispatch_cr4_before".into(), json!(dp.cr4_before));
+                        o.insert("dispatch_cr4_after".into(), json!(dp.cr4_after));
+                        o.insert("dispatch_fields_written".into(), json!(dp.fields_written));
+                        o.insert("dispatch_fields_verified".into(), json!(dp.fields_verified));
+                        o.insert("dispatch_failed_field".into(), json!(dp.failed_field));
+                        o.insert("dispatch_cpuid_exit".into(), json!((f & QW_HVM_DP_F_EXIT_CPUID) != 0));
+                        o.insert("dispatch_vmcall_exit".into(), json!((f & QW_HVM_DP_F_EXIT_VMCALL) != 0));
+                        o.insert("dispatch_cleanup_ok".into(), json!((f & QW_HVM_DP_F_CLEANUP_OK) != 0));
+                        o.insert("note".into(), json!(if dp.success != 0 {
+                            "HVM 驱动在线（阶段八：受控 VMLAUNCH 后 CPUID VM-exit 分发并 VMRESUME，随后 VMCALL 退出并清理，未持久驻留根模式）"
+                        } else if dp.attempted != 0 {
+                            "HVM 驱动在线（阶段八：受控 VM-exit 分发未成功，请查看退出原因、分发计数与清理状态）"
+                        } else {
+                            "HVM 驱动在线（阶段八：受控 VM-exit 分发入口就绪，尚未在真机触发）"
+                        }));
+                    }
+                }
                 // 阶段七：读取最近一次受控 VMLAUNCH 自检结果。
                 if let Some(ln) = read_launch_raw() {
                     let f = ln.flags;
@@ -1004,9 +1187,9 @@ pub fn kernel_driver(action: &str) -> Result<Value, String> {
                 "installed": true,
                 "started": started,
                 "driver_file": file,
-                "stage": 7,
+                "stage": 8,
                 "note": if started {
-                    "HVM 驱动已加载（阶段七：支持管理员显式触发的受控 VMLAUNCH/VM-exit 单次自检；默认加载不执行 VMXON/VMLAUNCH）"
+                    "HVM 驱动已加载（阶段八：支持管理员显式触发的受控 VM-exit 分发自检；默认加载不执行 VMXON/VMLAUNCH）"
                 } else {
                     "HVM 能力探测驱动已登记为按需服务，但未能立即启动；请确认管理员权限与测试签名后手动 sc start QWGuardHvm"
                 },
@@ -1170,6 +1353,87 @@ pub fn kernel_driver(action: &str) -> Result<Value, String> {
                 "exit_count": ln.exit_count,
                 "vmcall_exit": (f & QW_HVM_LN_F_EXIT_VMCALL) != 0,
                 "cleanup_ok": (f & QW_HVM_LN_F_CLEANUP_OK) != 0,
+                "note": note,
+            }))
+        } else if action == "dispatch" || action == "vmexit" {
+            crate::security::require_admin("运行 HVM 受控 VM-exit 分发自检")?;
+            let h = crate::kdrv::open_named("QWGuardHvm")?;
+            let mut magic: u64 = QW_HVM_DISPATCH_MAGIC;
+            let r = unsafe {
+                crate::kdrv::ioctl(
+                    h,
+                    QW_HVM_IOCTL_RUN_DISPATCH,
+                    &mut magic as *mut u64 as *mut core::ffi::c_void,
+                    8,
+                    std::ptr::null_mut(),
+                    0,
+                )
+            };
+            crate::kdrv::close(h);
+            r.map_err(|e| format!("运行受控 VM-exit 分发自检失败：{e}"))?;
+            let dp = read_dispatch_raw().unwrap_or_default();
+            let f = dp.flags;
+            let ok = dp.success != 0;
+            let note = if ok {
+                format!(
+                    "受控退出分发成功：退出 {} 次、分发 {} 次（首因 {}，末因 {}），CPUID 后 VMRESUME 返回客户机，VMCALL 退出并恢复 CR4（未持久驻留根模式）",
+                    dp.exit_count, dp.exits_handled, dp.first_exit_reason, dp.last_exit_reason
+                )
+            } else if (f & QW_HVM_DP_F_NOT_READY) != 0 {
+                "受控退出分发未执行：硬件/固件/客户机内存前提不满足".to_string()
+            } else if (f & QW_HVM_DP_F_VMXE_ALREADY_SET) != 0 {
+                "受控退出分发未执行：CR4.VMXE 已为 1，拒绝干扰现有 hypervisor".to_string()
+            } else if (f & QW_HVM_DP_F_FAIL_VMLAUNCH) != 0 {
+                format!(
+                    "VMLAUNCH 返回失败：VM_INSTRUCTION_ERROR=0x{:x}，CR4 恢复={}",
+                    dp.vm_instruction_error,
+                    if (f & QW_HVM_DP_F_CR4_RESTORED) != 0 { "是" } else { "否" }
+                )
+            } else if (f & QW_HVM_DP_F_FAIL_VMRESUME) != 0 {
+                format!(
+                    "CPUID 退出后 VMRESUME 返回失败：RFLAGS=0x{:x}，VM_INSTRUCTION_ERROR=0x{:x}，CR4 恢复={}",
+                    dp.vm_resume_rc, dp.vm_instruction_error,
+                    if (f & QW_HVM_DP_F_CR4_RESTORED) != 0 { "是" } else { "否" }
+                )
+            } else {
+                format!(
+                    "受控退出分发未成功：步骤 {}，flags=0x{:x}，退出 {} 次/分发 {} 次，末因 {}，清理={}",
+                    dp.last_step, f, dp.exit_count, dp.exits_handled, dp.last_exit_reason,
+                    if (f & QW_HVM_DP_F_CLEANUP_OK) != 0 { "成功" } else { "未完成" }
+                )
+            };
+            Ok(json!({
+                "stage": dp.stage,
+                "attempted": dp.attempted != 0,
+                "launched": dp.launched != 0,
+                "success": ok,
+                "last_step": dp.last_step,
+                "flags": f,
+                "vmxon_rc": dp.vmxon_rc,
+                "vmclear_rc": dp.vmclear_rc,
+                "vmptrld_rc": dp.vmptrld_rc,
+                "vm_launch_rc": dp.vm_launch_rc,
+                "vm_resume_rc": dp.vm_resume_rc,
+                "vm_instruction_error": dp.vm_instruction_error,
+                "exit_count": dp.exit_count,
+                "exits_handled": dp.exits_handled,
+                "first_exit_reason": dp.first_exit_reason,
+                "last_exit_reason": dp.last_exit_reason,
+                "reason_bitmap": dp.reason_bitmap,
+                "last_qualification": dp.last_qualification,
+                "last_intr_info": dp.last_intr_info,
+                "last_guest_rip": dp.last_guest_rip,
+                "last_guest_rsp": dp.last_guest_rsp,
+                "guest_cr0": dp.guest_cr0,
+                "guest_cr4": dp.guest_cr4,
+                "cr4_before": dp.cr4_before,
+                "cr4_after": dp.cr4_after,
+                "fields_written": dp.fields_written,
+                "fields_verified": dp.fields_verified,
+                "failed_field": dp.failed_field,
+                "cpuid_exit": (f & QW_HVM_DP_F_EXIT_CPUID) != 0,
+                "vmcall_exit": (f & QW_HVM_DP_F_EXIT_VMCALL) != 0,
+                "cleanup_ok": (f & QW_HVM_DP_F_CLEANUP_OK) != 0,
                 "note": note,
             }))
         } else if action == "status" {

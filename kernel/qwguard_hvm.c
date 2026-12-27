@@ -1,4 +1,4 @@
-// QWGuard HVM 硬件虚拟化驱动（阶段七：受控 VMLAUNCH / VM-exit 自检，Windows x64）
+// QWGuard HVM 硬件虚拟化驱动（阶段八：受控 VM-exit 分发与 VMRESUME，Windows x64）
 //
 // 说明：本文件是自研核晶式 HVM 驱动的基础层。阶段一/二完成供应商、VMX/SVM、
 // EPT/NPT、VMCS 版本/大小、VMX 控制位、CR0/CR4 固定位等硬件虚拟化能力探测；
@@ -11,8 +11,10 @@
 // 完整 64 位客户机/宿主机状态（段寄存器、GDTR/IDTR/TR、CR3/EFER/PAT、栈与
 // RIP 桩等）批量写入 VMCS 并回读校验；阶段七新增独立的受控 VMLAUNCH 动作：
 // 在专用系统线程上执行单核 VMLAUNCH，客户机仅执行 VMCALL 触发 VM-exit，真实
-// 退出桩调用 C 处理函数记录退出原因、清理 VMX 状态并终止线程；不持久驻留
-// 根模式、不拦截系统进程，预构建对象只在卸载时释放。
+// 退出桩调用 C 处理函数记录退出原因、清理 VMX 状态并终止线程；阶段八在阶段七
+// 基础上新增受控多退出分发：客户机先执行 CPUID 触发 VM-exit，分发处理函数记录
+// 并推进客户机 RIP 后通过 VMRESUME 返回客户机，再由 VMCALL 触发出本次会话的最后
+// 一次 VM-exit 并清理；不持久驻留根模式、不拦截系统进程，预构建对象只在卸载时释放。
 //
 // 安全约束：仅在确认 CPUID 支持 VMX/SVM 后才读取对应 MSR；驱动不写 MSR、
 // 不修改 CR4，也不拦截系统进程。测试环境需要管理员 + 测试签名加载。
@@ -22,18 +24,21 @@
 
 #define QW_HVM_DEVICE_NAME L"\\Device\\QWGuardHvm"
 #define QW_HVM_DOS_NAME    L"\\DosDevices\\QWGuardHvm"
-#define QW_HVM_VERSION       0x00010600UL
+#define QW_HVM_VERSION       0x00010700UL
 #define QW_HVM_STAGE_CAPS    2UL
 #define QW_HVM_STAGE_PLAN    3UL
 #define QW_HVM_STAGE_VMCS    5UL
 #define QW_HVM_STAGE_FULLSTATE 6UL
 #define QW_HVM_STAGE_LAUNCH  7UL
+#define QW_HVM_STAGE_DISPATCH 8UL
 #define QW_HVM_DETAILS_VER   0x00020000ULL
 #define QW_HVM_PLAN_VER      0x00030000ULL
 #define QW_HVM_SELFTEST_VER  0x00060000ULL
 #define QW_HVM_LAUNCH_VER    0x00070000ULL
+#define QW_HVM_DISPATCH_VER  0x00080000ULL
 #define QW_HVM_SELFTEST_MAGIC 0x51574D5854455354ULL
 #define QW_HVM_LAUNCH_MAGIC   0x51574C41554E4348ULL
+#define QW_HVM_DISPATCH_MAGIC 0x5157444953504154ULL
 
 // 必须与用户态 hvm.rs 约定保持一致，总计 64 字节。
 typedef struct _QW_HVM_CAPS {
@@ -204,6 +209,59 @@ typedef struct _QW_HVM_LAUNCH {
 #define QW_HVM_LN_F_EPT_VIOLATION    (1ULL << 12)
 #define QW_HVM_LN_F_VMCS_FAULT       (1ULL << 13)
 
+// 阶段八受控 VM-exit 分发结果：32 x 8 = 256 字节。
+typedef struct _QW_HVM_DISPATCH {
+    ULONGLONG Version;              // 0x00080000
+    ULONGLONG Stage;                // 8
+    ULONGLONG Attempted;
+    ULONGLONG Launched;             // 已成功进入客户机
+    ULONGLONG Success;              // 进入客户机 + CPUID 退出分发 + VMRESUME + VMCALL 退出 + 清理成功
+    ULONGLONG LastStep;             // 1=状态捕获,2=VMXON,3=VMCLEAR/VMPTRLD,4=VMCS写入校验,5=VMLAUNCH,6=CPUID退出并VMRESUME,7=VMCALL退出,8=清理完成
+    ULONGLONG VmxOnRc;
+    ULONGLONG VmClearRc;
+    ULONGLONG VmPtrLdRc;
+    ULONGLONG VmLaunchRc;           // VMLAUNCH 返回失败时的 CF/ZF 返回值
+    ULONGLONG VmResumeRc;           // VMRESUME 返回失败时的 RFLAGS（CF/ZF）
+    ULONGLONG VmInstructionError;
+    ULONGLONG ExitCount;            // 实际收到的 VM-exit 总数
+    ULONGLONG ExitsHandled;         // 已由分发表处理的退出数（CPUID 已推进并恢复、VMCALL 已结束会话）
+    ULONGLONG FirstExitReason;
+    ULONGLONG LastExitReason;
+    ULONGLONG ReasonBitmap;         // bit(reason)，记录本次会话出现过的退出原因
+    ULONGLONG LastQualification;
+    ULONGLONG LastIntrInfo;
+    ULONGLONG LastGuestRip;
+    ULONGLONG LastGuestRsp;
+    ULONGLONG GuestCr0;
+    ULONGLONG GuestCr4;
+    ULONGLONG Cr4Before;
+    ULONGLONG Cr4After;
+    ULONGLONG FieldsWritten;
+    ULONGLONG FieldsVerified;
+    ULONGLONG FailedField;
+    ULONGLONG Flags;
+    ULONGLONG Reserved[3];
+} QW_HVM_DISPATCH;
+
+// 阶段八 flags 位定义：与阶段七共用清理位（2/3/7），便于共享清理函数。
+#define QW_HVM_DP_F_LAUNCHED         (1ULL << 0)
+#define QW_HVM_DP_F_EXIT_CPUID       (1ULL << 1)
+#define QW_HVM_DP_F_VMXOFF_DONE      (1ULL << 2)
+#define QW_HVM_DP_F_CR4_RESTORED     (1ULL << 3)
+#define QW_HVM_DP_F_NOT_READY        (1ULL << 4)
+#define QW_HVM_DP_F_VMXE_ALREADY_SET (1ULL << 5)
+#define QW_HVM_DP_F_THREAD_FAILED    (1ULL << 6)
+#define QW_HVM_DP_F_CLEANUP_OK       (1ULL << 7)
+#define QW_HVM_DP_F_EXIT_VMCALL      (1ULL << 8)
+#define QW_HVM_DP_F_EXCEPTION_EXIT   (1ULL << 9)
+#define QW_HVM_DP_F_FAIL_VMLAUNCH    (1ULL << 10)
+#define QW_HVM_DP_F_FAIL_VMRESUME    (1ULL << 11)
+#define QW_HVM_DP_F_TIMEOUT          (1ULL << 12)
+#define QW_HVM_DP_F_ENTRY_FAILURE    (1ULL << 13)
+#define QW_HVM_DP_F_EPT_VIOLATION    (1ULL << 14)
+#define QW_HVM_DP_F_VMCS_FAULT       (1ULL << 15)
+#define QW_HVM_DP_F_UNEXPECTED_EXIT  (1ULL << 16)
+
 // Flags 位定义（与 Rust 侧一致）。
 #define QW_HVM_F_VMX_MSR_VALID           (1ULL << 0)
 #define QW_HVM_F_VMCS_SIZE_VALID         (1ULL << 1)
@@ -246,6 +304,8 @@ typedef struct _QW_HVM_LAUNCH {
 #define QW_HVM_IOCTL_RUN_SELFTEST CTL_CODE(FILE_DEVICE_UNKNOWN, 0x854, METHOD_BUFFERED, FILE_WRITE_DATA)
 #define QW_HVM_IOCTL_GET_LAUNCH   CTL_CODE(FILE_DEVICE_UNKNOWN, 0x855, METHOD_BUFFERED, FILE_READ_DATA)
 #define QW_HVM_IOCTL_RUN_LAUNCH   CTL_CODE(FILE_DEVICE_UNKNOWN, 0x856, METHOD_BUFFERED, FILE_WRITE_DATA)
+#define QW_HVM_IOCTL_GET_DISPATCH CTL_CODE(FILE_DEVICE_UNKNOWN, 0x857, METHOD_BUFFERED, FILE_READ_DATA)
+#define QW_HVM_IOCTL_RUN_DISPATCH CTL_CODE(FILE_DEVICE_UNKNOWN, 0x858, METHOD_BUFFERED, FILE_WRITE_DATA)
 
 static PDEVICE_OBJECT g_device;
 static QW_HVM_CAPS g_caps;
@@ -261,6 +321,7 @@ static PVOID g_guest_stack;
 static PVOID g_guest_block;
 static PVOID g_host_stack;
 static QW_HVM_LAUNCH g_launch;
+static QW_HVM_DISPATCH g_dispatch;
 static ULONGLONG g_vmx_cr4_before;
 static KIRQL g_vmx_old_irql;
 static ULONGLONG g_vmx_vmcs_pa;
@@ -279,6 +340,8 @@ static BOOLEAN g_vmx_vmptrld_active;
 #define QW_HVM_STUB_SGDT         0x50
 #define QW_HVM_STUB_SIDT         0x60
 #define QW_HVM_STUB_HOST_EXIT    0x80
+#define QW_HVM_STUB_HOST_EXIT_DP 0xA0
+#define QW_HVM_STUB_VMRESUME     0xC0
 
 // 阶段六：VMLAUNCH 前捕获的客户机/宿主机状态快照。
 typedef struct _QW_HVM_VMENTRY_STATE {
@@ -327,7 +390,9 @@ typedef struct _QW_HVM_VMENTRY_STATE {
 static QW_HVM_VMENTRY_STATE g_vmentry;
 
 static VOID QwHvmExitHandler(VOID);
+static VOID QwDispatchExitHandler(VOID);
 static VOID QwVmentryThread(PVOID StartContext);
+static VOID QwDispatchThread(PVOID StartContext);
 static VOID QwVmxCleanup(VOID);
 
 static VOID QwCollectCaps(VOID)
@@ -342,7 +407,7 @@ static VOID QwCollectCaps(VOID)
     RtlZeroMemory(&g_caps, sizeof(g_caps));
     RtlZeroMemory(&g_details, sizeof(g_details));
     g_caps.Version = QW_HVM_VERSION;
-    g_caps.Stage = QW_HVM_STAGE_LAUNCH;
+    g_caps.Stage = QW_HVM_STAGE_DISPATCH;
     g_details.Version = QW_HVM_DETAILS_VER;
     g_details.Stage = QW_HVM_STAGE_CAPS;
 
@@ -546,7 +611,14 @@ static VOID QwAllocExecBuffers(VOID)
         0x48, 0xB8                          // mov rax, imm64
     };
     static const UCHAR host_exit_suffix[] = {0xFF, 0xD0, 0xCC}; // call rax; int3
+    static const UCHAR vmresume_helper[] = {
+        0x0F, 0x01, 0xC3,             // vmresume（成功进入客户机；失败置 CF/ZF 后继续）
+        0x9C,                         // pushfq
+        0x58,                         // pop rax
+        0xC3                          // ret
+    };
     ULONGLONG handler;
+    ULONGLONG handler2;
     PUCHAR p;
 
     if (g_exec_stubs == NULL) {
@@ -566,12 +638,22 @@ static VOID QwAllocExecBuffers(VOID)
         RtlCopyMemory(p + QW_HVM_STUB_SGDT, sgdt_rcx, sizeof(sgdt_rcx));
         RtlCopyMemory(p + QW_HVM_STUB_SIDT, sidt_rcx, sizeof(sidt_rcx));
         // 真实 VM-exit 入口桩：对齐宿主机专用栈 -> 预留 shadow space -> call C 处理函数。
-        p += QW_HVM_STUB_HOST_EXIT;
+        p = (PUCHAR)g_exec_stubs + QW_HVM_STUB_HOST_EXIT;
         RtlCopyMemory(p, host_exit_prefix, sizeof(host_exit_prefix));
         handler = (ULONGLONG)(ULONG_PTR)&QwHvmExitHandler;
         RtlCopyMemory(p + sizeof(host_exit_prefix), &handler, sizeof(handler));
         RtlCopyMemory(p + sizeof(host_exit_prefix) + sizeof(handler),
                       host_exit_suffix, sizeof(host_exit_suffix));
+        // 阶段八 VM-exit 分发桩。
+        p = (PUCHAR)g_exec_stubs + QW_HVM_STUB_HOST_EXIT_DP;
+        RtlCopyMemory(p, host_exit_prefix, sizeof(host_exit_prefix));
+        handler2 = (ULONGLONG)(ULONG_PTR)&QwDispatchExitHandler;
+        RtlCopyMemory(p + sizeof(host_exit_prefix), &handler2, sizeof(handler2));
+        RtlCopyMemory(p + sizeof(host_exit_prefix) + sizeof(handler2),
+                      host_exit_suffix, sizeof(host_exit_suffix));
+        // VMRESUME 失败返回 RFLAGS 的薄封装（成功时不返回）。
+        RtlCopyMemory((PUCHAR)g_exec_stubs + QW_HVM_STUB_VMRESUME,
+                      vmresume_helper, sizeof(vmresume_helper));
         g_plan.Flags |= QW_HVM_PLAN_F_EXEC_STUB_ALLOC;
     }
     if (g_guest_stack == NULL) {
@@ -618,7 +700,8 @@ static VOID QwAllocExecBuffers(VOID)
                 code_page = (PUCHAR)g_guest_block + 4ULL * PAGE_SIZE;
                 pml4[0] = (base_pa.QuadPart + 1ULL * PAGE_SIZE) | 0x3ULL;
                 pdpt[0] = (base_pa.QuadPart + 2ULL * PAGE_SIZE) | 0x3ULL;
-                pd[0] = (base_pa.QuadPart + 3ULL * PAGE_SIZE) | 0x3ULL;
+                // GVA 0x400000 的 PD 索引为 0x400000 >> 21 = 2，不能写到 pd[0]。
+                pd[2] = (base_pa.QuadPart + 3ULL * PAGE_SIZE) | 0x3ULL;
                 pt[0] = (base_pa.QuadPart + 4ULL * PAGE_SIZE) | 0x3ULL;
                 pt[1] = (base_pa.QuadPart + 5ULL * PAGE_SIZE) | 0x3ULL;
                 RtlCopyMemory(code_page, guest_stub, sizeof(guest_stub));
@@ -1160,7 +1243,7 @@ cleanup:
 }
 
 
-static VOID QwVmxCleanup(VOID)
+static VOID QwVmxCleanupCore(PULONGLONG Flags, PULONGLONG Cr4After)
 {
     if (g_vmx_vmptrld_active) {
         __vmx_vmclear(&g_vmx_vmcs_pa);
@@ -1168,19 +1251,24 @@ static VOID QwVmxCleanup(VOID)
     }
     if (g_vmx_vmxon_active) {
         __vmx_off();
-        g_launch.Flags |= QW_HVM_LN_F_VMXOFF_DONE;
+        *Flags |= QW_HVM_LN_F_VMXOFF_DONE;
         g_vmx_vmxon_active = FALSE;
     }
     __writecr4(g_vmx_cr4_before);
-    g_launch.Cr4After = (ULONGLONG)__readcr4();
-    if (g_launch.Cr4After == g_vmx_cr4_before) {
-        g_launch.Flags |= QW_HVM_LN_F_CR4_RESTORED;
+    *Cr4After = (ULONGLONG)__readcr4();
+    if (*Cr4After == g_vmx_cr4_before) {
+        *Flags |= QW_HVM_LN_F_CR4_RESTORED;
     }
     KeLowerIrql(g_vmx_old_irql);
-    if ((g_launch.Flags & (QW_HVM_LN_F_VMXOFF_DONE | QW_HVM_LN_F_CR4_RESTORED)) ==
+    if ((*Flags & (QW_HVM_LN_F_VMXOFF_DONE | QW_HVM_LN_F_CR4_RESTORED)) ==
         (QW_HVM_LN_F_VMXOFF_DONE | QW_HVM_LN_F_CR4_RESTORED)) {
-        g_launch.Flags |= QW_HVM_LN_F_CLEANUP_OK;
+        *Flags |= QW_HVM_LN_F_CLEANUP_OK;
     }
+}
+
+static VOID QwVmxCleanup(VOID)
+{
+    QwVmxCleanupCore(&g_launch.Flags, &g_launch.Cr4After);
 }
 
 // 真实 VM-exit 处理入口：由可执行桩在专用宿主机栈上调用；读取退出原因后
@@ -1346,6 +1434,251 @@ done:
     PsTerminateSystemThread(STATUS_SUCCESS);
 }
 
+// 阶段八：调用可执行页里的 VMRESUME 薄封装；成功时控制流直接进入客户机不返回，
+// 失败时返回 RFLAGS（CF/ZF 标记 VM-entry 失败），由调用方记录并清理。
+typedef unsigned long long (*QW_VMRESUME_FN)(VOID);
+static ULONGLONG QwCallVmResume(VOID)
+{
+    QW_VMRESUME_FN fn = (QW_VMRESUME_FN)((PUCHAR)g_exec_stubs + QW_HVM_STUB_VMRESUME);
+    return (ULONGLONG)fn();
+}
+
+// 阶段八真实 VM-exit 分发处理函数：由独立宿主桩调用。CPUID 退出时推进客户机
+// RIP 后 VMRESUME 回到客户机；VMCALL 退出时结束会话并清理 VMX 状态。
+static VOID QwDispatchExitHandler(VOID)
+{
+    size_t v;
+    size_t err;
+    ULONGLONG raw_reason = 0;
+    ULONGLONG reason = 0;
+    ULONGLONG qual = 0;
+    ULONGLONG intr = 0;
+    ULONGLONG grip = 0;
+    ULONGLONG grsp = 0;
+    ULONGLONG newrip = 0;
+    ULONGLONG rflags = 0;
+    ULONGLONG failure_mask;
+
+    failure_mask = QW_HVM_DP_F_ENTRY_FAILURE | QW_HVM_DP_F_EXCEPTION_EXIT |
+                   QW_HVM_DP_F_EPT_VIOLATION | QW_HVM_DP_F_VMCS_FAULT |
+                   QW_HVM_DP_F_FAIL_VMRESUME | QW_HVM_DP_F_UNEXPECTED_EXIT;
+
+    g_dispatch.Launched = 1;
+    g_dispatch.Flags |= QW_HVM_DP_F_LAUNCHED;
+    g_dispatch.ExitCount++;
+
+    if (__vmx_vmread((size_t)0x4402, &v) == 0) raw_reason = (ULONGLONG)v;
+    reason = raw_reason & 0xFFFFULL;
+    if (__vmx_vmread((size_t)0x6400, &v) == 0) qual = (ULONGLONG)v;
+    if (__vmx_vmread((size_t)0x4404, &v) == 0) intr = (ULONGLONG)v;
+    if (__vmx_vmread((size_t)0x681E, &v) == 0) grip = (ULONGLONG)v;
+    if (__vmx_vmread((size_t)0x681C, &v) == 0) grsp = (ULONGLONG)v;
+    g_dispatch.LastExitReason = reason;
+    if (g_dispatch.ExitCount == 1) g_dispatch.FirstExitReason = reason;
+    if (reason < 64) g_dispatch.ReasonBitmap |= (1ULL << reason);
+    g_dispatch.LastQualification = qual;
+    g_dispatch.LastIntrInfo = intr;
+    g_dispatch.LastGuestRip = grip;
+    g_dispatch.LastGuestRsp = grsp;
+    g_dispatch.LastStep = 6;
+
+    if ((raw_reason & 0x80000000ULL) != 0) {
+        g_dispatch.Flags |= QW_HVM_DP_F_ENTRY_FAILURE;
+        goto fail;
+    }
+
+    if (reason == 10) { // CPUID：推进 2 字节后 VMRESUME 回客户机
+        g_dispatch.Flags |= QW_HVM_DP_F_EXIT_CPUID;
+        if (grip != 0x400005ULL) {
+            g_dispatch.Flags |= QW_HVM_DP_F_UNEXPECTED_EXIT;
+            goto fail;
+        }
+        newrip = grip + 2ULL;
+        if (__vmx_vmwrite((size_t)0x681E, (size_t)newrip) != 0) {
+            g_dispatch.Flags |= QW_HVM_DP_F_VMCS_FAULT;
+            goto fail;
+        }
+        g_dispatch.ExitsHandled++;
+        g_dispatch.LastStep = 6;
+        rflags = QwCallVmResume();
+        // VMRESUME 成功时不会返回；能走到这里说明 VM-entry 失败。
+        g_dispatch.VmResumeRc = rflags;
+        err = 0;
+        if (__vmx_vmread((size_t)0x4400, &err) == 0) {
+            g_dispatch.VmInstructionError = (ULONGLONG)err;
+        }
+        g_dispatch.Flags |= QW_HVM_DP_F_FAIL_VMRESUME;
+        goto fail;
+    }
+
+    if (reason == 18) { // VMCALL：结束本次受控会话
+        if (grip != 0x400007ULL) {
+            g_dispatch.Flags |= QW_HVM_DP_F_UNEXPECTED_EXIT;
+            goto fail;
+        }
+        g_dispatch.Flags |= QW_HVM_DP_F_EXIT_VMCALL;
+        g_dispatch.ExitsHandled++;
+        g_dispatch.LastStep = 7;
+        QwVmxCleanupCore(&g_dispatch.Flags, &g_dispatch.Cr4After);
+        if (g_dispatch.ExitCount == 2 && g_dispatch.ExitsHandled == 2 &&
+            (g_dispatch.Flags & (QW_HVM_DP_F_LAUNCHED | QW_HVM_DP_F_EXIT_CPUID |
+                                 QW_HVM_DP_F_EXIT_VMCALL | QW_HVM_DP_F_CLEANUP_OK)) ==
+                (QW_HVM_DP_F_LAUNCHED | QW_HVM_DP_F_EXIT_CPUID |
+                 QW_HVM_DP_F_EXIT_VMCALL | QW_HVM_DP_F_CLEANUP_OK) &&
+            (g_dispatch.Flags & failure_mask) == 0) {
+            g_dispatch.Success = 1;
+        }
+        g_dispatch.LastStep = 8;
+        InterlockedExchange(&g_selftest_busy, 0);
+        PsTerminateSystemThread(STATUS_SUCCESS);
+        return;
+    }
+
+    if (reason == 0) {
+        g_dispatch.Flags |= QW_HVM_DP_F_EXCEPTION_EXIT;
+    } else if (reason == 48) {
+        g_dispatch.Flags |= QW_HVM_DP_F_EPT_VIOLATION;
+    } else {
+        g_dispatch.Flags |= QW_HVM_DP_F_UNEXPECTED_EXIT;
+    }
+
+fail:
+    QwVmxCleanupCore(&g_dispatch.Flags, &g_dispatch.Cr4After);
+    g_dispatch.LastStep = 8;
+    InterlockedExchange(&g_selftest_busy, 0);
+    PsTerminateSystemThread(STATUS_SUCCESS);
+}
+
+static VOID QwDispatchThread(PVOID StartContext)
+{
+    static const UCHAR guest_code[] = {
+        0xB8, 0x01, 0x00, 0x00, 0x00,   // mov eax, 1
+        0x0F, 0xA2,                     // cpuid（触发 VM-exit）
+        0x0F, 0x01, 0xC1,               // vmcall（结束会话的 VM-exit）
+        0xF4,                           // hlt
+        0xEB, 0xFE                      // jmp $
+    };
+    ULONGLONG vmxon_pa;
+    ULONGLONG vmcs_pa;
+    ULONGLONG cr4_before;
+    unsigned char rc;
+    ULONGLONG fields[128];
+    ULONGLONG values[128];
+    ULONG count;
+    ULONG i;
+    ULONGLONG required;
+    size_t err;
+    PUCHAR code_page;
+
+    UNREFERENCED_PARAMETER(StartContext);
+    g_dispatch.Attempted = 1;
+    g_dispatch.LastStep = 1;
+    g_dispatch.FieldsWritten = 0;
+    g_dispatch.FieldsVerified = 0;
+
+    required = QW_HVM_PLAN_F_VMXON_ALLOCATED | QW_HVM_PLAN_F_VMCS_ALLOCATED |
+               QW_HVM_PLAN_F_EPT_ALLOCATED | QW_HVM_PLAN_F_IA32E_GUEST_PLAN |
+               QW_HVM_PLAN_F_EXEC_STUB_ALLOC | QW_HVM_PLAN_F_GUEST_STACK_ALLOC |
+               QW_HVM_PLAN_F_HOST_STACK_ALLOC | QW_HVM_PLAN_F_GUEST_BLOCK_ALLOC;
+    if (!g_plan.VmxReady || (g_plan.Flags & required) != required) {
+        g_dispatch.Flags |= QW_HVM_DP_F_NOT_READY;
+        goto done;
+    }
+    if (!QwCaptureVmentryState()) {
+        g_dispatch.Flags |= QW_HVM_DP_F_NOT_READY;
+        goto done;
+    }
+    // 阶段八退出桩指向分发处理函数（与阶段七独立）。
+    g_vmentry.HostRip = (ULONGLONG)(ULONG_PTR)g_exec_stubs + QW_HVM_STUB_HOST_EXIT_DP;
+    g_dispatch.GuestCr0 = g_vmentry.GuestCr0;
+    g_dispatch.GuestCr4 = g_vmentry.GuestCr4;
+
+    // 重写客户机代码页：mov eax,1; cpuid; vmcall; hlt; jmp $
+    code_page = (PUCHAR)g_guest_block + 4ULL * PAGE_SIZE;
+    RtlZeroMemory(code_page, PAGE_SIZE);
+    RtlCopyMemory(code_page, guest_code, sizeof(guest_code));
+    KeMemoryBarrier();
+
+    cr4_before = (ULONGLONG)__readcr4();
+    g_dispatch.Cr4Before = cr4_before;
+    g_dispatch.Cr4After = cr4_before;
+    if ((cr4_before & (1ULL << 13)) != 0) {
+        g_dispatch.Flags |= QW_HVM_DP_F_VMXE_ALREADY_SET;
+        goto done;
+    }
+
+    vmxon_pa = g_plan.VmxOnRegionPa;
+    vmcs_pa = g_plan.VmcsRegionPa;
+    g_vmx_cr4_before = cr4_before;
+    g_vmx_vmcs_pa = vmcs_pa;
+    g_vmx_vmxon_active = FALSE;
+    g_vmx_vmptrld_active = FALSE;
+
+    KeRaiseIrql(HIGH_LEVEL, &g_vmx_old_irql);
+    __writecr4(cr4_before | (1ULL << 13));
+    g_dispatch.LastStep = 2;
+    rc = __vmx_on(&vmxon_pa);
+    g_dispatch.VmxOnRc = (ULONGLONG)rc;
+    if (rc != 0) {
+        goto cleanup_fail;
+    }
+    g_vmx_vmxon_active = TRUE;
+
+    g_dispatch.LastStep = 3;
+    rc = __vmx_vmclear(&vmcs_pa);
+    g_dispatch.VmClearRc = (ULONGLONG)rc;
+    if (rc != 0) {
+        goto cleanup_fail;
+    }
+    rc = __vmx_vmptrld(&vmcs_pa);
+    g_dispatch.VmPtrLdRc = (ULONGLONG)rc;
+    if (rc != 0) {
+        goto cleanup_fail;
+    }
+    g_vmx_vmptrld_active = TRUE;
+
+    g_dispatch.LastStep = 4;
+    QwBuildVmcsFields(fields, values, &count);
+    for (i = 0; i < count; i++) {
+        rc = __vmx_vmwrite((size_t)fields[i], (size_t)values[i]);
+        if (rc != 0) {
+            g_dispatch.FailedField = fields[i];
+            g_dispatch.Flags |= QW_HVM_DP_F_VMCS_FAULT;
+            goto cleanup_fail;
+        }
+        g_dispatch.FieldsWritten++;
+    }
+    for (i = 0; i < count; i++) {
+        size_t rb = 0;
+        rc = __vmx_vmread((size_t)fields[i], &rb);
+        if (rc != 0 || (ULONGLONG)rb != values[i]) {
+            g_dispatch.FailedField = fields[i];
+            g_dispatch.Flags |= QW_HVM_DP_F_VMCS_FAULT;
+            goto cleanup_fail;
+        }
+        g_dispatch.FieldsVerified++;
+    }
+
+    g_dispatch.LastStep = 5;
+    rc = __vmx_vmlaunch();
+    // VMLAUNCH 成功时不会返回；随后首次 VM-exit 由分发退出桩接管。
+    g_dispatch.VmLaunchRc = (ULONGLONG)rc;
+    g_dispatch.Flags |= QW_HVM_DP_F_FAIL_VMLAUNCH;
+
+cleanup_fail:
+    if (g_vmx_vmptrld_active) {
+        err = 0;
+        if (__vmx_vmread((size_t)0x4400, &err) == 0) {
+            g_dispatch.VmInstructionError = (ULONGLONG)err;
+        }
+    }
+    QwVmxCleanupCore(&g_dispatch.Flags, &g_dispatch.Cr4After);
+done:
+    g_dispatch.LastStep = 8;
+    InterlockedExchange(&g_selftest_busy, 0);
+    PsTerminateSystemThread(STATUS_SUCCESS);
+}
+
 static NTSTATUS QwCreateClose(PDEVICE_OBJECT DeviceObject, PIRP Irp)
 {
     UNREFERENCED_PARAMETER(DeviceObject);
@@ -1457,6 +1790,58 @@ static NTSTATUS QwDeviceControl(PDEVICE_OBJECT DeviceObject, PIRP Irp)
                 ZwClose(thread_handle);
             }
         }
+    } else if (code == QW_HVM_IOCTL_GET_DISPATCH) {
+        if (out_len < sizeof(QW_HVM_DISPATCH) || !buf) {
+            status = STATUS_BUFFER_TOO_SMALL;
+        } else {
+            RtlCopyMemory(buf, &g_dispatch, sizeof(QW_HVM_DISPATCH));
+            info = sizeof(QW_HVM_DISPATCH);
+        }
+    } else if (code == QW_HVM_IOCTL_RUN_DISPATCH) {
+        if (in_len < sizeof(ULONGLONG) || !buf) {
+            status = STATUS_INVALID_PARAMETER;
+        } else if (*(volatile ULONGLONG *)buf != QW_HVM_DISPATCH_MAGIC) {
+            status = STATUS_ACCESS_DENIED;
+        } else if (InterlockedCompareExchange(&g_selftest_busy, 1, 0) != 0) {
+            status = STATUS_DEVICE_BUSY;
+        } else {
+            HANDLE thread_handle = NULL;
+            PETHREAD thread_obj = NULL;
+            OBJECT_ATTRIBUTES oa;
+            NTSTATUS create_status;
+            NTSTATUS wait_status;
+            LARGE_INTEGER timeout;
+
+            RtlZeroMemory(&g_dispatch, sizeof(g_dispatch));
+            g_dispatch.Version = QW_HVM_DISPATCH_VER;
+            g_dispatch.Stage = QW_HVM_STAGE_DISPATCH;
+            InitializeObjectAttributes(&oa, NULL, OBJ_KERNEL_HANDLE, NULL, NULL);
+            create_status = PsCreateSystemThread(&thread_handle, THREAD_ALL_ACCESS, &oa, NULL,
+                                                 NULL, QwDispatchThread, NULL);
+            if (!NT_SUCCESS(create_status) || thread_handle == NULL) {
+                g_dispatch.Flags |= QW_HVM_DP_F_THREAD_FAILED;
+                g_dispatch.LastStep = 8;
+                InterlockedExchange(&g_selftest_busy, 0);
+            } else {
+                wait_status = ObReferenceObjectByHandle(thread_handle, THREAD_ALL_ACCESS,
+                                                        NULL, KernelMode,
+                                                        (PVOID *)&thread_obj, NULL);
+                if (NT_SUCCESS(wait_status) && thread_obj != NULL) {
+                    timeout.QuadPart = -15LL * 10000000LL; // 15 秒
+                    wait_status = KeWaitForSingleObject(thread_obj, Executive, KernelMode,
+                                                        FALSE, &timeout);
+                    if (wait_status == STATUS_SUCCESS) {
+                        InterlockedExchange(&g_selftest_busy, 0);
+                    } else if (wait_status == STATUS_TIMEOUT) {
+                        g_dispatch.Flags |= QW_HVM_DP_F_TIMEOUT;
+                    }
+                    ObDereferenceObject(thread_obj);
+                } else {
+                    g_dispatch.Flags |= QW_HVM_DP_F_THREAD_FAILED;
+                }
+                ZwClose(thread_handle);
+            }
+        }
     } else {
         status = STATUS_INVALID_DEVICE_REQUEST;
     }
@@ -1495,6 +1880,9 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT DriverObject, PUNICODE_STRING RegistryPath)
     RtlZeroMemory(&g_launch, sizeof(g_launch));
     g_launch.Version = QW_HVM_LAUNCH_VER;
     g_launch.Stage = QW_HVM_STAGE_LAUNCH;
+    RtlZeroMemory(&g_dispatch, sizeof(g_dispatch));
+    g_dispatch.Version = QW_HVM_DISPATCH_VER;
+    g_dispatch.Stage = QW_HVM_STAGE_DISPATCH;
     g_selftest_busy = 0;
 
     DriverObject->DriverUnload = QwUnload;
