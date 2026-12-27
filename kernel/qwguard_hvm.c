@@ -1,4 +1,4 @@
-// QWGuard HVM 硬件虚拟化驱动（阶段五：VMCS 控制字段初始化自检，Windows x64）
+// QWGuard HVM 硬件虚拟化驱动（阶段六：完整 VMCS 客户机/宿主机状态预置自检，Windows x64）
 //
 // 说明：本文件是自研核晶式 HVM 驱动的基础层。阶段一/二完成供应商、VMX/SVM、
 // EPT/NPT、VMCS 版本/大小、VMX 控制位、CR0/CR4 固定位等硬件虚拟化能力探测；
@@ -7,8 +7,10 @@
 // 默认路径仍不执行 VMXON/VMRUN、不写 MSR/CR4；阶段四新增“管理员显式触发”的
 // 单核 VMX 操作自检：短暂设置 CR4.VMXE，执行 VMXON -> VMCLEAR -> VMPTRLD ->
 // VMWRITE/VMREAD 校验 -> VMCLEAR -> VMXOFF，并恢复原 CR4；阶段五把单字段校验
-// 扩展为 18 个 VMCS 控制/CR/EPTP 字段的批量初始化与回读校验；仍不执行 VMLAUNCH、
-// 不启动客户机、不持久驻留 VMX 根模式，预构建对象只在卸载时释放。
+// 扩展为 18 个 VMCS 控制/CR/EPTP 字段的批量初始化与回读校验；阶段六继续把
+// 完整 64 位客户机/宿主机状态（段寄存器、GDTR/IDTR/TR、CR3/EFER/PAT、栈与
+// RIP 桩等）批量写入 VMCS 并回读校验，为 VMLAUNCH 做最后预置；仍不执行
+// VMLAUNCH、不启动客户机、不持久驻留 VMX 根模式，预构建对象只在卸载时释放。
 //
 // 安全约束：仅在确认 CPUID 支持 VMX/SVM 后才读取对应 MSR；驱动不写 MSR、
 // 不修改 CR4，也不拦截系统进程。测试环境需要管理员 + 测试签名加载。
@@ -18,13 +20,14 @@
 
 #define QW_HVM_DEVICE_NAME L"\\Device\\QWGuardHvm"
 #define QW_HVM_DOS_NAME    L"\\DosDevices\\QWGuardHvm"
-#define QW_HVM_VERSION       0x00010400UL
+#define QW_HVM_VERSION       0x00010500UL
 #define QW_HVM_STAGE_CAPS    2UL
 #define QW_HVM_STAGE_PLAN    3UL
 #define QW_HVM_STAGE_VMCS    5UL
+#define QW_HVM_STAGE_FULLSTATE 6UL
 #define QW_HVM_DETAILS_VER   0x00020000ULL
 #define QW_HVM_PLAN_VER      0x00030000ULL
-#define QW_HVM_SELFTEST_VER  0x00050000ULL
+#define QW_HVM_SELFTEST_VER  0x00060000ULL
 #define QW_HVM_SELFTEST_MAGIC 0x51574D5854455354ULL
 
 // 必须与用户态 hvm.rs 约定保持一致，总计 64 字节。
@@ -101,10 +104,10 @@ typedef struct _QW_HVM_PLAN {
     ULONGLONG Flags;
 } QW_HVM_PLAN;
 
-// 阶段五 VMX/VMCS 操作自检结果：20 x 8 = 160 字节。
+// 阶段六 VMX/VMCS 操作自检结果：30 x 8 = 240 字节。
 typedef struct _QW_HVM_SELFTEST {
-    ULONGLONG Version;              // 0x00050000
-    ULONGLONG Stage;                // 5
+    ULONGLONG Version;              // 0x00060000
+    ULONGLONG Stage;                // 6
     ULONGLONG Attempted;
     ULONGLONG Success;
     ULONGLONG LastStep;             // 0=未开始,1=CR4.VMXE,2=VMXON,3=VMCLEAR,4=VMPTRLD,5=批量VMWRITE,6=批量VMREAD校验,7=完成
@@ -123,6 +126,16 @@ typedef struct _QW_HVM_SELFTEST {
     ULONGLONG FieldsVerified;
     ULONGLONG FailedField;
     ULONGLONG Eptp;
+    ULONGLONG VmentryFields;
+    ULONGLONG GuestRip;
+    ULONGLONG HostRip;
+    ULONGLONG GuestRsp;
+    ULONGLONG HostRsp;
+    ULONGLONG GuestCr3;
+    ULONGLONG HostCr3;
+    ULONGLONG GuestEfer;
+    ULONGLONG HostEfer;
+    ULONGLONG VmentryPrepared;
 } QW_HVM_SELFTEST;
 
 #define QW_HVM_ST_F_VMXON_OK        (1ULL << 0)
@@ -138,6 +151,8 @@ typedef struct _QW_HVM_SELFTEST {
 #define QW_HVM_ST_F_VMCS_WRITE_OK   (1ULL << 10)
 #define QW_HVM_ST_F_VMCS_VERIFY_OK  (1ULL << 11)
 #define QW_HVM_ST_F_FIELD_MISMATCH  (1ULL << 12)
+#define QW_HVM_ST_F_FULLSTATE_WRITE_OK (1ULL << 13)
+#define QW_HVM_ST_F_FULLSTATE_VERIFY_OK (1ULL << 14)
 
 // Flags 位定义（与 Rust 侧一致）。
 #define QW_HVM_F_VMX_MSR_VALID           (1ULL << 0)
@@ -168,6 +183,10 @@ typedef struct _QW_HVM_SELFTEST {
 #define QW_HVM_PLAN_F_ROOT_NOT_ENTERED   (1ULL << 7)
 #define QW_HVM_PLAN_F_SVM_READY          (1ULL << 8)
 #define QW_HVM_PLAN_F_EPT_WB_PLAN        (1ULL << 9)
+#define QW_HVM_PLAN_F_IA32E_GUEST_PLAN   (1ULL << 10)
+#define QW_HVM_PLAN_F_EXEC_STUB_ALLOC    (1ULL << 11)
+#define QW_HVM_PLAN_F_GUEST_STACK_ALLOC  (1ULL << 12)
+#define QW_HVM_PLAN_F_HOST_STACK_ALLOC   (1ULL << 13)
 
 #define QW_HVM_IOCTL_GET_CAPS    CTL_CODE(FILE_DEVICE_UNKNOWN, 0x850, METHOD_BUFFERED, FILE_READ_DATA)
 #define QW_HVM_IOCTL_GET_DETAILS CTL_CODE(FILE_DEVICE_UNKNOWN, 0x851, METHOD_BUFFERED, FILE_READ_DATA)
@@ -184,6 +203,68 @@ static LONG g_selftest_busy;
 static PVOID g_vmxon;
 static PVOID g_vmcs;
 static PVOID g_ept;
+static PVOID g_exec_stubs;
+static PVOID g_guest_stack;
+static PVOID g_host_stack;
+
+#define QW_HVM_POOL_TAG 'VHQW'
+#define QW_HVM_STUB_GUEST_VMCALL 0x00
+#define QW_HVM_STUB_STR_AX       0x10
+#define QW_HVM_STUB_CS_AX        0x20
+#define QW_HVM_STUB_SS_AX        0x28
+#define QW_HVM_STUB_DS_AX        0x30
+#define QW_HVM_STUB_ES_AX        0x38
+#define QW_HVM_STUB_FS_AX        0x40
+#define QW_HVM_STUB_GS_AX        0x48
+#define QW_HVM_STUB_SGDT         0x50
+#define QW_HVM_STUB_SIDT         0x60
+#define QW_HVM_STUB_HOST_EXIT    0x80
+
+// 阶段六：VMLAUNCH 前捕获的客户机/宿主机状态快照。
+typedef struct _QW_HVM_VMENTRY_STATE {
+    ULONGLONG HostCr0;
+    ULONGLONG HostCr3;
+    ULONGLONG HostCr4;
+    ULONGLONG GuestCr0;
+    ULONGLONG GuestCr3;
+    ULONGLONG GuestCr4;
+    ULONGLONG HostEfer;
+    ULONGLONG GuestEfer;
+    ULONGLONG HostPat;
+    ULONGLONG GuestPat;
+    ULONGLONG HostFsBase;
+    ULONGLONG HostGsBase;
+    ULONGLONG HostGdtrBase;
+    ULONGLONG HostGdtrLimit;
+    ULONGLONG HostIdtrBase;
+    ULONGLONG HostIdtrLimit;
+    ULONGLONG HostTrSelector;
+    ULONGLONG HostTrBase;
+    ULONGLONG HostTrLimit;
+    ULONGLONG HostTrAr;
+    ULONGLONG GuestTrSelector;
+    ULONGLONG GuestTrBase;
+    ULONGLONG GuestTrLimit;
+    ULONGLONG GuestTrAr;
+    ULONGLONG HostSysenterCs;
+    ULONGLONG HostSysenterEsp;
+    ULONGLONG HostSysenterEip;
+    ULONGLONG GuestSysenterCs;
+    ULONGLONG GuestSysenterEsp;
+    ULONGLONG GuestSysenterEip;
+    ULONGLONG GuestRsp;
+    ULONGLONG GuestRip;
+    ULONGLONG HostRsp;
+    ULONGLONG HostRip;
+    ULONG HostEsSel;
+    ULONG HostCsSel;
+    ULONG HostSsSel;
+    ULONG HostDsSel;
+    ULONG HostFsSel;
+    ULONG HostGsSel;
+    ULONG HostSsAr;
+} QW_HVM_VMENTRY_STATE;
+static QW_HVM_VMENTRY_STATE g_vmentry;
 
 static VOID QwCollectCaps(VOID)
 {
@@ -197,7 +278,7 @@ static VOID QwCollectCaps(VOID)
     RtlZeroMemory(&g_caps, sizeof(g_caps));
     RtlZeroMemory(&g_details, sizeof(g_details));
     g_caps.Version = QW_HVM_VERSION;
-    g_caps.Stage = QW_HVM_STAGE_VMCS;
+    g_caps.Stage = QW_HVM_STAGE_FULLSTATE;
     g_details.Version = QW_HVM_DETAILS_VER;
     g_details.Stage = QW_HVM_STAGE_CAPS;
 
@@ -331,8 +412,191 @@ static PVOID QwAllocContiguous(ULONG bytes)
     return MmAllocateContiguousMemory((SIZE_T)bytes, highest);
 }
 
+typedef unsigned short (*QW_READ_SEG_FN)(VOID);
+typedef VOID (*QW_READ_DT_FN)(PVOID);
+
+static ULONG QwCallReadSeg(ULONG offset)
+{
+    QW_READ_SEG_FN fn = (QW_READ_SEG_FN)((PUCHAR)g_exec_stubs + offset);
+    return (ULONG)fn();
+}
+
+static VOID QwReadDescriptorTable(ULONG offset, ULONGLONG *base, ULONGLONG *limit)
+{
+    UCHAR buf[16];
+    QW_READ_DT_FN fn = (QW_READ_DT_FN)((PUCHAR)g_exec_stubs + offset);
+    RtlZeroMemory(buf, sizeof(buf));
+    fn(buf);
+    *limit = (ULONGLONG)buf[0] | ((ULONGLONG)buf[1] << 8);
+    RtlCopyMemory(base, buf + 2, sizeof(*base));
+}
+
+static BOOLEAN QwReadGdtDescriptor(ULONGLONG gdt_base, ULONGLONG gdt_limit, ULONG selector,
+                                   ULONGLONG *base, ULONGLONG *limit, ULONGLONG *ar)
+{
+    UCHAR buf[16];
+    ULONG offset;
+    ULONGLONG b;
+    ULONG l;
+    ULONG a;
+
+    if ((selector & 4UL) != 0 || gdt_base == 0) {
+        return FALSE;
+    }
+    offset = selector & ~7UL;
+    if ((ULONGLONG)offset + 15ULL > gdt_limit) {
+        return FALSE;
+    }
+    RtlZeroMemory(buf, sizeof(buf));
+    RtlCopyMemory(buf, (PVOID)(ULONG_PTR)(gdt_base + (ULONGLONG)offset), sizeof(buf));
+    l = (ULONG)buf[0] | ((ULONG)buf[1] << 8) | (((ULONG)buf[6] & 0x0FUL) << 16);
+    b = (ULONGLONG)buf[2] | ((ULONGLONG)buf[3] << 8) | ((ULONGLONG)buf[4] << 16) |
+        ((ULONGLONG)buf[7] << 24) |
+        (((ULONGLONG)buf[8] | ((ULONGLONG)buf[9] << 8) |
+          ((ULONGLONG)buf[10] << 16) | ((ULONGLONG)buf[11] << 24)) << 32);
+    a = (ULONG)buf[5] | (((ULONG)buf[6] & 0xF0UL) << 8);
+    if ((a & 0x80UL) == 0) {
+        return FALSE;
+    }
+    *limit = (ULONGLONG)l;
+    *base = b;
+    *ar = (ULONGLONG)a;
+    return TRUE;
+}
+
+static VOID QwAllocExecBuffers(VOID)
+{
+    static const UCHAR guest_stub[] = {0x0F, 0x01, 0xC1, 0xF4, 0xEB, 0xFE}; // vmcall; hlt; jmp $
+    static const UCHAR str_ax[] = {0x0F, 0x00, 0xC8, 0xC3};
+    static const UCHAR cs_ax[] = {0x8C, 0xC8, 0xC3};
+    static const UCHAR ss_ax[] = {0x8C, 0xD0, 0xC3};
+    static const UCHAR ds_ax[] = {0x8C, 0xD8, 0xC3};
+    static const UCHAR es_ax[] = {0x8C, 0xC0, 0xC3};
+    static const UCHAR fs_ax[] = {0x8C, 0xE0, 0xC3};
+    static const UCHAR gs_ax[] = {0x8C, 0xE8, 0xC3};
+    static const UCHAR sgdt_rcx[] = {0x0F, 0x01, 0x01, 0xC3}; // sgdt [rcx]; ret
+    static const UCHAR sidt_rcx[] = {0x0F, 0x01, 0x09, 0xC3}; // sidt [rcx]; ret
+    static const UCHAR host_stub_placeholder[] = {0xCC, 0xEB, 0xFE}; // 阶段七替换为真实 VM-exit 入口
+
+    if (g_exec_stubs == NULL) {
+        g_exec_stubs = ExAllocatePoolWithTag(NonPagedPool, PAGE_SIZE, QW_HVM_POOL_TAG);
+    }
+    if (g_exec_stubs && (g_plan.Flags & QW_HVM_PLAN_F_EXEC_STUB_ALLOC) == 0) {
+        PUCHAR p = (PUCHAR)g_exec_stubs;
+        RtlZeroMemory(p, PAGE_SIZE);
+        RtlCopyMemory(p + QW_HVM_STUB_GUEST_VMCALL, guest_stub, sizeof(guest_stub));
+        RtlCopyMemory(p + QW_HVM_STUB_STR_AX, str_ax, sizeof(str_ax));
+        RtlCopyMemory(p + QW_HVM_STUB_CS_AX, cs_ax, sizeof(cs_ax));
+        RtlCopyMemory(p + QW_HVM_STUB_SS_AX, ss_ax, sizeof(ss_ax));
+        RtlCopyMemory(p + QW_HVM_STUB_DS_AX, ds_ax, sizeof(ds_ax));
+        RtlCopyMemory(p + QW_HVM_STUB_ES_AX, es_ax, sizeof(es_ax));
+        RtlCopyMemory(p + QW_HVM_STUB_FS_AX, fs_ax, sizeof(fs_ax));
+        RtlCopyMemory(p + QW_HVM_STUB_GS_AX, gs_ax, sizeof(gs_ax));
+        RtlCopyMemory(p + QW_HVM_STUB_SGDT, sgdt_rcx, sizeof(sgdt_rcx));
+        RtlCopyMemory(p + QW_HVM_STUB_SIDT, sidt_rcx, sizeof(sidt_rcx));
+        RtlCopyMemory(p + QW_HVM_STUB_HOST_EXIT, host_stub_placeholder, sizeof(host_stub_placeholder));
+        g_plan.Flags |= QW_HVM_PLAN_F_EXEC_STUB_ALLOC;
+    }
+    if (g_guest_stack == NULL) {
+        g_guest_stack = ExAllocatePoolWithTag(NonPagedPool, 0x4000, QW_HVM_POOL_TAG);
+        if (g_guest_stack) {
+            RtlZeroMemory(g_guest_stack, 0x4000);
+            g_plan.Flags |= QW_HVM_PLAN_F_GUEST_STACK_ALLOC;
+        }
+    }
+    if (g_host_stack == NULL) {
+        g_host_stack = ExAllocatePoolWithTag(NonPagedPool, 0x4000, QW_HVM_POOL_TAG);
+        if (g_host_stack) {
+            RtlZeroMemory(g_host_stack, 0x4000);
+            g_plan.Flags |= QW_HVM_PLAN_F_HOST_STACK_ALLOC;
+        }
+    }
+}
+
+static BOOLEAN QwCaptureVmentryState(VOID)
+{
+    ULONGLONG gdtr_base;
+    ULONGLONG gdtr_limit;
+    ULONGLONG idtr_base;
+    ULONGLONG idtr_limit;
+    ULONG tr_sel;
+
+    if (!g_exec_stubs || !g_guest_stack || !g_host_stack) {
+        return FALSE;
+    }
+    RtlZeroMemory(&g_vmentry, sizeof(g_vmentry));
+
+    g_vmentry.HostCr3 = (ULONGLONG)__readcr3();
+    g_vmentry.HostCr0 = ((ULONGLONG)__readcr0() | g_details.VmxCr0Fixed0) & g_details.VmxCr0Fixed1;
+    g_vmentry.HostCr4 = (((ULONGLONG)__readcr4() | (1ULL << 13) | g_details.VmxCr4Fixed0) &
+                         g_details.VmxCr4Fixed1);
+    g_vmentry.GuestCr0 = g_plan.GuestCr0;
+    g_vmentry.GuestCr4 = g_plan.GuestCr4 & ~(1ULL << 17); // 客户机不使用 PCID
+    if ((g_vmentry.GuestCr4 & (1ULL << 5)) == 0) {
+        return FALSE; // 64 位分页客户机需要 CR4.PAE
+    }
+    g_vmentry.GuestCr3 = g_vmentry.HostCr3 & ~0xFFFULL;
+
+    g_vmentry.HostEfer = __readmsr(0xC0000080);
+    g_vmentry.GuestEfer = g_vmentry.HostEfer | (1ULL << 8) | (1ULL << 10); // LME + LMA
+    g_vmentry.HostPat = __readmsr(0x277);
+    g_vmentry.GuestPat = g_vmentry.HostPat;
+    g_vmentry.HostFsBase = __readmsr(0xC0000100);
+    g_vmentry.HostGsBase = __readmsr(0xC0000101);
+
+    QwReadDescriptorTable(QW_HVM_STUB_SGDT, &gdtr_base, &gdtr_limit);
+    QwReadDescriptorTable(QW_HVM_STUB_SIDT, &idtr_base, &idtr_limit);
+    g_vmentry.HostGdtrBase = gdtr_base;
+    g_vmentry.HostGdtrLimit = gdtr_limit;
+    g_vmentry.HostIdtrBase = idtr_base;
+    g_vmentry.HostIdtrLimit = idtr_limit;
+
+    g_vmentry.HostEsSel = QwCallReadSeg(QW_HVM_STUB_ES_AX);
+    g_vmentry.HostCsSel = QwCallReadSeg(QW_HVM_STUB_CS_AX);
+    g_vmentry.HostSsSel = QwCallReadSeg(QW_HVM_STUB_SS_AX);
+    g_vmentry.HostDsSel = QwCallReadSeg(QW_HVM_STUB_DS_AX);
+    g_vmentry.HostFsSel = QwCallReadSeg(QW_HVM_STUB_FS_AX);
+    g_vmentry.HostGsSel = QwCallReadSeg(QW_HVM_STUB_GS_AX);
+    g_vmentry.HostTrSelector = QwCallReadSeg(QW_HVM_STUB_STR_AX);
+    tr_sel = (ULONG)g_vmentry.HostTrSelector;
+    if (!QwReadGdtDescriptor(gdtr_base, gdtr_limit, tr_sel,
+                             &g_vmentry.HostTrBase, &g_vmentry.HostTrLimit, &g_vmentry.HostTrAr)) {
+        return FALSE;
+    }
+    g_vmentry.GuestTrSelector = g_vmentry.HostTrSelector;
+    g_vmentry.GuestTrBase = g_vmentry.HostTrBase;
+    g_vmentry.GuestTrLimit = g_vmentry.HostTrLimit;
+    g_vmentry.GuestTrAr = g_vmentry.HostTrAr;
+
+    g_vmentry.HostSysenterCs = __readmsr(0x174);
+    g_vmentry.HostSysenterEsp = __readmsr(0x175);
+    g_vmentry.HostSysenterEip = __readmsr(0x176);
+    g_vmentry.GuestSysenterCs = g_vmentry.HostSysenterCs;
+    g_vmentry.GuestSysenterEsp = g_vmentry.HostSysenterEsp;
+    g_vmentry.GuestSysenterEip = g_vmentry.HostSysenterEip;
+
+    g_vmentry.GuestRsp = (ULONGLONG)(ULONG_PTR)g_guest_stack + 0x3F00ULL;
+    g_vmentry.GuestRip = (ULONGLONG)(ULONG_PTR)g_exec_stubs + QW_HVM_STUB_GUEST_VMCALL;
+    g_vmentry.HostRsp = (ULONGLONG)(ULONG_PTR)g_host_stack + 0x3F00ULL;
+    g_vmentry.HostRip = (ULONGLONG)(ULONG_PTR)g_exec_stubs + QW_HVM_STUB_HOST_EXIT;
+    g_vmentry.HostSsAr = 0xC093ULL;
+    return TRUE;
+}
+
 static VOID QwFreeRegions(VOID)
 {
+    if (g_host_stack) {
+        ExFreePoolWithTag(g_host_stack, QW_HVM_POOL_TAG);
+        g_host_stack = NULL;
+    }
+    if (g_guest_stack) {
+        ExFreePoolWithTag(g_guest_stack, QW_HVM_POOL_TAG);
+        g_guest_stack = NULL;
+    }
+    if (g_exec_stubs) {
+        ExFreePoolWithTag(g_exec_stubs, QW_HVM_POOL_TAG);
+        g_exec_stubs = NULL;
+    }
     if (g_ept) {
         MmFreeContiguousMemory(g_ept);
         g_ept = NULL;
@@ -423,6 +687,9 @@ static VOID QwBuildPlan(VOID)
     g_plan.ProcBasedCtls = QwAdjustControls(1ULL << 31, g_details.VmxProcBased);
     g_plan.ExitCtls = QwAdjustControls(1ULL << 9, g_details.VmxExitCtls);
     g_plan.EntryCtls = QwAdjustControls(1ULL << 9, g_details.VmxEntryCtls);
+    if (g_plan.EntryCtls & (1ULL << 9)) {
+        g_plan.Flags |= QW_HVM_PLAN_F_IA32E_GUEST_PLAN;
+    }
     g_plan.SecondaryProcCtls = QwAdjustControls(desired_sec, g_details.VmxProcBasedCtls2);
 
     if (g_vmxon == NULL) {
@@ -477,10 +744,22 @@ static VOID QwBuildPlan(VOID)
                             QW_HVM_PLAN_F_EPT_WB_PLAN;
         }
     }
+    QwAllocExecBuffers();
 }
 
-// 阶段五：管理员显式触发的单核 VMX/VMCS 字段初始化自检。只在当前 CPU 上短暂
-// 进入 VMX 操作并立即退出；写入 VMCS 控制/CR/EPTP 字段但绝不 VMLAUNCH。
+static VOID QwAddVmxField(ULONGLONG *fields, ULONGLONG *values, ULONG *count,
+                          ULONGLONG field, ULONGLONG value)
+{
+    if (*count < 128) {
+        fields[*count] = field;
+        values[*count] = value;
+        (*count)++;
+    }
+}
+
+// 阶段六：管理员显式触发的单核 VMX/VMCS 全量状态预置自检。只初始化并回读
+// 控制字段、64 位客户机状态与宿主机状态，为后续 VMLAUNCH 做准备；本阶段仍
+// 不执行 VMLAUNCH、不进入客户机，清理路径恢复 CR4 并 VMXOFF。
 static VOID QwRunSelfTest(VOID)
 {
     KIRQL old_irql;
@@ -490,23 +769,38 @@ static VOID QwRunSelfTest(VOID)
     unsigned char rc;
     size_t rb;
     size_t err;
-    ULONGLONG fields[18];
-    ULONGLONG values[18];
+    ULONGLONG fields[128];
+    ULONGLONG values[128];
     ULONG count;
     ULONG i;
+    ULONGLONG required;
 
     RtlZeroMemory(&g_selftest, sizeof(g_selftest));
     g_selftest.Version = QW_HVM_SELFTEST_VER;
-    g_selftest.Stage = QW_HVM_STAGE_VMCS;
+    g_selftest.Stage = QW_HVM_STAGE_FULLSTATE;
     g_selftest.VmcsRegionPa = g_plan.VmcsRegionPa;
     g_selftest.Eptp = g_plan.Eptp;
 
-    if (!g_plan.VmxReady ||
-        (g_plan.Flags & (QW_HVM_PLAN_F_VMXON_ALLOCATED | QW_HVM_PLAN_F_VMCS_ALLOCATED | QW_HVM_PLAN_F_EPT_ALLOCATED)) !=
-            (QW_HVM_PLAN_F_VMXON_ALLOCATED | QW_HVM_PLAN_F_VMCS_ALLOCATED | QW_HVM_PLAN_F_EPT_ALLOCATED)) {
+    required = QW_HVM_PLAN_F_VMXON_ALLOCATED | QW_HVM_PLAN_F_VMCS_ALLOCATED |
+               QW_HVM_PLAN_F_EPT_ALLOCATED | QW_HVM_PLAN_F_IA32E_GUEST_PLAN |
+               QW_HVM_PLAN_F_EXEC_STUB_ALLOC | QW_HVM_PLAN_F_GUEST_STACK_ALLOC |
+               QW_HVM_PLAN_F_HOST_STACK_ALLOC;
+    if (!g_plan.VmxReady || (g_plan.Flags & required) != required) {
         g_selftest.Flags |= QW_HVM_ST_F_NOT_READY;
         return;
     }
+    if (!QwCaptureVmentryState()) {
+        g_selftest.Flags |= QW_HVM_ST_F_NOT_READY;
+        return;
+    }
+    g_selftest.GuestRip = g_vmentry.GuestRip;
+    g_selftest.HostRip = g_vmentry.HostRip;
+    g_selftest.GuestRsp = g_vmentry.GuestRsp;
+    g_selftest.HostRsp = g_vmentry.HostRsp;
+    g_selftest.GuestCr3 = g_vmentry.GuestCr3;
+    g_selftest.HostCr3 = g_vmentry.HostCr3;
+    g_selftest.GuestEfer = g_vmentry.GuestEfer;
+    g_selftest.HostEfer = g_vmentry.HostEfer;
 
     cr4_before = (ULONGLONG)__readcr4();
     g_selftest.Cr4Before = cr4_before;
@@ -548,26 +842,119 @@ static VOID QwRunSelfTest(VOID)
     }
     g_selftest.Flags |= QW_HVM_ST_F_VMPTRLD_OK;
 
-    // 阶段五：批量写入 18 个 VMCS 控制位/CR/EPTP 字段，并逐项 VMREAD 回读校验。
-    fields[0] = 0x4000ULL; values[0] = g_plan.PinBasedCtls;
-    fields[1] = 0x4002ULL; values[1] = g_plan.ProcBasedCtls;
-    fields[2] = 0x4004ULL; values[2] = 0;
-    fields[3] = 0x4006ULL; values[3] = 0;
-    fields[4] = 0x4008ULL; values[4] = 0;
-    fields[5] = 0x400AULL; values[5] = 0;
-    fields[6] = 0x400CULL; values[6] = g_plan.ExitCtls;
-    fields[7] = 0x400EULL; values[7] = 0;
-    fields[8] = 0x4010ULL; values[8] = 0;
-    fields[9] = 0x4012ULL; values[9] = g_plan.EntryCtls;
-    fields[10] = 0x4014ULL; values[10] = 0;
-    fields[11] = 0x4016ULL; values[11] = 0;
-    fields[12] = 0x401EULL; values[12] = g_plan.SecondaryProcCtls;
-    fields[13] = 0x201AULL; values[13] = g_plan.Eptp;
-    fields[14] = 0x6800ULL; values[14] = g_plan.GuestCr0;
-    fields[15] = 0x6804ULL; values[15] = g_plan.GuestCr4;
-    fields[16] = 0x6C00ULL; values[16] = g_plan.HostCr0;
-    fields[17] = 0x6C04ULL; values[17] = g_plan.HostCr4;
-    count = 18;
+    count = 0;
+    // ---- VM-execution controls / VMCS 管理字段 ----
+    if (g_plan.SecondaryProcCtls & (1ULL << 5)) {
+        QwAddVmxField(fields, values, &count, 0x0000ULL, 1); // VPID（启用 VPID 时不能为 0）
+    }
+    QwAddVmxField(fields, values, &count, 0x4000ULL, g_plan.PinBasedCtls);
+    QwAddVmxField(fields, values, &count, 0x4002ULL, g_plan.ProcBasedCtls);
+    QwAddVmxField(fields, values, &count, 0x4004ULL, 0xFFFFFFFFULL); // 异常全拦截，便于诊断
+    QwAddVmxField(fields, values, &count, 0x4006ULL, 0);
+    QwAddVmxField(fields, values, &count, 0x4008ULL, 0);
+    QwAddVmxField(fields, values, &count, 0x400AULL, 0);
+    QwAddVmxField(fields, values, &count, 0x400CULL, g_plan.ExitCtls);
+    QwAddVmxField(fields, values, &count, 0x400EULL, 0);
+    QwAddVmxField(fields, values, &count, 0x4010ULL, 0);
+    QwAddVmxField(fields, values, &count, 0x4012ULL, g_plan.EntryCtls);
+    QwAddVmxField(fields, values, &count, 0x4014ULL, 0);
+    QwAddVmxField(fields, values, &count, 0x4016ULL, 0);
+    QwAddVmxField(fields, values, &count, 0x4018ULL, 0);
+    QwAddVmxField(fields, values, &count, 0x401AULL, 0);
+    QwAddVmxField(fields, values, &count, 0x401CULL, 0);
+    QwAddVmxField(fields, values, &count, 0x401EULL, g_plan.SecondaryProcCtls);
+    QwAddVmxField(fields, values, &count, 0x201AULL, g_plan.Eptp);
+    QwAddVmxField(fields, values, &count, 0x2800ULL, 0xFFFFFFFFFFFFFFFFULL); // VMCS link pointer
+    QwAddVmxField(fields, values, &count, 0x2004ULL, 0); // MSR bitmap 未启用
+    QwAddVmxField(fields, values, &count, 0x2000ULL, 0); // IO bitmap A 未启用
+    QwAddVmxField(fields, values, &count, 0x2002ULL, 0); // IO bitmap B 未启用
+    QwAddVmxField(fields, values, &count, 0x2006ULL, 0);
+    QwAddVmxField(fields, values, &count, 0x2008ULL, 0);
+    QwAddVmxField(fields, values, &count, 0x200AULL, 0);
+
+    // ---- 64 位客户机状态 ----
+    QwAddVmxField(fields, values, &count, 0x6800ULL, g_vmentry.GuestCr0);
+    QwAddVmxField(fields, values, &count, 0x6802ULL, g_vmentry.GuestCr3);
+    QwAddVmxField(fields, values, &count, 0x6804ULL, g_vmentry.GuestCr4);
+    QwAddVmxField(fields, values, &count, 0x6806ULL, 0); // ES base
+    QwAddVmxField(fields, values, &count, 0x6808ULL, 0); // CS base
+    QwAddVmxField(fields, values, &count, 0x680AULL, 0); // SS base
+    QwAddVmxField(fields, values, &count, 0x680CULL, 0); // DS base
+    QwAddVmxField(fields, values, &count, 0x680EULL, 0); // FS base
+    QwAddVmxField(fields, values, &count, 0x6810ULL, 0); // GS base
+    QwAddVmxField(fields, values, &count, 0x6812ULL, 0); // LDTR base
+    QwAddVmxField(fields, values, &count, 0x6814ULL, g_vmentry.GuestTrBase);
+    QwAddVmxField(fields, values, &count, 0x6816ULL, g_vmentry.HostGdtrBase);
+    QwAddVmxField(fields, values, &count, 0x6818ULL, g_vmentry.HostIdtrBase);
+    QwAddVmxField(fields, values, &count, 0x681AULL, 0x400ULL); // DR7 固定保留位
+    QwAddVmxField(fields, values, &count, 0x681CULL, g_vmentry.GuestRsp);
+    QwAddVmxField(fields, values, &count, 0x681EULL, g_vmentry.GuestRip);
+    QwAddVmxField(fields, values, &count, 0x6820ULL, 0x2ULL); // RFLAGS bit1=1
+    QwAddVmxField(fields, values, &count, 0x6822ULL, 0);
+    QwAddVmxField(fields, values, &count, 0x6824ULL, g_vmentry.GuestSysenterEsp);
+    QwAddVmxField(fields, values, &count, 0x6826ULL, g_vmentry.GuestSysenterEip);
+    QwAddVmxField(fields, values, &count, 0x682AULL, g_vmentry.GuestSysenterCs);
+
+    QwAddVmxField(fields, values, &count, 0x4800ULL, 0xFFFFFFFFULL);
+    QwAddVmxField(fields, values, &count, 0x4802ULL, 0xFFFFFFFFULL);
+    QwAddVmxField(fields, values, &count, 0x4804ULL, 0xFFFFFFFFULL);
+    QwAddVmxField(fields, values, &count, 0x4806ULL, 0xFFFFFFFFULL);
+    QwAddVmxField(fields, values, &count, 0x4808ULL, 0xFFFFFFFFULL);
+    QwAddVmxField(fields, values, &count, 0x480AULL, 0xFFFFFFFFULL);
+    QwAddVmxField(fields, values, &count, 0x480CULL, 0xFFFFULL);
+    QwAddVmxField(fields, values, &count, 0x480EULL, g_vmentry.GuestTrLimit);
+    QwAddVmxField(fields, values, &count, 0x4810ULL, g_vmentry.HostGdtrLimit);
+    QwAddVmxField(fields, values, &count, 0x4812ULL, g_vmentry.HostIdtrLimit);
+
+    QwAddVmxField(fields, values, &count, 0x4814ULL, 0xC093ULL); // ES
+    QwAddVmxField(fields, values, &count, 0x4816ULL, 0xA09BULL); // CS: L=1, G=1
+    QwAddVmxField(fields, values, &count, 0x4818ULL, 0xC093ULL); // SS
+    QwAddVmxField(fields, values, &count, 0x481AULL, 0xC093ULL); // DS
+    QwAddVmxField(fields, values, &count, 0x481CULL, 0xC093ULL); // FS
+    QwAddVmxField(fields, values, &count, 0x481EULL, 0xC093ULL); // GS
+    QwAddVmxField(fields, values, &count, 0x4820ULL, 0x10000ULL); // LDTR unusable
+    QwAddVmxField(fields, values, &count, 0x4822ULL, g_vmentry.GuestTrAr);
+    QwAddVmxField(fields, values, &count, 0x4824ULL, 0); // interruptibility
+    QwAddVmxField(fields, values, &count, 0x4826ULL, 0); // activity state active
+
+    QwAddVmxField(fields, values, &count, 0x0800ULL, 0x18ULL);
+    QwAddVmxField(fields, values, &count, 0x0802ULL, 0x10ULL);
+    QwAddVmxField(fields, values, &count, 0x0804ULL, 0x18ULL);
+    QwAddVmxField(fields, values, &count, 0x0806ULL, 0x18ULL);
+    QwAddVmxField(fields, values, &count, 0x0808ULL, 0x18ULL);
+    QwAddVmxField(fields, values, &count, 0x080AULL, 0x18ULL);
+    QwAddVmxField(fields, values, &count, 0x080CULL, 0); // LDTR selector
+    QwAddVmxField(fields, values, &count, 0x080EULL, g_vmentry.GuestTrSelector);
+
+    QwAddVmxField(fields, values, &count, 0x2806ULL, g_vmentry.GuestEfer);
+    QwAddVmxField(fields, values, &count, 0x2804ULL, g_vmentry.GuestPat);
+    QwAddVmxField(fields, values, &count, 0x2802ULL, 0); // DEBUGCTL
+
+    // ---- 宿主机状态（VM-exit 恢复目标；阶段六尚未挂接真实退出处理） ----
+    QwAddVmxField(fields, values, &count, 0x6C00ULL, g_vmentry.HostCr0);
+    QwAddVmxField(fields, values, &count, 0x6C02ULL, g_vmentry.HostCr3);
+    QwAddVmxField(fields, values, &count, 0x6C04ULL, g_vmentry.HostCr4);
+    QwAddVmxField(fields, values, &count, 0x6C06ULL, g_vmentry.HostFsBase);
+    QwAddVmxField(fields, values, &count, 0x6C08ULL, g_vmentry.HostGsBase);
+    QwAddVmxField(fields, values, &count, 0x6C0AULL, g_vmentry.HostTrBase);
+    QwAddVmxField(fields, values, &count, 0x6C0CULL, g_vmentry.HostGdtrBase);
+    QwAddVmxField(fields, values, &count, 0x6C0EULL, g_vmentry.HostIdtrBase);
+    QwAddVmxField(fields, values, &count, 0x6C10ULL, g_vmentry.HostSysenterEsp);
+    QwAddVmxField(fields, values, &count, 0x6C12ULL, g_vmentry.HostSysenterEip);
+    QwAddVmxField(fields, values, &count, 0x4C00ULL, g_vmentry.HostSysenterCs);
+    QwAddVmxField(fields, values, &count, 0x6C14ULL, g_vmentry.HostRsp);
+    QwAddVmxField(fields, values, &count, 0x6C16ULL, g_vmentry.HostRip);
+    QwAddVmxField(fields, values, &count, 0x2C00ULL, g_vmentry.HostPat);
+    QwAddVmxField(fields, values, &count, 0x2C02ULL, g_vmentry.HostEfer);
+    QwAddVmxField(fields, values, &count, 0x0C00ULL, g_vmentry.HostEsSel);
+    QwAddVmxField(fields, values, &count, 0x0C02ULL, g_vmentry.HostCsSel);
+    QwAddVmxField(fields, values, &count, 0x0C04ULL, g_vmentry.HostSsSel);
+    QwAddVmxField(fields, values, &count, 0x0C06ULL, g_vmentry.HostDsSel);
+    QwAddVmxField(fields, values, &count, 0x0C08ULL, g_vmentry.HostFsSel);
+    QwAddVmxField(fields, values, &count, 0x0C0AULL, g_vmentry.HostGsSel);
+    QwAddVmxField(fields, values, &count, 0x0C0CULL, g_vmentry.HostTrSelector);
+
+    g_selftest.VmentryFields = (ULONGLONG)count;
 
     g_selftest.LastStep = 4;
     for (i = 0; i < count; i++) {
@@ -579,7 +966,8 @@ static VOID QwRunSelfTest(VOID)
         }
         g_selftest.FieldsWritten++;
     }
-    g_selftest.Flags |= QW_HVM_ST_F_VMWRITE_OK | QW_HVM_ST_F_VMCS_WRITE_OK;
+    g_selftest.Flags |= QW_HVM_ST_F_VMWRITE_OK | QW_HVM_ST_F_VMCS_WRITE_OK |
+                        QW_HVM_ST_F_FULLSTATE_WRITE_OK;
 
     g_selftest.LastStep = 5;
     rb = 0;
@@ -601,8 +989,10 @@ static VOID QwRunSelfTest(VOID)
     }
     g_selftest.Flags |= QW_HVM_ST_F_VMREAD_OK |
                         QW_HVM_ST_F_READBACK_MATCH |
-                        QW_HVM_ST_F_VMCS_VERIFY_OK;
+                        QW_HVM_ST_F_VMCS_VERIFY_OK |
+                        QW_HVM_ST_F_FULLSTATE_VERIFY_OK;
     g_selftest.ReadBackValue = (ULONGLONG)rb;
+    g_selftest.VmentryPrepared = 1;
     g_selftest.Success = 1;
     g_selftest.LastStep = 6;
     goto cleanup;
@@ -726,7 +1116,7 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT DriverObject, PUNICODE_STRING RegistryPath)
     QwBuildPlan();
     RtlZeroMemory(&g_selftest, sizeof(g_selftest));
     g_selftest.Version = QW_HVM_SELFTEST_VER;
-    g_selftest.Stage = QW_HVM_STAGE_VMCS;
+    g_selftest.Stage = QW_HVM_STAGE_FULLSTATE;
     g_selftest_busy = 0;
 
     DriverObject->DriverUnload = QwUnload;

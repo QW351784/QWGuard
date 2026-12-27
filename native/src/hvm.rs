@@ -201,7 +201,7 @@ pub fn configure(_req: &str) -> Result<Value, String> {
     Err("硬件虚拟化加固（VBS/HVCI）仅支持 Windows".to_string())
 }
 
-// ================= 自研 HVM 驱动（\\.\QWGuardHvm，阶段五） =================
+// ================= 自研 HVM 驱动（\\.\QWGuardHvm，阶段六） =================
 // 与 kernel/qwguard_hvm.c 配套：能力探测 + VMX 启动规划（控制位计算、VMXON/VMCS
 // 区域与 4GB EPT 恒等映射预构建），不执行 VMXON/VMRUN，不进入 VMX/SVM 根模式。
 // 结构体必须与内核保持一致：CAPS=64B，DETAILS=192B，PLAN=200B。
@@ -331,6 +331,10 @@ const QW_HVM_ST_F_VMCS_WRITE_OK: u64 = 1 << 10;
 const QW_HVM_ST_F_VMCS_VERIFY_OK: u64 = 1 << 11;
 #[cfg(windows)]
 const QW_HVM_ST_F_FIELD_MISMATCH: u64 = 1 << 12;
+#[cfg(windows)]
+const QW_HVM_ST_F_FULLSTATE_WRITE_OK: u64 = 1 << 13;
+#[cfg(windows)]
+const QW_HVM_ST_F_FULLSTATE_VERIFY_OK: u64 = 1 << 14;
 
 #[cfg(windows)]
 #[repr(C)]
@@ -356,6 +360,16 @@ struct QwHvmSelftest {
     fields_verified: u64,
     failed_field: u64,
     eptp: u64,
+    vmentry_fields: u64,
+    guest_rip: u64,
+    host_rip: u64,
+    guest_rsp: u64,
+    host_rsp: u64,
+    guest_cr3: u64,
+    host_cr3: u64,
+    guest_efer: u64,
+    host_efer: u64,
+    vmentry_prepared: u64,
 }
 
 #[cfg(windows)]
@@ -482,9 +496,9 @@ pub fn kernel_status() -> Value {
         "ept_invvpid": false,
         "ept_wb": false,
         "note": if installed {
-            "HVM 能力探测驱动文件已安装；加载后可读取内核态能力并查看 VMX 启动规划（阶段五：启动规划与 EPT 预构建 + 可手动触发的 VMCS 控制字段初始化自检，默认不执行 VMXON）"
+            "HVM 能力探测驱动文件已安装；加载后可读取内核态能力并查看 VMX 启动规划（阶段六：启动规划、EPT 预构建 + 可手动触发的完整 VMCS 客户机/宿主机状态预置自检（仍不 VMLAUNCH），默认不执行 VMXON）"
         } else {
-            "HVM 能力探测驱动未安装（阶段五：启动规划、EPT 预构建与 VMCS 控制字段初始化自检，不是完整核晶 HVM 替代）"
+            "HVM 能力探测驱动未安装（阶段六：启动规划、EPT 预构建与完整 VMCS 状态预置（尚不 VMLAUNCH），不是完整核晶 HVM 替代）"
         },
     });
     let plan_defaults = json!({
@@ -559,7 +573,19 @@ pub fn kernel_status() -> Value {
         "selftest_fields_written": 0,
         "selftest_fields_verified": 0,
         "selftest_failed_field": 0,
-        "selftest_eptp": 0
+        "selftest_eptp": 0,
+        "selftest_vmentry_fields": 0,
+        "selftest_guest_rip": 0,
+        "selftest_host_rip": 0,
+        "selftest_guest_rsp": 0,
+        "selftest_host_rsp": 0,
+        "selftest_guest_cr3": 0,
+        "selftest_host_cr3": 0,
+        "selftest_guest_efer": 0,
+        "selftest_host_efer": 0,
+        "selftest_vmentry_prepared": false,
+        "selftest_fullstate_write_ok": false,
+        "selftest_fullstate_verify_ok": false
     });
     if let (Some(o), Some(d)) = (out.as_object_mut(), selftest_defaults.as_object()) {
         for (k, v) in d {
@@ -718,7 +744,7 @@ pub fn kernel_status() -> Value {
                         }
                     }
                 }
-                // 阶段五：读取最近一次 VMX/VMCS 字段初始化自检结果。
+                // 阶段六：读取最近一次 VMX/VMCS 全量状态预置自检结果。
                 if let Some(st) = read_selftest_raw() {
                     let f = st.flags;
                     if let Some(o) = out.as_object_mut() {
@@ -750,12 +776,24 @@ pub fn kernel_status() -> Value {
                         o.insert("selftest_fields_verified".into(), json!(st.fields_verified));
                         o.insert("selftest_failed_field".into(), json!(st.failed_field));
                         o.insert("selftest_eptp".into(), json!(st.eptp));
+                        o.insert("selftest_vmentry_fields".into(), json!(st.vmentry_fields));
+                        o.insert("selftest_guest_rip".into(), json!(st.guest_rip));
+                        o.insert("selftest_host_rip".into(), json!(st.host_rip));
+                        o.insert("selftest_guest_rsp".into(), json!(st.guest_rsp));
+                        o.insert("selftest_host_rsp".into(), json!(st.host_rsp));
+                        o.insert("selftest_guest_cr3".into(), json!(st.guest_cr3));
+                        o.insert("selftest_host_cr3".into(), json!(st.host_cr3));
+                        o.insert("selftest_guest_efer".into(), json!(st.guest_efer));
+                        o.insert("selftest_host_efer".into(), json!(st.host_efer));
+                        o.insert("selftest_vmentry_prepared".into(), json!(st.vmentry_prepared != 0));
+                        o.insert("selftest_fullstate_write_ok".into(), json!((f & QW_HVM_ST_F_FULLSTATE_WRITE_OK) != 0));
+                        o.insert("selftest_fullstate_verify_ok".into(), json!((f & QW_HVM_ST_F_FULLSTATE_VERIFY_OK) != 0));
                         o.insert("note".into(), json!(if st.success != 0 {
-                            "HVM 驱动在线（阶段五：最近一次 VMX/VMCS 单核自检成功，已 VMXOFF 并恢复 CR4，未启动客户机）"
+                            "HVM 驱动在线（阶段六：最近一次 VMCS 完整客户机/宿主机状态预置与回读自检成功，已 VMXOFF 并恢复 CR4，仍不 VMLAUNCH）"
                         } else if st.attempted != 0 {
-                            "HVM 驱动在线（阶段五：最近一次 VMCS 初始化自检未成功，请查看步骤、字段与返回码，CR4 已尝试恢复）"
+                            "HVM 驱动在线（阶段六：最近一次完整 VMCS 状态预置自检未成功，请查看步骤、字段与返回码，CR4 已尝试恢复）"
                         } else {
-                            "HVM 驱动在线（阶段五：已具备 VMCS 控制字段初始化自检入口，尚未在真机触发）"
+                            "HVM 驱动在线（阶段六：已具备完整 VMCS 状态预置自检入口，尚未在真机触发）"
                         }));
                     }
                 }
@@ -803,9 +841,9 @@ pub fn kernel_driver(action: &str) -> Result<Value, String> {
                 "installed": true,
                 "started": started,
                 "driver_file": file,
-                "stage": 5,
+                "stage": 6,
                 "note": if started {
-                    "HVM 能力探测驱动已加载（阶段五：支持管理员显式触发的 VMCS 控制字段初始化自检；默认不执行）"
+                    "HVM 能力探测驱动已加载（阶段六：支持管理员显式触发的完整 VMCS 客户机/宿主机状态预置自检，仍不 VMLAUNCH；默认不执行）"
                 } else {
                     "HVM 能力探测驱动已登记为按需服务，但未能立即启动；请确认管理员权限与测试签名后手动 sc start QWGuardHvm"
                 },
@@ -838,7 +876,7 @@ pub fn kernel_driver(action: &str) -> Result<Value, String> {
             let ok = st.success != 0;
             let note = if ok {
                 format!(
-                    "VMX/VMCS 单核自检成功：VMXON/VMCLEAR/VMPTRLD 后写入并回读 {}/{} 个 VMCS 字段，已 VMXOFF 并恢复 CR4（未启动客户机）",
+                    "VMX/VMCS 全量状态预置成功：VMXON/VMCLEAR/VMPTRLD 后写入并回读 {}/{} 个 VMCS 客户机/宿主机字段，已 VMXOFF 并恢复 CR4（仍不 VMLAUNCH）",
                     st.fields_verified, st.fields_written
                 )
             } else if (f & QW_HVM_ST_F_NOT_READY) != 0 {
@@ -848,7 +886,7 @@ pub fn kernel_driver(action: &str) -> Result<Value, String> {
             } else {
                 format!(
                     "VMX/VMCS 自检未成功：步骤 {}，flags=0x{:x}，已写字段 {}/{}、已校验 {}/{}，失败字段 0x{:x}，VMXON={} VMCLEAR={} VMPTRLD={} VMWRITE={} VMREAD={}，CR4 恢复={}",
-                    st.last_step, f, st.fields_written, 18, st.fields_verified, 18,
+                    st.last_step, f, st.fields_written, st.vmentry_fields, st.fields_verified, st.vmentry_fields,
                     st.failed_field, st.vmxon_rc, st.vmclear_rc, st.vmptrld_rc, st.vmwrite_rc, st.vmread_rc,
                     if (f & QW_HVM_ST_F_CR4_RESTORED) != 0 { "是" } else { "否" }
                 )
@@ -881,6 +919,18 @@ pub fn kernel_driver(action: &str) -> Result<Value, String> {
                 "fields_verified": st.fields_verified,
                 "failed_field": st.failed_field,
                 "eptp": st.eptp,
+                "vmentry_fields": st.vmentry_fields,
+                "guest_rip": st.guest_rip,
+                "host_rip": st.host_rip,
+                "guest_rsp": st.guest_rsp,
+                "host_rsp": st.host_rsp,
+                "guest_cr3": st.guest_cr3,
+                "host_cr3": st.host_cr3,
+                "guest_efer": st.guest_efer,
+                "host_efer": st.host_efer,
+                "vmentry_prepared": st.vmentry_prepared != 0,
+                "fullstate_write_ok": (f & QW_HVM_ST_F_FULLSTATE_WRITE_OK) != 0,
+                "fullstate_verify_ok": (f & QW_HVM_ST_F_FULLSTATE_VERIFY_OK) != 0,
                 "note": note,
             }))
         } else if action == "status" {
