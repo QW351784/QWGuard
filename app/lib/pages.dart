@@ -4007,6 +4007,7 @@ class _ToolsPageState extends State<ToolsPage> {
     (I18n.t('文件保护（内核 HIPS）'), Icons.folder_special_rounded, I18n.t('Minifilter 驱动拦截文档目录的写入/删除/重命名'), I18n.t('网络与安全')),
     (I18n.t('内核 WFP 拦截驱动'), Icons.lan_rounded, I18n.t('内核 WFP 呼出驱动按 IPv4 黑名单拦截出站连接'), I18n.t('网络与安全')),
     (I18n.t('ELAM 早期启动防护'), Icons.verified_user_rounded, I18n.t('boot 阶段回调分类启动驱动，标记临时目录镜像'), I18n.t('网络与安全')),
+    (I18n.t('HVM 内核能力探测（阶段一）'), Icons.memory_rounded, I18n.t('只读探测 VT-x/AMD-V、EPT/NPT 与 VMX 锁定状态，不进入 VMX/SVM 根模式'), I18n.t('网络与安全')),
     (I18n.t('注册表清理'), Icons.settings_rounded, I18n.t('清无效项，动手前先备份'), I18n.t('磁盘与文件')),
     (I18n.t('网络连接详情'), Icons.lan_rounded, I18n.t('查看本机 TCP/UDP 端口占用与对应进程'), I18n.t('网络与安全')),
     (I18n.t('网络诊断'), Icons.wifi_rounded, I18n.t('测连通性、看端口占用'), I18n.t('网络与安全')),
@@ -4146,6 +4147,9 @@ class _ToolsPageState extends State<ToolsPage> {
         break;
       case final _c when _c == I18n.t('ELAM 早期启动防护'):
         await _elamPanel(context);
+        break;
+      case final _c when _c == I18n.t('HVM 内核能力探测（阶段一）'):
+        await _hvmProbePanel(context);
         break;
       case final _c when _c == I18n.t('环境自检'):
         final r = Api.envCheck();
@@ -5971,6 +5975,44 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     final r = await Native.elamDriverAsync(act);
     if (!context.mounted) return;
     _toolsAlert(context, Icons.verified_user_rounded, I18n.t('ELAM 早期启动防护'), r['message']?.toString() ?? I18n.t('操作完成'));
+  }
+
+  Future<void> _hvmProbePanel(BuildContext context) async {
+    final st = await Native.hvmKernelStatusAsync();
+    if (!context.mounted) return;
+    final d = (st['data'] as Map?)?.cast<String, dynamic>() ?? {};
+    final online = d['available'] == true;
+    final installed = d['file_installed'] == true;
+    final act = await showDialog<String>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: Text(I18n.t('HVM 内核能力探测（阶段一）'), style: TextStyle(fontSize: 16)),
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
+            child: Text(
+              online
+                  ? I18n.ts('HVM 驱动在线：{vendor}｜VMX {vmx}｜SVM {svm}｜EPT {ept}｜NPT {npt}', {
+                      'vendor': '${d['vendor_name'] ?? ''}',
+                      'vmx': '${d['vmx_supported'] == true ? I18n.t('支持') : I18n.t('不支持')}',
+                      'svm': '${d['svm_supported'] == true ? I18n.t('支持') : I18n.t('不支持')}',
+                      'ept': '${d['ept_supported'] == true ? I18n.t('支持') : I18n.t('不支持')}',
+                      'npt': '${d['npt_supported'] == true ? I18n.t('支持') : I18n.t('不支持')}',
+                    })
+                  : '${installed ? I18n.t('HVM 能力探测驱动文件已安装，等待加载。') : I18n.t('HVM 能力探测驱动未安装。')}\n${d['note'] ?? ''}',
+              style: TextStyle(fontSize: 12, color: Theme.of(ctx).hintColor),
+            ),
+          ),
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'install'), child: Text(I18n.t('安装/加载 HVM 能力探测驱动'))),
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'uninstall'), child: Text(I18n.t('卸载 HVM 能力探测驱动'))),
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'cancel'), child: Text(I18n.t('取消'))),
+        ],
+      ),
+    );
+    if (act == null || act == 'cancel' || !context.mounted) return;
+    final r = await Native.hvmDriverAsync(act);
+    if (!context.mounted) return;
+    _toolsAlert(context, Icons.memory_rounded, I18n.t('HVM 内核能力探测（阶段一）'), r['message']?.toString() ?? I18n.t('操作完成'));
   }
 
   Future<void> _netBlock(BuildContext context) async {

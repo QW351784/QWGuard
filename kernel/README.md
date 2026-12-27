@@ -64,3 +64,9 @@ bcdedit /set testsigning off
 - ELAM 早期启动驱动：boot 阶段注册 `IoRegisterBootDriverCallback`，将临时/下载/公共/回收站路径的启动驱动镜像标记为 `BdCbClassificationKnownBadImage`。
 - 控制设备 `\\.\QWGuardElam`；IOCTL GET_STATS `0x00226100`（QW_ELAM_STATS：TotalImages u64 + Suspicious u64 + DriverVersion u32 + CallbackActive u32）。
 - 服务名 `QWGuardElam`（boot 启动，Early-Launch 组）；正式加载必须由微软 ELAM 证书签名并通过审核。
+
+## qwguard_hvm.sys（1.0.0，阶段一，2026-12-27）
+- 自研 HVM 驱动基础层：内核态只读探测 CPU 供应商、VT-x/SVM、`IA32_FEATURE_CONTROL` 锁定与 VMXON 允许位、EPT/NPT、最大物理地址位宽，不写 MSR、不修改 CR4、不进入 VMX/SVM 根模式。
+- 控制设备 `\\.\QWGuardHvm`；IOCTL GET_CAPS `0x00226140`（`QW_HVM_CAPS` 16×ULONG = 64 字节）。
+- 服务名 `QWGuardHvm`（kernel 类型，按需启动）；仅测试自签名，需要测试签名模式 + 管理员权限。应用内入口：工具合集 → 网络与安全 → “HVM 内核能力探测（阶段一）”。
+- 后续阶段才实现 VMX/SVM 根模式进入、EPT/NPT 页表、VM-exit 分发与自保护策略；这些必须真机调试，当前阶段不冒充完整核晶 HVM 替代。

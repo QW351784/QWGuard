@@ -201,6 +201,185 @@ pub fn configure(_req: &str) -> Result<Value, String> {
     Err("硬件虚拟化加固（VBS/HVCI）仅支持 Windows".to_string())
 }
 
+// ================= 自研 HVM 驱动（\\.\QWGuardHvm，阶段一） =================
+// 与 kernel/qwguard_hvm.c 配套：只读探测 VT-x/AMD-V、EPT/NPT、VMX 锁定状态，
+// 不进入 VMX/SVM 根模式。结构体必须与内核头保持一致（16 x u32 = 64 字节）。
+#[cfg(windows)]
+const QW_HVM_IOCTL_GET_CAPS: u32 = 0x0022_6140;
+
+#[cfg(windows)]
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct QwHvmCaps {
+    version: u32,
+    vendor: u32,
+    hypervisor_present: u32,
+    vmx_supported: u32,
+    svm_supported: u32,
+    vmx_locked: u32,
+    vmx_on_allowed: u32,
+    ept_supported: u32,
+    npt_supported: u32,
+    max_leaf: u32,
+    max_ext_leaf: u32,
+    max_phys_addr_bits: u32,
+    vm_func_supported: u32,
+    stage: u32,
+    reserved1: u32,
+    reserved2: u32,
+}
+
+pub fn kernel_driver_path() -> String {
+    let sys = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into());
+    format!("{}\\System32\\drivers\\qwguard_hvm.sys", sys)
+}
+
+#[cfg(windows)]
+fn vendor_name(vendor: u32) -> &'static str {
+    match vendor {
+        1 => "Intel",
+        2 => "AMD",
+        _ => "其他",
+    }
+}
+
+pub fn kernel_status() -> Value {
+    let file = kernel_driver_path();
+    let installed = std::path::Path::new(&file).exists();
+    let mut out = json!({
+        "available": false,
+        "file_installed": installed,
+        "driver_file": file,
+        "stage": 1,
+        "mode": "hvm-capability-probe",
+        "vendor": 0,
+        "vendor_name": "",
+        "hypervisor_present": false,
+        "vmx_supported": false,
+        "svm_supported": false,
+        "vmx_locked": false,
+        "vmx_on_allowed": false,
+        "ept_supported": false,
+        "npt_supported": false,
+        "ready_for_vmx_setup": false,
+        "note": if installed {
+            "HVM 能力探测驱动文件已安装；加载后可读取内核态硬件虚拟化能力（阶段一，不进入 VMX/SVM 根模式）"
+        } else {
+            "HVM 能力探测驱动未安装（阶段一：只读能力探测，不是完整核晶 HVM 替代）"
+        },
+    });
+    #[cfg(windows)]
+    {
+        if let Ok(h) = crate::kdrv::open_named("QWGuardHvm") {
+            let mut caps = QwHvmCaps::default();
+            let r = unsafe {
+                crate::kdrv::ioctl(
+                    h,
+                    QW_HVM_IOCTL_GET_CAPS,
+                    std::ptr::null_mut(),
+                    0,
+                    &mut caps as *mut QwHvmCaps as *mut core::ffi::c_void,
+                    std::mem::size_of::<QwHvmCaps>() as u32,
+                )
+            };
+            crate::kdrv::close(h);
+            if let Ok(_) = r {
+                let vendor = vendor_name(caps.vendor).to_string();
+                let ready = caps.vendor == 1
+                    && caps.vmx_supported != 0
+                    && caps.vmx_locked != 0
+                    && caps.vmx_on_allowed != 0
+                    && caps.ept_supported != 0;
+                if let Some(o) = out.as_object_mut() {
+                    o.insert("available".into(), json!(true));
+                    o.insert("stage".into(), json!(caps.stage));
+                    o.insert("version".into(), json!(format!("{}.{}.0", caps.version >> 16, (caps.version >> 8) & 0xFF)));
+                    o.insert("vendor".into(), json!(caps.vendor));
+                    o.insert("vendor_name".into(), json!(vendor));
+                    o.insert("hypervisor_present".into(), json!(caps.hypervisor_present != 0));
+                    o.insert("vmx_supported".into(), json!(caps.vmx_supported != 0));
+                    o.insert("svm_supported".into(), json!(caps.svm_supported != 0));
+                    o.insert("vmx_locked".into(), json!(caps.vmx_locked != 0));
+                    o.insert("vmx_on_allowed".into(), json!(caps.vmx_on_allowed != 0));
+                    o.insert("ept_supported".into(), json!(caps.ept_supported != 0));
+                    o.insert("npt_supported".into(), json!(caps.npt_supported != 0));
+                    o.insert("max_leaf".into(), json!(caps.max_leaf));
+                    o.insert("max_ext_leaf".into(), json!(caps.max_ext_leaf));
+                    o.insert("max_phys_addr_bits".into(), json!(caps.max_phys_addr_bits));
+                    o.insert("ready_for_vmx_setup".into(), json!(ready));
+                    o.insert("note".into(), json!("HVM 能力探测驱动在线（阶段一：只读探测 VT-x/AMD-V/EPT/NPT，未进入 VMX/SVM 根模式）"));
+                }
+            }
+        }
+    }
+    out
+}
+
+pub fn kernel_driver(action: &str) -> Result<Value, String> {
+    let action = action.to_ascii_lowercase();
+    if !cfg!(windows) {
+        return Err("HVM 内核驱动仅支持 Windows".to_string());
+    }
+    #[cfg(windows)]
+    {
+        let file = kernel_driver_path();
+        if action == "install" {
+            crate::security::require_admin("安装 HVM 能力探测驱动")?;
+            let bytes: &[u8] = include_bytes!("../kernel/qwguard_hvm.sys");
+            std::fs::write(&file, bytes).map_err(|e| format!("写入 qwguard_hvm.sys 失败：{e}"))?;
+            let _ = crate::proc::cmd("sc").args(["stop", "QWGuardHvm"]).output();
+            let out = crate::proc::cmd("sc")
+                .args(["create", "QWGuardHvm", "type=", "kernel", "start=", "demand", "binPath=", &file])
+                .output();
+            let text = out
+                .as_ref()
+                .map(|o| String::from_utf8_lossy(&o.stdout).to_string() + &String::from_utf8_lossy(&o.stderr))
+                .unwrap_or_default();
+            let exists = text.contains("1073") || text.contains("已存在") || text.contains("already exists");
+            if exists {
+                let _ = crate::proc::cmd("sc").args(["config", "QWGuardHvm", "type=", "kernel", "start=", "demand", "binPath=", &file]).output();
+            }
+            let ok_service = out.as_ref().map(|o| o.status.success()).unwrap_or(false) || exists;
+            if !ok_service {
+                return Err(format!("登记 HVM 驱动服务失败：{}", text.trim()));
+            }
+            let start = crate::proc::cmd("sc").args(["start", "QWGuardHvm"]).output();
+            let started = start.as_ref().map(|o| o.status.success()).unwrap_or(false);
+            let start_msg = start
+                .as_ref()
+                .map(|o| String::from_utf8_lossy(&o.stderr).trim().to_string())
+                .unwrap_or_default();
+            Ok(json!({
+                "installed": true,
+                "started": started,
+                "driver_file": file,
+                "stage": 1,
+                "note": if started {
+                    "HVM 能力探测驱动已加载（阶段一：只读能力探测，未进入 VMX/SVM 根模式）"
+                } else {
+                    "HVM 能力探测驱动已登记为按需服务，但未能立即启动；请确认管理员权限与测试签名后手动 sc start QWGuardHvm"
+                },
+                "start_message": start_msg,
+            }))
+        } else if action == "uninstall" {
+            crate::security::require_admin("卸载 HVM 能力探测驱动")?;
+            let _ = crate::proc::cmd("sc").args(["stop", "QWGuardHvm"]).output();
+            let _ = crate::proc::cmd("sc").args(["delete", "QWGuardHvm"]).output();
+            let _ = std::fs::remove_file(&file);
+            Ok(json!({"installed": false, "note": "HVM 能力探测驱动已卸载"}))
+        } else if action == "status" {
+            Ok(kernel_status())
+        } else {
+            Err("未知操作".to_string())
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = action;
+        Err("HVM 内核驱动仅支持 Windows".to_string())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

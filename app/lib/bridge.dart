@@ -261,6 +261,11 @@ class Native {
       Isolate.run(() => _callBuf('hvm_status', cap: 16384) ?? <String, dynamic>{});
   static Future<Map<String, dynamic>> hvmConfigureAsync(bool enabled) =>
       Isolate.run(() => _str1('hvm_configure', jsonEncode({'enabled': enabled}), cap: 16384));
+  /// 自研 HVM 能力探测驱动（阶段一）状态与安装/卸载
+  static Future<Map<String, dynamic>> hvmKernelStatusAsync() =>
+      Isolate.run(() => _callBuf('hvm_kernel_status', cap: 16384) ?? <String, dynamic>{});
+  static Future<Map<String, dynamic>> hvmDriverAsync(String action) =>
+      Isolate.run(() => _str1('hvm_driver', jsonEncode({'action': action}), cap: 16384));
   /// 云查杀测试连接（PYAS / VirusTotal / 通用接口，用全 0 哈希探路）
   static Future<Map<String, dynamic>> cloudTestAsync() =>
       Isolate.run(() => _callBuf('cloud_test', cap: 8192) ?? <String, dynamic>{});

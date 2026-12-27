@@ -5007,6 +5007,45 @@ pub extern "C" fn hvm_configure(
     })
 }
 
+/// 自研 HVM 能力探测驱动（阶段一）状态。
+#[no_mangle]
+pub extern "C" fn hvm_kernel_status(buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        let v = crate::hvm::kernel_status();
+        let msg = v
+            .get("note")
+            .and_then(Value::as_str)
+            .unwrap_or("HVM 内核能力探测状态")
+            .to_string();
+        ok(buf, len, &msg, v)
+    })
+}
+
+/// 自研 HVM 能力探测驱动（阶段一）安装/卸载/状态。
+#[no_mangle]
+pub extern "C" fn hvm_driver(req: *const c_char, buf: *mut u8, len: usize) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        let raw = cstr(req).unwrap_or_default();
+        let v: Value = serde_json::from_str(&raw).unwrap_or_else(|_| serde_json::json!({}));
+        let action = v
+            .get("action")
+            .and_then(Value::as_str)
+            .unwrap_or("status")
+            .to_string();
+        match crate::hvm::kernel_driver(&action) {
+            Ok(res) => {
+                let msg = res
+                    .get("note")
+                    .and_then(Value::as_str)
+                    .unwrap_or("操作完成")
+                    .to_string();
+                ok(buf, len, &msg, res)
+            }
+            Err(e) => fail(buf, len, -3, &e),
+        }
+    })
+}
+
 /// 清除云查杀哈希缓存。
 #[no_mangle]
 pub extern "C" fn cloud_cache_clear(buf: *mut u8, len: usize) -> i32 {
