@@ -201,11 +201,73 @@ pub fn configure(_req: &str) -> Result<Value, String> {
     Err("硬件虚拟化加固（VBS/HVCI）仅支持 Windows".to_string())
 }
 
-// ================= 自研 HVM 驱动（\\.\QWGuardHvm，阶段一） =================
-// 与 kernel/qwguard_hvm.c 配套：只读探测 VT-x/AMD-V、EPT/NPT、VMX 锁定状态，
-// 不进入 VMX/SVM 根模式。结构体必须与内核头保持一致（16 x u32 = 64 字节）。
+// ================= 自研 HVM 驱动（\\.\QWGuardHvm，阶段二） =================
+// 与 kernel/qwguard_hvm.c 配套：只读探测 VT-x/AMD-V、EPT/NPT、VMCS、VMX 控制位，
+// 不进入 VMX/SVM 根模式。结构体必须与内核保持一致：CAPS=64B，DETAILS=192B。
 #[cfg(windows)]
 const QW_HVM_IOCTL_GET_CAPS: u32 = 0x0022_6140;
+#[cfg(windows)]
+const QW_HVM_IOCTL_GET_DETAILS: u32 = 0x0022_6144;
+
+#[cfg(windows)]
+const QW_HVM_F_VMX_MSR_VALID: u64 = 1 << 0;
+#[cfg(windows)]
+const QW_HVM_F_VMCS_SIZE_VALID: u64 = 1 << 1;
+#[cfg(windows)]
+const QW_HVM_F_UNRESTRICTED_GUEST: u64 = 1 << 2;
+#[cfg(windows)]
+const QW_HVM_F_VPID_ALLOWED: u64 = 1 << 3;
+#[cfg(windows)]
+const QW_HVM_F_EPT_ALLOWED: u64 = 1 << 4;
+#[cfg(windows)]
+const QW_HVM_F_EPT_PAGE_WALK_4: u64 = 1 << 5;
+#[cfg(windows)]
+const QW_HVM_F_EPT_2MB: u64 = 1 << 6;
+#[cfg(windows)]
+const QW_HVM_F_EPT_1GB: u64 = 1 << 7;
+#[cfg(windows)]
+const QW_HVM_F_EPT_INVEPT: u64 = 1 << 8;
+#[cfg(windows)]
+const QW_HVM_F_EPT_INVVPID: u64 = 1 << 9;
+#[cfg(windows)]
+const QW_HVM_F_SVM_NPT: u64 = 1 << 10;
+#[cfg(windows)]
+const QW_HVM_F_SVM_NRIPS: u64 = 1 << 11;
+#[cfg(windows)]
+const QW_HVM_F_SVM_VGIF: u64 = 1 << 12;
+#[cfg(windows)]
+const QW_HVM_F_SVM_AVIC: u64 = 1 << 13;
+#[cfg(windows)]
+const QW_HVM_F_SVM_FLUSH_BY_ASID: u64 = 1 << 14;
+#[cfg(windows)]
+const QW_HVM_F_SVM_DECODE_ASSISTS: u64 = 1 << 15;
+
+#[cfg(windows)]
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct QwHvmDetails {
+    version: u64,
+    stage: u64,
+    vmx_basic: u64,
+    vmx_pin_based: u64,
+    vmx_proc_based: u64,
+    vmx_exit_ctls: u64,
+    vmx_entry_ctls: u64,
+    vmx_misc: u64,
+    vmx_cr0_fixed0: u64,
+    vmx_cr0_fixed1: u64,
+    vmx_cr4_fixed0: u64,
+    vmx_cr4_fixed1: u64,
+    vmx_proc_based_ctls2: u64,
+    vmx_ept_vpid_cap: u64,
+    vmx_vm_func: u64,
+    vmx_vmcs_revision: u64,
+    vmx_vmcs_size: u64,
+    svm_feature_edx: u64,
+    svm_asid_count: u64,
+    flags: u64,
+    reserved: [u64; 4],
+}
 
 #[cfg(windows)]
 #[repr(C)]
@@ -250,8 +312,8 @@ pub fn kernel_status() -> Value {
         "available": false,
         "file_installed": installed,
         "driver_file": file,
-        "stage": 1,
-        "mode": "hvm-capability-probe",
+        "stage": 2,
+        "mode": "hvm-capability-matrix",
         "vendor": 0,
         "vendor_name": "",
         "hypervisor_present": false,
@@ -262,10 +324,34 @@ pub fn kernel_status() -> Value {
         "ept_supported": false,
         "npt_supported": false,
         "ready_for_vmx_setup": false,
+        "vmcs_revision": 0,
+        "vmcs_size": 0,
+        "vmx_proc_based_ctls2": 0,
+        "vmx_ept_vpid_cap": 0,
+        "vmx_cr0_fixed0": 0,
+        "vmx_cr0_fixed1": 0,
+        "vmx_cr4_fixed0": 0,
+        "vmx_cr4_fixed1": 0,
+        "vmx_misc": 0,
+        "svm_feature_edx": 0,
+        "svm_asid_count": 0,
+        "unrestricted_guest": false,
+        "vpid_allowed": false,
+        "ept_4level": false,
+        "ept_2mb": false,
+        "ept_1gb": false,
+        "ept_invept": false,
+        "ept_invvpid": false,
+        "svm_npt": false,
+        "svm_nrips": false,
+        "svm_vgif": false,
+        "svm_avic": false,
+        "svm_flush_by_asid": false,
+        "svm_decode_assists": false,
         "note": if installed {
-            "HVM 能力探测驱动文件已安装；加载后可读取内核态硬件虚拟化能力（阶段一，不进入 VMX/SVM 根模式）"
+            "HVM 能力探测驱动文件已安装；加载后可读取内核态硬件虚拟化能力（阶段二：能力矩阵与启动规划，不进入 VMX/SVM 根模式）"
         } else {
-            "HVM 能力探测驱动未安装（阶段一：只读能力探测，不是完整核晶 HVM 替代）"
+            "HVM 能力探测驱动未安装（阶段二：只读能力矩阵与启动规划，不是完整核晶 HVM 替代）"
         },
     });
     #[cfg(windows)]
@@ -307,7 +393,57 @@ pub fn kernel_status() -> Value {
                     o.insert("max_ext_leaf".into(), json!(caps.max_ext_leaf));
                     o.insert("max_phys_addr_bits".into(), json!(caps.max_phys_addr_bits));
                     o.insert("ready_for_vmx_setup".into(), json!(ready));
-                    o.insert("note".into(), json!("HVM 能力探测驱动在线（阶段一：只读探测 VT-x/AMD-V/EPT/NPT，未进入 VMX/SVM 根模式）"));
+                    o.insert("note".into(), json!("HVM 能力探测驱动在线（阶段二：只读 VMX/SVM 能力矩阵与启动规划，未进入 VMX/SVM 根模式）"));
+                }
+                // 阶段二：读取 192 字节详细能力矩阵；老版本驱动不支持时保持默认值。
+                if let Ok(h2) = crate::kdrv::open_named("QWGuardHvm") {
+                    let mut d = QwHvmDetails::default();
+                    let rd = unsafe {
+                        crate::kdrv::ioctl(
+                            h2,
+                            QW_HVM_IOCTL_GET_DETAILS,
+                            std::ptr::null_mut(),
+                            0,
+                            &mut d as *mut QwHvmDetails as *mut core::ffi::c_void,
+                            std::mem::size_of::<QwHvmDetails>() as u32,
+                        )
+                    };
+                    crate::kdrv::close(h2);
+                    if rd.is_ok() {
+                        let f = d.flags;
+                        if let Some(o) = out.as_object_mut() {
+                            o.insert("stage".into(), json!(d.stage));
+                            o.insert("vmcs_revision".into(), json!(d.vmx_vmcs_revision));
+                            o.insert("vmcs_size".into(), json!(d.vmx_vmcs_size));
+                            o.insert("vmx_basic".into(), json!(d.vmx_basic));
+                            o.insert("vmx_pin_based".into(), json!(d.vmx_pin_based));
+                            o.insert("vmx_proc_based".into(), json!(d.vmx_proc_based));
+                            o.insert("vmx_exit_ctls".into(), json!(d.vmx_exit_ctls));
+                            o.insert("vmx_entry_ctls".into(), json!(d.vmx_entry_ctls));
+                            o.insert("vmx_misc".into(), json!(d.vmx_misc));
+                            o.insert("vmx_cr0_fixed0".into(), json!(d.vmx_cr0_fixed0));
+                            o.insert("vmx_cr0_fixed1".into(), json!(d.vmx_cr0_fixed1));
+                            o.insert("vmx_cr4_fixed0".into(), json!(d.vmx_cr4_fixed0));
+                            o.insert("vmx_cr4_fixed1".into(), json!(d.vmx_cr4_fixed1));
+                            o.insert("vmx_proc_based_ctls2".into(), json!(d.vmx_proc_based_ctls2));
+                            o.insert("vmx_ept_vpid_cap".into(), json!(d.vmx_ept_vpid_cap));
+                            o.insert("svm_feature_edx".into(), json!(d.svm_feature_edx));
+                            o.insert("svm_asid_count".into(), json!(d.svm_asid_count));
+                            o.insert("unrestricted_guest".into(), json!((f & QW_HVM_F_UNRESTRICTED_GUEST) != 0));
+                            o.insert("vpid_allowed".into(), json!((f & QW_HVM_F_VPID_ALLOWED) != 0));
+                            o.insert("ept_4level".into(), json!((f & QW_HVM_F_EPT_PAGE_WALK_4) != 0));
+                            o.insert("ept_2mb".into(), json!((f & QW_HVM_F_EPT_2MB) != 0));
+                            o.insert("ept_1gb".into(), json!((f & QW_HVM_F_EPT_1GB) != 0));
+                            o.insert("ept_invept".into(), json!((f & QW_HVM_F_EPT_INVEPT) != 0));
+                            o.insert("ept_invvpid".into(), json!((f & QW_HVM_F_EPT_INVVPID) != 0));
+                            o.insert("svm_npt".into(), json!((f & QW_HVM_F_SVM_NPT) != 0));
+                            o.insert("svm_nrips".into(), json!((f & QW_HVM_F_SVM_NRIPS) != 0));
+                            o.insert("svm_vgif".into(), json!((f & QW_HVM_F_SVM_VGIF) != 0));
+                            o.insert("svm_avic".into(), json!((f & QW_HVM_F_SVM_AVIC) != 0));
+                            o.insert("svm_flush_by_asid".into(), json!((f & QW_HVM_F_SVM_FLUSH_BY_ASID) != 0));
+                            o.insert("svm_decode_assists".into(), json!((f & QW_HVM_F_SVM_DECODE_ASSISTS) != 0));
+                        }
+                    }
                 }
             }
         }
@@ -353,9 +489,9 @@ pub fn kernel_driver(action: &str) -> Result<Value, String> {
                 "installed": true,
                 "started": started,
                 "driver_file": file,
-                "stage": 1,
+                "stage": 2,
                 "note": if started {
-                    "HVM 能力探测驱动已加载（阶段一：只读能力探测，未进入 VMX/SVM 根模式）"
+                    "HVM 能力探测驱动已加载（阶段二：只读能力矩阵与启动规划，未进入 VMX/SVM 根模式）"
                 } else {
                     "HVM 能力探测驱动已登记为按需服务，但未能立即启动；请确认管理员权限与测试签名后手动 sc start QWGuardHvm"
                 },

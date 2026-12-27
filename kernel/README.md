@@ -65,8 +65,8 @@ bcdedit /set testsigning off
 - 控制设备 `\\.\QWGuardElam`；IOCTL GET_STATS `0x00226100`（QW_ELAM_STATS：TotalImages u64 + Suspicious u64 + DriverVersion u32 + CallbackActive u32）。
 - 服务名 `QWGuardElam`（boot 启动，Early-Launch 组）；正式加载必须由微软 ELAM 证书签名并通过审核。
 
-## qwguard_hvm.sys（1.0.0，阶段一，2026-12-27）
-- 自研 HVM 驱动基础层：内核态只读探测 CPU 供应商、VT-x/SVM、`IA32_FEATURE_CONTROL` 锁定与 VMXON 允许位、EPT/NPT、最大物理地址位宽，不写 MSR、不修改 CR4、不进入 VMX/SVM 根模式。
-- 控制设备 `\\.\QWGuardHvm`；IOCTL GET_CAPS `0x00226140`（`QW_HVM_CAPS` 16×ULONG = 64 字节）。
+## qwguard_hvm.sys（1.0.1，阶段二，2026-12-27）
+- 自研 HVM 驱动基础层：内核态只读探测 CPU 供应商、VT-x/SVM、`IA32_FEATURE_CONTROL`、EPT/NPT、VMCS 版本与大小、VMX 控制位、CR0/CR4 固定位、无限制客户机、VPID、EPT 2MB/1GB 页、INVEPT/INVVPID、AMD SVM NPT/NRIPS/VGIF/AVIC 等；不写 MSR、不修改 CR4、不进入 VMX/SVM 根模式。
+- 控制设备 `\\.\QWGuardHvm`；IOCTL GET_CAPS `0x00226140`（`QW_HVM_CAPS` 16×ULONG = 64 字节）、GET_DETAILS `0x00226144`（`QW_HVM_DETAILS` 24×ULONGLONG = 192 字节）。
 - 服务名 `QWGuardHvm`（kernel 类型，按需启动）；仅测试自签名，需要测试签名模式 + 管理员权限。应用内入口：工具合集 → 网络与安全 → “HVM 内核能力探测（阶段一）”。
-- 后续阶段才实现 VMX/SVM 根模式进入、EPT/NPT 页表、VM-exit 分发与自保护策略；这些必须真机调试，当前阶段不冒充完整核晶 HVM 替代。
+- 后续阶段才实现 VMX/SVM 根模式进入、EPT/NPT 页表、VM-exit 分发与自保护策略；这些必须真机调试，当前阶段不冒充完整核晶 HVM 替代。阶段二同时修正阶段一 0x48C 误读，改为 Intel SDM 定义的 `0x48B PROCBASED_CTLS2` / `0x48C EPT_VPID_CAP`。

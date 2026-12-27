@@ -1,10 +1,10 @@
-// QWGuard HVM 硬件虚拟化驱动（阶段一：只读能力探测，Windows x64）
+// QWGuard HVM 硬件虚拟化驱动（阶段二：完整能力矩阵与启动规划，Windows x64）
 //
-// 说明：本文件是自研核晶式 HVM 驱动的基础层，只做供应商、VMX/SVM、EPT/NPT、
-// IA32_FEATURE_CONTROL 等硬件虚拟化能力的内核态只读探测，并通过控制设备
-// \Device\QWGuardHvm 暴露给用户态。当前阶段不会执行 VMXON/VMRUN 或进入
-// VMX/SVM 根模式，避免在尚未完成真机调试时触发蓝屏；后续阶段在此之上实现
-// VMX/SVM 根模式、EPT/NPT 和自保护策略。
+// 说明：本文件是自研核晶式 HVM 驱动的基础层，做供应商、VMX/SVM、EPT/NPT、
+// VMCS 版本/大小、VMX 控制位、CR0/CR4 固定位等硬件虚拟化能力的内核态只读
+// 探测，并通过控制设备 \Device\QWGuardHvm 暴露给用户态。当前阶段仍不会执行
+// VMXON/VMRUN 或进入 VMX/SVM 根模式，避免在尚未完成真机调试时触发蓝屏；
+// 后续阶段在此之上实现 VMX/SVM 根模式、EPT/NPT 页表和自保护策略。
 //
 // 安全约束：仅在确认 CPUID 支持 VMX/SVM 后才读取对应 MSR；驱动不写 MSR、
 // 不修改 CR4，也不拦截系统进程。测试环境需要管理员 + 测试签名加载。
@@ -14,10 +14,11 @@
 
 #define QW_HVM_DEVICE_NAME L"\\Device\\QWGuardHvm"
 #define QW_HVM_DOS_NAME    L"\\DosDevices\\QWGuardHvm"
-#define QW_HVM_VERSION     0x00010000UL
-#define QW_HVM_STAGE_CAPS  1UL
+#define QW_HVM_VERSION     0x00010100UL
+#define QW_HVM_STAGE_CAPS  2UL
+#define QW_HVM_DETAILS_VER 0x00020000ULL
 
-// 必须与用户态 hvm.rs / 工具页约定保持一致，总计 64 字节。
+// 必须与用户态 hvm.rs 约定保持一致，总计 64 字节。
 typedef struct _QW_HVM_CAPS {
     ULONG Version;
     ULONG Vendor;            // 1 = Intel, 2 = AMD, 0 = 其他
@@ -32,15 +33,60 @@ typedef struct _QW_HVM_CAPS {
     ULONG MaxExtLeaf;
     ULONG MaxPhysAddrBits;
     ULONG VmFuncSupported;   // 保留：后续 VMX VM-Func 探测
-    ULONG Stage;             // 1 = 只读能力探测阶段
+    ULONG Stage;             // 2 = 能力矩阵与启动规划（只读）
     ULONG Reserved1;
     ULONG Reserved2;
 } QW_HVM_CAPS;
 
-#define QW_HVM_IOCTL_GET_CAPS CTL_CODE(FILE_DEVICE_UNKNOWN, 0x850, METHOD_BUFFERED, FILE_READ_DATA)
+// 阶段二详细能力矩阵：全部使用 ULONGLONG，24 x 8 = 192 字节，无结构体填充。
+typedef struct _QW_HVM_DETAILS {
+    ULONGLONG Version;
+    ULONGLONG Stage;
+    ULONGLONG VmxBasic;
+    ULONGLONG VmxPinBased;
+    ULONGLONG VmxProcBased;
+    ULONGLONG VmxExitCtls;
+    ULONGLONG VmxEntryCtls;
+    ULONGLONG VmxMisc;
+    ULONGLONG VmxCr0Fixed0;
+    ULONGLONG VmxCr0Fixed1;
+    ULONGLONG VmxCr4Fixed0;
+    ULONGLONG VmxCr4Fixed1;
+    ULONGLONG VmxProcBasedCtls2;
+    ULONGLONG VmxEptVpidCap;
+    ULONGLONG VmxVmFunc;
+    ULONGLONG VmxVmcsRevision;
+    ULONGLONG VmxVmcsSize;
+    ULONGLONG SvmFeatureEdx;
+    ULONGLONG SvmAsidCount;
+    ULONGLONG Flags;
+    ULONGLONG Reserved[4];
+} QW_HVM_DETAILS;
+
+// Flags 位定义（与 Rust 侧一致）。
+#define QW_HVM_F_VMX_MSR_VALID           (1ULL << 0)
+#define QW_HVM_F_VMCS_SIZE_VALID         (1ULL << 1)
+#define QW_HVM_F_UNRESTRICTED_GUEST      (1ULL << 2)
+#define QW_HVM_F_VPID_ALLOWED            (1ULL << 3)
+#define QW_HVM_F_EPT_ALLOWED             (1ULL << 4)
+#define QW_HVM_F_EPT_PAGE_WALK_4         (1ULL << 5)
+#define QW_HVM_F_EPT_2MB                 (1ULL << 6)
+#define QW_HVM_F_EPT_1GB                 (1ULL << 7)
+#define QW_HVM_F_EPT_INVEPT              (1ULL << 8)
+#define QW_HVM_F_EPT_INVVPID             (1ULL << 9)
+#define QW_HVM_F_SVM_NPT                 (1ULL << 10)
+#define QW_HVM_F_SVM_NRIPS               (1ULL << 11)
+#define QW_HVM_F_SVM_VGIF                (1ULL << 12)
+#define QW_HVM_F_SVM_AVIC                (1ULL << 13)
+#define QW_HVM_F_SVM_FLUSH_BY_ASID       (1ULL << 14)
+#define QW_HVM_F_SVM_DECODE_ASSISTS      (1ULL << 15)
+
+#define QW_HVM_IOCTL_GET_CAPS    CTL_CODE(FILE_DEVICE_UNKNOWN, 0x850, METHOD_BUFFERED, FILE_READ_DATA)
+#define QW_HVM_IOCTL_GET_DETAILS CTL_CODE(FILE_DEVICE_UNKNOWN, 0x851, METHOD_BUFFERED, FILE_READ_DATA)
 
 static PDEVICE_OBJECT g_device;
 static QW_HVM_CAPS g_caps;
+static QW_HVM_DETAILS g_details;
 
 static VOID QwCollectCaps(VOID)
 {
@@ -48,10 +94,15 @@ static VOID QwCollectCaps(VOID)
     ULONG leaf1_ecx;
     ULONG ext1_ecx;
     char vendor[13];
+    ULONGLONG feature_control;
+    ULONGLONG proc_ctl2;
 
     RtlZeroMemory(&g_caps, sizeof(g_caps));
+    RtlZeroMemory(&g_details, sizeof(g_details));
     g_caps.Version = QW_HVM_VERSION;
     g_caps.Stage = QW_HVM_STAGE_CAPS;
+    g_details.Version = QW_HVM_DETAILS_VER;
+    g_details.Stage = QW_HVM_STAGE_CAPS;
 
     __cpuid(regs, 0);
     g_caps.MaxLeaf = (ULONG)regs[0];
@@ -84,19 +135,72 @@ static VOID QwCollectCaps(VOID)
 
     // Intel VMX：仅在 CPUID 明确报告 VMX 时读取 VMX 相关 MSR。
     if (g_caps.Vendor == 1 && g_caps.VmxSupported) {
-        ULONGLONG feature_control = __readmsr(0x3A); // IA32_FEATURE_CONTROL
+        feature_control = __readmsr(0x3A); // IA32_FEATURE_CONTROL
         g_caps.VmxLocked = (ULONG)(feature_control & 1ULL);
         g_caps.VmxOnAllowed = (ULONG)((feature_control >> 2) & 1ULL);
-        if (g_caps.VmxLocked) {
-            ULONGLONG proc_ctl2 = __readmsr(0x48C); // IA32_VMX_PROCBASED_CTLS2
-            g_caps.EptSupported = (ULONG)((proc_ctl2 >> 1) & 1ULL);
+
+        // Intel SDM：0x48B = IA32_VMX_PROCBASED_CTLS2，0x48C = IA32_VMX_EPT_VPID_CAP。
+        g_details.VmxBasic = __readmsr(0x480);
+        g_details.VmxPinBased = __readmsr(0x481);
+        g_details.VmxProcBased = __readmsr(0x482);
+        g_details.VmxExitCtls = __readmsr(0x483);
+        g_details.VmxEntryCtls = __readmsr(0x484);
+        g_details.VmxMisc = __readmsr(0x485);
+        g_details.VmxCr0Fixed0 = __readmsr(0x486);
+        g_details.VmxCr0Fixed1 = __readmsr(0x487);
+        g_details.VmxCr4Fixed0 = __readmsr(0x488);
+        g_details.VmxCr4Fixed1 = __readmsr(0x489);
+        proc_ctl2 = __readmsr(0x48B);
+        g_details.VmxProcBasedCtls2 = proc_ctl2;
+        g_details.VmxEptVpidCap = __readmsr(0x48C);
+        g_details.VmxVmFunc = 0;
+
+        g_details.VmxVmcsRevision = g_details.VmxBasic & 0x7FFFFFFFULL;
+        g_details.VmxVmcsSize = (g_details.VmxBasic >> 32) & 0x1FFFULL;
+        g_details.Flags |= QW_HVM_F_VMX_MSR_VALID;
+        if (g_details.VmxVmcsSize > 0) {
+            g_details.Flags |= QW_HVM_F_VMCS_SIZE_VALID;
         }
+        g_caps.EptSupported = (ULONG)((proc_ctl2 >> 1) & 1ULL);
+        if (g_caps.EptSupported) {
+            g_details.Flags |= QW_HVM_F_EPT_ALLOWED;
+        }
+        if ((proc_ctl2 >> 5) & 1ULL) {
+            g_details.Flags |= QW_HVM_F_VPID_ALLOWED;
+        }
+        if ((proc_ctl2 >> 7) & 1ULL) {
+            g_details.Flags |= QW_HVM_F_UNRESTRICTED_GUEST;
+        }
+        if ((g_details.VmxEptVpidCap >> 6) & 1ULL) {
+            g_details.Flags |= QW_HVM_F_EPT_PAGE_WALK_4;
+        }
+        if ((g_details.VmxEptVpidCap >> 10) & 1ULL) {
+            g_details.Flags |= QW_HVM_F_EPT_2MB;
+        }
+        if ((g_details.VmxEptVpidCap >> 11) & 1ULL) {
+            g_details.Flags |= QW_HVM_F_EPT_1GB;
+        }
+        if ((g_details.VmxEptVpidCap >> 12) & 1ULL) {
+            g_details.Flags |= QW_HVM_F_EPT_INVEPT;
+        }
+        if ((g_details.VmxEptVpidCap >> 17) & 1ULL) {
+            g_details.Flags |= QW_HVM_F_EPT_INVVPID;
+        }
+        g_caps.VmFuncSupported = 0;
     }
 
     // AMD SVM：仅检查 CPUID 特征位，不写 VM_CR / EFER。
     if (g_caps.Vendor == 2 && g_caps.SvmSupported && g_caps.MaxExtLeaf >= 0x8000000AUL) {
         __cpuid(regs, 0x8000000A);
         g_caps.NptSupported = (ULONG)((regs[3] >> 0) & 1);
+        g_details.SvmAsidCount = (ULONGLONG)(ULONG)regs[1];
+        g_details.SvmFeatureEdx = (ULONGLONG)(ULONG)regs[3];
+        if ((regs[3] >> 0) & 1) g_details.Flags |= QW_HVM_F_SVM_NPT;
+        if ((regs[3] >> 3) & 1) g_details.Flags |= QW_HVM_F_SVM_NRIPS;
+        if ((regs[3] >> 6) & 1) g_details.Flags |= QW_HVM_F_SVM_FLUSH_BY_ASID;
+        if ((regs[3] >> 7) & 1) g_details.Flags |= QW_HVM_F_SVM_DECODE_ASSISTS;
+        if ((regs[3] >> 13) & 1) g_details.Flags |= QW_HVM_F_SVM_AVIC;
+        if ((regs[3] >> 16) & 1) g_details.Flags |= QW_HVM_F_SVM_VGIF;
     }
 }
 
@@ -125,6 +229,13 @@ static NTSTATUS QwDeviceControl(PDEVICE_OBJECT DeviceObject, PIRP Irp)
         } else {
             RtlCopyMemory(buf, &g_caps, sizeof(QW_HVM_CAPS));
             info = sizeof(QW_HVM_CAPS);
+        }
+    } else if (code == QW_HVM_IOCTL_GET_DETAILS) {
+        if (out_len < sizeof(QW_HVM_DETAILS) || !buf) {
+            status = STATUS_BUFFER_TOO_SMALL;
+        } else {
+            RtlCopyMemory(buf, &g_details, sizeof(QW_HVM_DETAILS));
+            info = sizeof(QW_HVM_DETAILS);
         }
     } else {
         status = STATUS_INVALID_DEVICE_REQUEST;
