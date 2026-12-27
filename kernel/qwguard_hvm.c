@@ -1,4 +1,4 @@
-// QWGuard HVM 硬件虚拟化驱动（阶段四：VMXON/VMCS 单核自检，Windows x64）
+// QWGuard HVM 硬件虚拟化驱动（阶段五：VMCS 控制字段初始化自检，Windows x64）
 //
 // 说明：本文件是自研核晶式 HVM 驱动的基础层。阶段一/二完成供应商、VMX/SVM、
 // EPT/NPT、VMCS 版本/大小、VMX 控制位、CR0/CR4 固定位等硬件虚拟化能力探测；
@@ -6,8 +6,9 @@
 // 控制位、预分配并初始化 VMXON/VMCS 区域、构建 4GB 2MB 大页 EPT 恒等映射。
 // 默认路径仍不执行 VMXON/VMRUN、不写 MSR/CR4；阶段四新增“管理员显式触发”的
 // 单核 VMX 操作自检：短暂设置 CR4.VMXE，执行 VMXON -> VMCLEAR -> VMPTRLD ->
-// VMWRITE/VMREAD 校验 -> VMCLEAR -> VMXOFF，并恢复原 CR4；不启动客户机、不加载
-// EPTP、不持久驻留 VMX 根模式，预构建对象只在卸载时释放。
+// VMWRITE/VMREAD 校验 -> VMCLEAR -> VMXOFF，并恢复原 CR4；阶段五把单字段校验
+// 扩展为 18 个 VMCS 控制/CR/EPTP 字段的批量初始化与回读校验；仍不执行 VMLAUNCH、
+// 不启动客户机、不持久驻留 VMX 根模式，预构建对象只在卸载时释放。
 //
 // 安全约束：仅在确认 CPUID 支持 VMX/SVM 后才读取对应 MSR；驱动不写 MSR、
 // 不修改 CR4，也不拦截系统进程。测试环境需要管理员 + 测试签名加载。
@@ -17,13 +18,13 @@
 
 #define QW_HVM_DEVICE_NAME L"\\Device\\QWGuardHvm"
 #define QW_HVM_DOS_NAME    L"\\DosDevices\\QWGuardHvm"
-#define QW_HVM_VERSION       0x00010300UL
+#define QW_HVM_VERSION       0x00010400UL
 #define QW_HVM_STAGE_CAPS    2UL
 #define QW_HVM_STAGE_PLAN    3UL
-#define QW_HVM_STAGE_SELFTEST 4UL
+#define QW_HVM_STAGE_VMCS    5UL
 #define QW_HVM_DETAILS_VER   0x00020000ULL
 #define QW_HVM_PLAN_VER      0x00030000ULL
-#define QW_HVM_SELFTEST_VER  0x00040000ULL
+#define QW_HVM_SELFTEST_VER  0x00050000ULL
 #define QW_HVM_SELFTEST_MAGIC 0x51574D5854455354ULL
 
 // 必须与用户态 hvm.rs 约定保持一致，总计 64 字节。
@@ -100,13 +101,13 @@ typedef struct _QW_HVM_PLAN {
     ULONGLONG Flags;
 } QW_HVM_PLAN;
 
-// 阶段四 VMX 操作自检结果：16 x 8 = 128 字节。
+// 阶段五 VMX/VMCS 操作自检结果：20 x 8 = 160 字节。
 typedef struct _QW_HVM_SELFTEST {
-    ULONGLONG Version;              // 0x00040000
-    ULONGLONG Stage;                // 4
+    ULONGLONG Version;              // 0x00050000
+    ULONGLONG Stage;                // 5
     ULONGLONG Attempted;
     ULONGLONG Success;
-    ULONGLONG LastStep;             // 0=未开始,1=CR4.VMXE,2=VMXON,3=VMCLEAR,4=VMPTRLD,5=VMWRITE,6=VMREAD,7=完成
+    ULONGLONG LastStep;             // 0=未开始,1=CR4.VMXE,2=VMXON,3=VMCLEAR,4=VMPTRLD,5=批量VMWRITE,6=批量VMREAD校验,7=完成
     ULONGLONG VmxOnRc;
     ULONGLONG VmClearRc;
     ULONGLONG VmPtrLdRc;
@@ -118,6 +119,10 @@ typedef struct _QW_HVM_SELFTEST {
     ULONGLONG ReadBackValue;
     ULONGLONG VmcsRegionPa;
     ULONGLONG Flags;
+    ULONGLONG FieldsWritten;
+    ULONGLONG FieldsVerified;
+    ULONGLONG FailedField;
+    ULONGLONG Eptp;
 } QW_HVM_SELFTEST;
 
 #define QW_HVM_ST_F_VMXON_OK        (1ULL << 0)
@@ -130,6 +135,9 @@ typedef struct _QW_HVM_SELFTEST {
 #define QW_HVM_ST_F_CR4_RESTORED    (1ULL << 7)
 #define QW_HVM_ST_F_NOT_READY       (1ULL << 8)
 #define QW_HVM_ST_F_VMXE_ALREADY_SET (1ULL << 9)
+#define QW_HVM_ST_F_VMCS_WRITE_OK   (1ULL << 10)
+#define QW_HVM_ST_F_VMCS_VERIFY_OK  (1ULL << 11)
+#define QW_HVM_ST_F_FIELD_MISMATCH  (1ULL << 12)
 
 // Flags 位定义（与 Rust 侧一致）。
 #define QW_HVM_F_VMX_MSR_VALID           (1ULL << 0)
@@ -189,7 +197,7 @@ static VOID QwCollectCaps(VOID)
     RtlZeroMemory(&g_caps, sizeof(g_caps));
     RtlZeroMemory(&g_details, sizeof(g_details));
     g_caps.Version = QW_HVM_VERSION;
-    g_caps.Stage = QW_HVM_STAGE_SELFTEST;
+    g_caps.Stage = QW_HVM_STAGE_VMCS;
     g_details.Version = QW_HVM_DETAILS_VER;
     g_details.Stage = QW_HVM_STAGE_CAPS;
 
@@ -471,8 +479,8 @@ static VOID QwBuildPlan(VOID)
     }
 }
 
-// 阶段四：管理员显式触发的单核 VMX 操作自检。只在当前 CPU 上短暂进入 VMX
-// 操作并立即退出；不启动客户机、不写 VMCS 执行控制、不加载 EPTP。
+// 阶段五：管理员显式触发的单核 VMX/VMCS 字段初始化自检。只在当前 CPU 上短暂
+// 进入 VMX 操作并立即退出；写入 VMCS 控制/CR/EPTP 字段但绝不 VMLAUNCH。
 static VOID QwRunSelfTest(VOID)
 {
     KIRQL old_irql;
@@ -482,15 +490,20 @@ static VOID QwRunSelfTest(VOID)
     unsigned char rc;
     size_t rb;
     size_t err;
+    ULONGLONG fields[18];
+    ULONGLONG values[18];
+    ULONG count;
+    ULONG i;
 
     RtlZeroMemory(&g_selftest, sizeof(g_selftest));
     g_selftest.Version = QW_HVM_SELFTEST_VER;
-    g_selftest.Stage = QW_HVM_STAGE_SELFTEST;
+    g_selftest.Stage = QW_HVM_STAGE_VMCS;
     g_selftest.VmcsRegionPa = g_plan.VmcsRegionPa;
+    g_selftest.Eptp = g_plan.Eptp;
 
     if (!g_plan.VmxReady ||
-        (g_plan.Flags & (QW_HVM_PLAN_F_VMXON_ALLOCATED | QW_HVM_PLAN_F_VMCS_ALLOCATED)) !=
-            (QW_HVM_PLAN_F_VMXON_ALLOCATED | QW_HVM_PLAN_F_VMCS_ALLOCATED)) {
+        (g_plan.Flags & (QW_HVM_PLAN_F_VMXON_ALLOCATED | QW_HVM_PLAN_F_VMCS_ALLOCATED | QW_HVM_PLAN_F_EPT_ALLOCATED)) !=
+            (QW_HVM_PLAN_F_VMXON_ALLOCATED | QW_HVM_PLAN_F_VMCS_ALLOCATED | QW_HVM_PLAN_F_EPT_ALLOCATED)) {
         g_selftest.Flags |= QW_HVM_ST_F_NOT_READY;
         return;
     }
@@ -535,28 +548,61 @@ static VOID QwRunSelfTest(VOID)
     }
     g_selftest.Flags |= QW_HVM_ST_F_VMPTRLD_OK;
 
-    // VMCS guest-state：GUEST_CR0（字段编码 0x6800），验证 VMWRITE/VMREAD 回路。
+    // 阶段五：批量写入 18 个 VMCS 控制位/CR/EPTP 字段，并逐项 VMREAD 回读校验。
+    fields[0] = 0x4000ULL; values[0] = g_plan.PinBasedCtls;
+    fields[1] = 0x4002ULL; values[1] = g_plan.ProcBasedCtls;
+    fields[2] = 0x4004ULL; values[2] = 0;
+    fields[3] = 0x4006ULL; values[3] = 0;
+    fields[4] = 0x4008ULL; values[4] = 0;
+    fields[5] = 0x400AULL; values[5] = 0;
+    fields[6] = 0x400CULL; values[6] = g_plan.ExitCtls;
+    fields[7] = 0x400EULL; values[7] = 0;
+    fields[8] = 0x4010ULL; values[8] = 0;
+    fields[9] = 0x4012ULL; values[9] = g_plan.EntryCtls;
+    fields[10] = 0x4014ULL; values[10] = 0;
+    fields[11] = 0x4016ULL; values[11] = 0;
+    fields[12] = 0x401EULL; values[12] = g_plan.SecondaryProcCtls;
+    fields[13] = 0x201AULL; values[13] = g_plan.Eptp;
+    fields[14] = 0x6800ULL; values[14] = g_plan.GuestCr0;
+    fields[15] = 0x6804ULL; values[15] = g_plan.GuestCr4;
+    fields[16] = 0x6C00ULL; values[16] = g_plan.HostCr0;
+    fields[17] = 0x6C04ULL; values[17] = g_plan.HostCr4;
+    count = 18;
+
     g_selftest.LastStep = 4;
-    rc = __vmx_vmwrite((size_t)0x6800, (size_t)g_plan.GuestCr0);
-    g_selftest.VmWriteRc = (ULONGLONG)rc;
-    if (rc != 0) {
-        goto read_error;
+    for (i = 0; i < count; i++) {
+        rc = __vmx_vmwrite((size_t)fields[i], (size_t)values[i]);
+        if (rc != 0) {
+            g_selftest.VmWriteRc = (ULONGLONG)rc;
+            g_selftest.FailedField = fields[i];
+            goto read_error;
+        }
+        g_selftest.FieldsWritten++;
     }
-    g_selftest.Flags |= QW_HVM_ST_F_VMWRITE_OK;
+    g_selftest.Flags |= QW_HVM_ST_F_VMWRITE_OK | QW_HVM_ST_F_VMCS_WRITE_OK;
 
     g_selftest.LastStep = 5;
     rb = 0;
-    rc = __vmx_vmread((size_t)0x6800, &rb);
-    g_selftest.VmReadRc = (ULONGLONG)rc;
-    if (rc != 0) {
-        goto read_error;
+    for (i = 0; i < count; i++) {
+        rb = 0;
+        rc = __vmx_vmread((size_t)fields[i], &rb);
+        if (rc != 0) {
+            g_selftest.VmReadRc = (ULONGLONG)rc;
+            g_selftest.FailedField = fields[i];
+            goto read_error;
+        }
+        if ((ULONGLONG)rb != values[i]) {
+            g_selftest.FailedField = fields[i];
+            g_selftest.ReadBackValue = (ULONGLONG)rb;
+            g_selftest.Flags |= QW_HVM_ST_F_FIELD_MISMATCH;
+            goto read_error;
+        }
+        g_selftest.FieldsVerified++;
     }
-    g_selftest.Flags |= QW_HVM_ST_F_VMREAD_OK;
+    g_selftest.Flags |= QW_HVM_ST_F_VMREAD_OK |
+                        QW_HVM_ST_F_READBACK_MATCH |
+                        QW_HVM_ST_F_VMCS_VERIFY_OK;
     g_selftest.ReadBackValue = (ULONGLONG)rb;
-    if ((ULONGLONG)rb != g_plan.GuestCr0) {
-        goto read_error;
-    }
-    g_selftest.Flags |= QW_HVM_ST_F_READBACK_MATCH;
     g_selftest.Success = 1;
     g_selftest.LastStep = 6;
     goto cleanup;
@@ -680,7 +726,7 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT DriverObject, PUNICODE_STRING RegistryPath)
     QwBuildPlan();
     RtlZeroMemory(&g_selftest, sizeof(g_selftest));
     g_selftest.Version = QW_HVM_SELFTEST_VER;
-    g_selftest.Stage = QW_HVM_STAGE_SELFTEST;
+    g_selftest.Stage = QW_HVM_STAGE_VMCS;
     g_selftest_busy = 0;
 
     DriverObject->DriverUnload = QwUnload;
