@@ -127,3 +127,5 @@ macOS：`app/macos/Runner/Info.plist` 增加 `FLTEnableImpeller=true`。
 - ArkUI 首页按分组挂出上述入口，销毁性操作统一 `AlertDialog` 二次确认；Rust 82 条单测通过（`ohos::` 7 条），
   Hvigor 编译 + `hap-sign-tool` 验签重新导出 `QWGuard-1.4.0-ohos-arm64-signed.hap`。
 - 剩余：`DocumentViewPicker` 授权目录/文件选择、查杀命中自动隔离联动、云查杀 Key 设置、后台权限/通知策略与 UI 异步化、真机安装运行与 AppGallery 正式签名。
+
+- 2026-12-27：HVM 驱动推进到阶段三（VMX 启动规划：控制位计算、4KB VMXON/VMCS 区域预分配、4GB 2MB 大页 EPT 恒等映射与 200 字节 GET_PLAN IOCTL `0x00226148`），仍不执行 VMXON、不进入根模式；修正 `IA32_VMX_PROCBASED_CTLS2` allowed-1 位（33/37/39）与 `IA32_VMX_EPT_VPID_CAP` bit6/14/16/17/20/32 解析。

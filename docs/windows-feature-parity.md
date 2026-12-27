@@ -15,7 +15,7 @@
 | 项目 | 现状 | 阻塞原因 / 所需条件 |
 | --- | --- | --- |
 | 360 / 火绒 / 腾讯私有云协议 | 已有 PYAS、VirusTotal、通用 HTTP、私有云 HMAC 网关；没有三家厂商专用协议适配器 | 其云查接口属于私有协议/鉴权，公开资料无完整请求签名与测试凭据；需要抓包/逆向出可验证协议或厂商开放 API 后再实现适配器，不能仅凭 URL 猜测参数 |
-| 360 核晶式硬件虚拟化防护 | 已补 Windows 自带 VBS/HVCI 状态查询与开关；新增自研 HVM 驱动阶段二 `kernel/qwguard_hvm.c`（只读探测 VT-x/AMD-V、VMCS、VMX 控制位、CR0/CR4 固定位、EPT/NPT、无限制客户机、VPID、EPT 2MB/1GB 等，控制设备 `\\.\QWGuardHvm`），完整 HVM 根模式仍未实现 | 阶段三需在 Windows 内核实现 VMX/SVM 根模式进入、EPT/NPT 页表、VM-exit 分发与自保护策略，并在支持虚拟化的真机做蓝屏/兼容性验证；Linux 云主机无法完成 |
+| 360 核晶式硬件虚拟化防护 | 已补 Windows 自带 VBS/HVCI 状态查询与开关；新增自研 HVM 驱动阶段三 `kernel/qwguard_hvm.c`（能力矩阵 + VMX 控制位计算 + 预分配 VMXON/VMCS 区域 + 4GB EPT 恒等映射 + SVM/NPT 规划，控制设备 `\\.\QWGuardHvm`；未执行 VMXON、未进入根模式），完整 HVM 根模式仍未实现 | 根模式进入需在 Windows 内核实机切换 CR4.VMXE 并执行 VMXON/VMPTRLD/VMLAUNCH、VM-exit 分发与自保护策略，并在支持虚拟化的真机做蓝屏/兼容性验证；Linux 云主机无法完成 |
 | EV / WHQL / ELAM 正式签名 | 驱动、应用与三个安装包的签名脚本及 CI Secrets 通道已就绪，无证书时跳过并记录模式 | 需要实际购买/持有 EV 代码签名证书、提交微软 Hardware Dev Center 做 WHQL/Attestation；ELAM 还需微软 ELAM 证书签名与审核。仓库内无证书私钥，不能用自签名冒充 |
 | 真机视觉与硬件验收 | 卸载注册项与 render 探测已加 CI 自动化；D3D12 半屏黑/白蒙层、旧式标题栏/宋体回退、安装器五语言界面、Win7–8.1 运行库补丁实跑、驱动 Secure Boot 加载仍待真机 | GitHub 托管 runner 无真实 GPU/无 Win7–8.1 环境；用户本地电脑禁止操作；需在允许的 Windows 物理机/虚拟机或专门硬件测试环境验收 |
 | 高风险默认关闭项 | 实时行为拦截、内核注册表 HIPS、文档自动快照等默认关闭；IFEO/WMI/Winlogon Notify/BootExecute 只读 | 属于安全设计：避免误拦截/误修复导致系统不可用；不改为默认开启，文档与开关均已保留 |

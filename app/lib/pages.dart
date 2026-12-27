@@ -4007,7 +4007,7 @@ class _ToolsPageState extends State<ToolsPage> {
     (I18n.t('文件保护（内核 HIPS）'), Icons.folder_special_rounded, I18n.t('Minifilter 驱动拦截文档目录的写入/删除/重命名'), I18n.t('网络与安全')),
     (I18n.t('内核 WFP 拦截驱动'), Icons.lan_rounded, I18n.t('内核 WFP 呼出驱动按 IPv4 黑名单拦截出站连接'), I18n.t('网络与安全')),
     (I18n.t('ELAM 早期启动防护'), Icons.verified_user_rounded, I18n.t('boot 阶段回调分类启动驱动，标记临时目录镜像'), I18n.t('网络与安全')),
-    (I18n.t('HVM 内核能力探测（阶段二）'), Icons.memory_rounded, I18n.t('只读探测 VT-x/AMD-V、VMCS、EPT/NPT 与启动控制位，不进入 VMX/SVM 根模式'), I18n.t('网络与安全')),
+    (I18n.t('HVM 内核能力探测（阶段三）'), Icons.memory_rounded, I18n.t('预构建 VMXON/VMCS 区域与 EPT 恒等映射并规划启动控制位，不执行 VMXON、不进入根模式'), I18n.t('网络与安全')),
     (I18n.t('注册表清理'), Icons.settings_rounded, I18n.t('清无效项，动手前先备份'), I18n.t('磁盘与文件')),
     (I18n.t('网络连接详情'), Icons.lan_rounded, I18n.t('查看本机 TCP/UDP 端口占用与对应进程'), I18n.t('网络与安全')),
     (I18n.t('网络诊断'), Icons.wifi_rounded, I18n.t('测连通性、看端口占用'), I18n.t('网络与安全')),
@@ -4148,7 +4148,7 @@ class _ToolsPageState extends State<ToolsPage> {
       case final _c when _c == I18n.t('ELAM 早期启动防护'):
         await _elamPanel(context);
         break;
-      case final _c when _c == I18n.t('HVM 内核能力探测（阶段二）'):
+      case final _c when _c == I18n.t('HVM 内核能力探测（阶段三）'):
         await _hvmProbePanel(context);
         break;
       case final _c when _c == I18n.t('环境自检'):
@@ -5983,10 +5983,32 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     final d = (st['data'] as Map?)?.cast<String, dynamic>() ?? {};
     final online = d['available'] == true;
     final installed = d['file_installed'] == true;
+    final planReady = d['plan_available'] == true;
+    String hx(dynamic v, [int width = 8]) => ((v as num?)?.toInt() ?? 0).toRadixString(16).padLeft(width, '0');
+    final eptGb = (((d['ept_identity_map_bytes'] as num?)?.toInt() ?? 0) ~/ (1024 * 1024 * 1024));
+    final rootState = d['root_not_entered'] == true ? I18n.t('未进入（仅预构建）') : '-';
+    final planLine = planReady
+        ? I18n.ts('启动规划：VMXON 0x{on}｜VMCS 0x{cs}｜EPT 0x{ept}｜恒等映射 {gb}GB/{pages} 页｜根模式：{root}', {
+            'on': hx(d['vmxon_region_pa'], 12),
+            'cs': hx(d['vmcs_region_pa'], 12),
+            'ept': hx(d['ept_pml4_pa'], 12),
+            'gb': '$eptGb',
+            'pages': '${(d['ept_page_count'] as num?)?.toInt() ?? 0}',
+            'root': rootState,
+          }) +
+          '\n' +
+          I18n.ts('VMX 控制：Pin 0x{pin}｜Proc 0x{proc}｜Exit 0x{exit}｜Entry 0x{entry}｜Secondary 0x{sec}', {
+            'pin': hx(d['pin_based_ctls']),
+            'proc': hx(d['proc_based_ctls']),
+            'exit': hx(d['exit_ctls']),
+            'entry': hx(d['entry_ctls']),
+            'sec': hx(d['secondary_proc_ctls']),
+          })
+        : '';
     final act = await showDialog<String>(
       context: context,
       builder: (ctx) => SimpleDialog(
-        title: Text(I18n.t('HVM 内核能力探测（阶段二）'), style: TextStyle(fontSize: 16)),
+        title: Text(I18n.t('HVM 内核能力探测（阶段三）'), style: TextStyle(fontSize: 16)),
         children: [
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
@@ -6005,7 +6027,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
                       'vpid': '${d['vpid_allowed'] == true ? I18n.t('支持') : I18n.t('不支持')}',
                       'mb': '${d['ept_2mb'] == true ? I18n.t('支持') : I18n.t('不支持')}',
                       'gb': '${d['ept_1gb'] == true ? I18n.t('支持') : I18n.t('不支持')}',
-                    })
+                    }) + (planLine.isEmpty ? '' : '\n$planLine')
                   : '${installed ? I18n.t('HVM 能力探测驱动文件已安装，等待加载。') : I18n.t('HVM 能力探测驱动未安装。')}\n${d['note'] ?? ''}',
               style: TextStyle(fontSize: 12, color: Theme.of(ctx).hintColor),
             ),
@@ -6019,7 +6041,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     if (act == null || act == 'cancel' || !context.mounted) return;
     final r = await Native.hvmDriverAsync(act);
     if (!context.mounted) return;
-    _toolsAlert(context, Icons.memory_rounded, I18n.t('HVM 内核能力探测（阶段二）'), r['message']?.toString() ?? I18n.t('操作完成'));
+    _toolsAlert(context, Icons.memory_rounded, I18n.t('HVM 内核能力探测（阶段三）'), r['message']?.toString() ?? I18n.t('操作完成'));
   }
 
   Future<void> _netBlock(BuildContext context) async {

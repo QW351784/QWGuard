@@ -45,4 +45,4 @@
 
 
 ## 2026-12-27 更新：HVM 内核能力探测文案
-- 新增 HVM 阶段二 HVM 内核能力探测、VMCS 明细与“支持”文案，四语共 1204 条词条；`tools/check_i18n.py` 通过。
+- 新增 HVM 阶段三 HVM 内核能力探测、VMCS 明细、启动规划（VMXON/VMCS 区域、EPT 恒等映射、根模式状态）与 VMX 控制位文案，四语共 1207 条词条；`tools/check_i18n.py` 通过。

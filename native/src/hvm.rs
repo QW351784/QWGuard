@@ -201,13 +201,16 @@ pub fn configure(_req: &str) -> Result<Value, String> {
     Err("硬件虚拟化加固（VBS/HVCI）仅支持 Windows".to_string())
 }
 
-// ================= 自研 HVM 驱动（\\.\QWGuardHvm，阶段二） =================
-// 与 kernel/qwguard_hvm.c 配套：只读探测 VT-x/AMD-V、EPT/NPT、VMCS、VMX 控制位，
-// 不进入 VMX/SVM 根模式。结构体必须与内核保持一致：CAPS=64B，DETAILS=192B。
+// ================= 自研 HVM 驱动（\\.\QWGuardHvm，阶段三） =================
+// 与 kernel/qwguard_hvm.c 配套：能力探测 + VMX 启动规划（控制位计算、VMXON/VMCS
+// 区域与 4GB EPT 恒等映射预构建），不执行 VMXON/VMRUN，不进入 VMX/SVM 根模式。
+// 结构体必须与内核保持一致：CAPS=64B，DETAILS=192B，PLAN=200B。
 #[cfg(windows)]
 const QW_HVM_IOCTL_GET_CAPS: u32 = 0x0022_6140;
 #[cfg(windows)]
 const QW_HVM_IOCTL_GET_DETAILS: u32 = 0x0022_6144;
+#[cfg(windows)]
+const QW_HVM_IOCTL_GET_PLAN: u32 = 0x0022_6148;
 
 #[cfg(windows)]
 const QW_HVM_F_VMX_MSR_VALID: u64 = 1 << 0;
@@ -241,6 +244,60 @@ const QW_HVM_F_SVM_AVIC: u64 = 1 << 13;
 const QW_HVM_F_SVM_FLUSH_BY_ASID: u64 = 1 << 14;
 #[cfg(windows)]
 const QW_HVM_F_SVM_DECODE_ASSISTS: u64 = 1 << 15;
+#[cfg(windows)]
+const QW_HVM_F_EPT_WB_ALLOWED: u64 = 1 << 16;
+
+#[cfg(windows)]
+const QW_HVM_PLAN_F_VMX_READY: u64 = 1 << 0;
+#[cfg(windows)]
+const QW_HVM_PLAN_F_VMXON_ALLOCATED: u64 = 1 << 1;
+#[cfg(windows)]
+const QW_HVM_PLAN_F_VMCS_ALLOCATED: u64 = 1 << 2;
+#[cfg(windows)]
+const QW_HVM_PLAN_F_EPT_ALLOCATED: u64 = 1 << 3;
+#[cfg(windows)]
+const QW_HVM_PLAN_F_EPT_IDENTITY_4G: u64 = 1 << 4;
+#[cfg(windows)]
+const QW_HVM_PLAN_F_UNRESTRICTED_PLAN: u64 = 1 << 5;
+#[cfg(windows)]
+const QW_HVM_PLAN_F_VPID_PLAN: u64 = 1 << 6;
+#[cfg(windows)]
+const QW_HVM_PLAN_F_ROOT_NOT_ENTERED: u64 = 1 << 7;
+#[cfg(windows)]
+const QW_HVM_PLAN_F_SVM_READY: u64 = 1 << 8;
+#[cfg(windows)]
+const QW_HVM_PLAN_F_EPT_WB_PLAN: u64 = 1 << 9;
+
+#[cfg(windows)]
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct QwHvmPlan {
+    version: u64,
+    stage: u64,
+    vmx_ready: u64,
+    vmx_feature_control: u64,
+    vmxon_region_bytes: u64,
+    vmxon_region_pa: u64,
+    vmcs_region_bytes: u64,
+    vmcs_region_pa: u64,
+    vmcs_revision: u64,
+    pin_based_ctls: u64,
+    proc_based_ctls: u64,
+    exit_ctls: u64,
+    entry_ctls: u64,
+    secondary_proc_ctls: u64,
+    host_cr0: u64,
+    host_cr4: u64,
+    guest_cr0: u64,
+    guest_cr4: u64,
+    ept_pml4_pa: u64,
+    eptp: u64,
+    ept_identity_map_bytes: u64,
+    ept_page_count: u64,
+    svm_ready: u64,
+    svm_vmcb_bytes: u64,
+    flags: u64,
+}
 
 #[cfg(windows)]
 #[repr(C)]
@@ -312,8 +369,8 @@ pub fn kernel_status() -> Value {
         "available": false,
         "file_installed": installed,
         "driver_file": file,
-        "stage": 2,
-        "mode": "hvm-capability-matrix",
+        "stage": 3,
+        "mode": "hvm-launch-plan",
         "vendor": 0,
         "vendor_name": "",
         "hypervisor_present": false,
@@ -342,18 +399,58 @@ pub fn kernel_status() -> Value {
         "ept_1gb": false,
         "ept_invept": false,
         "ept_invvpid": false,
+        "ept_wb": false,
+        "note": if installed {
+            "HVM 能力探测驱动文件已安装；加载后可读取内核态能力并查看 VMX 启动规划（阶段三：预构建 VMXON/VMCS/EPT，不执行 VMXON、不进入根模式）"
+        } else {
+            "HVM 能力探测驱动未安装（阶段三：启动规划与 EPT 预构建，不是完整核晶 HVM 替代）"
+        },
+    });
+    let plan_defaults = json!({
+        "plan_available": false,
+        "vmx_ready": false,
+        "vmxon_allocated": false,
+        "vmcs_allocated": false,
+        "ept_allocated": false,
+        "ept_identity_4g": false,
+        "unrestricted_guest_planned": false,
+        "vpid_planned": false,
+        "root_not_entered": true,
+        "plan_flags": 0,
+        "vmx_feature_control": 0,
+        "vmxon_region_bytes": 0,
+        "vmxon_region_pa": 0,
+        "vmcs_region_bytes": 0,
+        "vmcs_region_pa": 0,
+        "pin_based_ctls": 0,
+        "proc_based_ctls": 0,
+        "exit_ctls": 0,
+        "entry_ctls": 0,
+        "secondary_proc_ctls": 0,
+        "host_cr0": 0,
+        "host_cr4": 0,
+        "guest_cr0": 0,
+        "guest_cr4": 0,
+        "ept_pml4_pa": 0,
+        "eptp": 0,
+        "ept_identity_map_bytes": 0,
+        "ept_page_count": 0,
+        "svm_ready": false,
+        "svm_ready_planned": false,
+        "ept_wb_planned": false,
+        "svm_vmcb_bytes": 0,
         "svm_npt": false,
         "svm_nrips": false,
         "svm_vgif": false,
         "svm_avic": false,
         "svm_flush_by_asid": false,
         "svm_decode_assists": false,
-        "note": if installed {
-            "HVM 能力探测驱动文件已安装；加载后可读取内核态硬件虚拟化能力（阶段二：能力矩阵与启动规划，不进入 VMX/SVM 根模式）"
-        } else {
-            "HVM 能力探测驱动未安装（阶段二：只读能力矩阵与启动规划，不是完整核晶 HVM 替代）"
-        },
     });
+    if let (Some(o), Some(d)) = (out.as_object_mut(), plan_defaults.as_object()) {
+        for (k, v) in d {
+            o.insert(k.clone(), v.clone());
+        }
+    }
     #[cfg(windows)]
     {
         if let Ok(h) = crate::kdrv::open_named("QWGuardHvm") {
@@ -393,7 +490,7 @@ pub fn kernel_status() -> Value {
                     o.insert("max_ext_leaf".into(), json!(caps.max_ext_leaf));
                     o.insert("max_phys_addr_bits".into(), json!(caps.max_phys_addr_bits));
                     o.insert("ready_for_vmx_setup".into(), json!(ready));
-                    o.insert("note".into(), json!("HVM 能力探测驱动在线（阶段二：只读 VMX/SVM 能力矩阵与启动规划，未进入 VMX/SVM 根模式）"));
+                    o.insert("note".into(), json!("HVM 能力探测驱动在线（阶段三：VMX 启动规划与 EPT 预构建，未执行 VMXON、未进入根模式）"));
                 }
                 // 阶段二：读取 192 字节详细能力矩阵；老版本驱动不支持时保持默认值。
                 if let Ok(h2) = crate::kdrv::open_named("QWGuardHvm") {
@@ -436,12 +533,73 @@ pub fn kernel_status() -> Value {
                             o.insert("ept_1gb".into(), json!((f & QW_HVM_F_EPT_1GB) != 0));
                             o.insert("ept_invept".into(), json!((f & QW_HVM_F_EPT_INVEPT) != 0));
                             o.insert("ept_invvpid".into(), json!((f & QW_HVM_F_EPT_INVVPID) != 0));
+                            o.insert("ept_wb".into(), json!((f & QW_HVM_F_EPT_WB_ALLOWED) != 0));
                             o.insert("svm_npt".into(), json!((f & QW_HVM_F_SVM_NPT) != 0));
                             o.insert("svm_nrips".into(), json!((f & QW_HVM_F_SVM_NRIPS) != 0));
                             o.insert("svm_vgif".into(), json!((f & QW_HVM_F_SVM_VGIF) != 0));
                             o.insert("svm_avic".into(), json!((f & QW_HVM_F_SVM_AVIC) != 0));
                             o.insert("svm_flush_by_asid".into(), json!((f & QW_HVM_F_SVM_FLUSH_BY_ASID) != 0));
                             o.insert("svm_decode_assists".into(), json!((f & QW_HVM_F_SVM_DECODE_ASSISTS) != 0));
+                        }
+                    }
+                }
+                // 阶段三：读取 200 字节启动规划（VMX 控制位、VMXON/VMCS 区域、4GB EPT 恒等映射）。
+                if let Ok(h3) = crate::kdrv::open_named("QWGuardHvm") {
+                    let mut p = QwHvmPlan::default();
+                    let rp = unsafe {
+                        crate::kdrv::ioctl(
+                            h3,
+                            QW_HVM_IOCTL_GET_PLAN,
+                            std::ptr::null_mut(),
+                            0,
+                            &mut p as *mut QwHvmPlan as *mut core::ffi::c_void,
+                            std::mem::size_of::<QwHvmPlan>() as u32,
+                        )
+                    };
+                    crate::kdrv::close(h3);
+                    if rp.is_ok() {
+                        let pf = p.flags;
+                        let vmx_ready = p.vmx_ready != 0;
+                        let regions_ready = (pf & (QW_HVM_PLAN_F_VMXON_ALLOCATED | QW_HVM_PLAN_F_VMCS_ALLOCATED))
+                            == (QW_HVM_PLAN_F_VMXON_ALLOCATED | QW_HVM_PLAN_F_VMCS_ALLOCATED);
+                        if let Some(o) = out.as_object_mut() {
+                            o.insert("plan_available".into(), json!(true));
+                            o.insert("stage".into(), json!(p.stage));
+                            o.insert("mode".into(), json!("hvm-launch-plan"));
+                            o.insert("vmx_ready".into(), json!(vmx_ready));
+                            o.insert("ready_for_vmx_setup".into(), json!(vmx_ready && regions_ready));
+                            o.insert("vmx_feature_control".into(), json!(p.vmx_feature_control));
+                            o.insert("vmxon_region_bytes".into(), json!(p.vmxon_region_bytes));
+                            o.insert("vmxon_region_pa".into(), json!(p.vmxon_region_pa));
+                            o.insert("vmcs_region_bytes".into(), json!(p.vmcs_region_bytes));
+                            o.insert("vmcs_region_pa".into(), json!(p.vmcs_region_pa));
+                            o.insert("vmcs_revision".into(), json!(p.vmcs_revision));
+                            o.insert("pin_based_ctls".into(), json!(p.pin_based_ctls));
+                            o.insert("proc_based_ctls".into(), json!(p.proc_based_ctls));
+                            o.insert("exit_ctls".into(), json!(p.exit_ctls));
+                            o.insert("entry_ctls".into(), json!(p.entry_ctls));
+                            o.insert("secondary_proc_ctls".into(), json!(p.secondary_proc_ctls));
+                            o.insert("host_cr0".into(), json!(p.host_cr0));
+                            o.insert("host_cr4".into(), json!(p.host_cr4));
+                            o.insert("guest_cr0".into(), json!(p.guest_cr0));
+                            o.insert("guest_cr4".into(), json!(p.guest_cr4));
+                            o.insert("ept_pml4_pa".into(), json!(p.ept_pml4_pa));
+                            o.insert("eptp".into(), json!(p.eptp));
+                            o.insert("ept_identity_map_bytes".into(), json!(p.ept_identity_map_bytes));
+                            o.insert("ept_page_count".into(), json!(p.ept_page_count));
+                            o.insert("svm_ready".into(), json!(p.svm_ready != 0));
+                            o.insert("svm_vmcb_bytes".into(), json!(p.svm_vmcb_bytes));
+                            o.insert("plan_flags".into(), json!(pf));
+                            o.insert("vmxon_allocated".into(), json!((pf & QW_HVM_PLAN_F_VMXON_ALLOCATED) != 0));
+                            o.insert("vmcs_allocated".into(), json!((pf & QW_HVM_PLAN_F_VMCS_ALLOCATED) != 0));
+                            o.insert("ept_allocated".into(), json!((pf & QW_HVM_PLAN_F_EPT_ALLOCATED) != 0));
+                            o.insert("ept_identity_4g".into(), json!((pf & QW_HVM_PLAN_F_EPT_IDENTITY_4G) != 0));
+                            o.insert("unrestricted_guest_planned".into(), json!((pf & QW_HVM_PLAN_F_UNRESTRICTED_PLAN) != 0));
+                            o.insert("vpid_planned".into(), json!((pf & QW_HVM_PLAN_F_VPID_PLAN) != 0));
+                            o.insert("root_not_entered".into(), json!((pf & QW_HVM_PLAN_F_ROOT_NOT_ENTERED) != 0));
+                            o.insert("svm_ready_planned".into(), json!((pf & QW_HVM_PLAN_F_SVM_READY) != 0));
+                            o.insert("ept_wb_planned".into(), json!((pf & QW_HVM_PLAN_F_EPT_WB_PLAN) != 0));
+                            o.insert("note".into(), json!("HVM 驱动在线（阶段三：已预构建 VMXON/VMCS 区域与 4GB EPT 恒等映射并计算启动控制位，尚未执行 VMXON、未进入根模式）"));
                         }
                     }
                 }
@@ -489,9 +647,9 @@ pub fn kernel_driver(action: &str) -> Result<Value, String> {
                 "installed": true,
                 "started": started,
                 "driver_file": file,
-                "stage": 2,
+                "stage": 3,
                 "note": if started {
-                    "HVM 能力探测驱动已加载（阶段二：只读能力矩阵与启动规划，未进入 VMX/SVM 根模式）"
+                    "HVM 能力探测驱动已加载（阶段三：启动规划与 EPT 预构建，尚未执行 VMXON、未进入根模式）"
                 } else {
                     "HVM 能力探测驱动已登记为按需服务，但未能立即启动；请确认管理员权限与测试签名后手动 sc start QWGuardHvm"
                 },
