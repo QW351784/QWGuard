@@ -15,7 +15,7 @@ if ([string]::IsNullOrWhiteSpace($OutDir)) {
 }
 if (-not (Test-Path -LiteralPath $out)) { New-Item -ItemType Directory -Path $out -Force | Out-Null }
 
-$drivers = @("qwguard_kernel.sys", "qwguard_fs.sys", "qwguard_wfp.sys", "qwguard_elam.sys")
+$drivers = @("qwguard_kernel.sys", "qwguard_fs.sys", "qwguard_wfp.sys", "qwguard_elam.sys", "qwguard_hvm.sys")
 foreach ($d in $drivers) {
     $p = Join-Path $out $d
     if (-not (Test-Path -LiteralPath $p)) { throw "driver not found before signing: $p" }

@@ -53,6 +53,10 @@ jobs:
           if errorlevel 1 exit /b 1
           link /nologo /DRIVER /SUBSYSTEM:NATIVE /ENTRY:DriverEntry /INTEGRITYCHECK /LIBPATH:kernel\wdk\c\Lib\10.0.26100.0\km\x64 /OUT:kernel\out\qwguard_elam.sys /VERSION:10.0 kernel\out\qwguard_elam.obj ntoskrnl.lib hal.lib BufferOverflowK.lib
           if errorlevel 1 exit /b 1
+          cl /nologo /c /GS- /W3 /O2 /D_AMD64_ /DAMD64 /D_WIN64 /D_KERNEL_MODE=1 /DNTDDI_VERSION=0x0A00000C /D_WIN32_WINNT=0x0A00 /I kernel\wdk\c\Include\10.0.26100.0\km /I kernel\wdk\c\Include\10.0.26100.0\shared /Fo:kernel\out\ kernel\qwguard_hvm.c
+          if errorlevel 1 exit /b 1
+          link /nologo /DRIVER /SUBSYSTEM:NATIVE /ENTRY:DriverEntry /INTEGRITYCHECK /LIBPATH:kernel\wdk\c\Lib\10.0.26100.0\km\x64 /OUT:kernel\out\qwguard_hvm.sys /VERSION:10.0 kernel\out\qwguard_hvm.obj ntoskrnl.lib hal.lib BufferOverflowK.lib
+          if errorlevel 1 exit /b 1
           dir kernel\out
 
       - name: 签名驱动（EV 证书可用时正式签名，否则测试自签名）
@@ -68,6 +72,7 @@ jobs:
           & .\kernel\sign-drivers.ps1
           Get-AuthenticodeSignature kernel\out\qwguard_kernel.sys | Format-List Status, SignatureType, Subject
           Get-AuthenticodeSignature kernel\out\qwguard_elam.sys | Format-List Status, SignatureType, Subject
+          Get-AuthenticodeSignature kernel\out\qwguard_hvm.sys | Format-List Status, SignatureType, Subject
 
       - name: 上传产物
         uses: actions/upload-artifact@v4
@@ -78,6 +83,7 @@ jobs:
             kernel/out/qwguard_fs.sys
             kernel/out/qwguard_wfp.sys
             kernel/out/qwguard_elam.sys
+            kernel/out/qwguard_hvm.sys
             kernel/out/signing-mode.txt
             kernel/sign-drivers.ps1
             kernel/qwguard_kernel.inf

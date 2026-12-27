@@ -95,6 +95,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'cl elam failed' }
           link /nologo /DRIVER /SUBSYSTEM:NATIVE /ENTRY:DriverEntry /INTEGRITYCHECK /LIBPATH:"$lib" /OUT:kernel\out\qwguard_elam.sys /VERSION:10.0 kernel\out\qwguard_elam.obj ntoskrnl.lib hal.lib BufferOverflowK.lib
           if ($LASTEXITCODE -ne 0) { throw 'link elam failed' }
+          cl /nologo /c /GS- /W3 /O2 /D_AMD64_ /DAMD64 /D_WIN64 /D_KERNEL_MODE=1 /DNTDDI_VERSION=0x0A00000C /D_WIN32_WINNT=0x0A00 /I "$inc\km" /I "$inc\shared" /Fo:kernel\out\ kernel\qwguard_hvm.c
+          if ($LASTEXITCODE -ne 0) { throw 'cl hvm failed' }
+          link /nologo /DRIVER /SUBSYSTEM:NATIVE /ENTRY:DriverEntry /INTEGRITYCHECK /LIBPATH:"$lib" /OUT:kernel\out\qwguard_hvm.sys /VERSION:10.0 kernel\out\qwguard_hvm.obj ntoskrnl.lib hal.lib BufferOverflowK.lib
+          if ($LASTEXITCODE -ne 0) { throw 'link hvm failed' }
 
       - name: Sign kernel driver (x64，EV 证书可用时正式签名，否则测试自签名)
         shell: pwsh
@@ -111,7 +115,8 @@ jobs:
           Copy-Item kernel\out\qwguard_fs.sys native\kernel\qwguard_fs.sys -Force
           Copy-Item kernel\out\qwguard_wfp.sys native\kernel\qwguard_wfp.sys -Force
           Copy-Item kernel\out\qwguard_elam.sys native\kernel\qwguard_elam.sys -Force
-          Get-Item native\kernel\qwguard_kernel.sys, native\kernel\qwguard_fs.sys, native\kernel\qwguard_wfp.sys, native\kernel\qwguard_elam.sys | Select-Object Name, Length
+          Copy-Item kernel\out\qwguard_hvm.sys native\kernel\qwguard_hvm.sys -Force
+          Get-Item native\kernel\qwguard_kernel.sys, native\kernel\qwguard_fs.sys, native\kernel\qwguard_wfp.sys, native\kernel\qwguard_elam.sys, native\kernel\qwguard_hvm.sys | Select-Object Name, Length
 
       - name: Apply runtime-sync std patch
         shell: pwsh
@@ -163,6 +168,7 @@ jobs:
           Copy-Item "native\kernel\qwguard_fs.sys" (Join-Path $rel "qwguard_fs.sys") -Force
           Copy-Item "native\kernel\qwguard_wfp.sys" (Join-Path $rel "qwguard_wfp.sys") -Force
           Copy-Item "native\kernel\qwguard_elam.sys" (Join-Path $rel "qwguard_elam.sys") -Force
+          Copy-Item "native\kernel\qwguard_hvm.sys" (Join-Path $rel "qwguard_hvm.sys") -Force
           if (Test-Path "$rel\system_toolbox.exe") {
             Rename-Item "$rel\system_toolbox.exe" "QWGuard.exe" -Force
           }
