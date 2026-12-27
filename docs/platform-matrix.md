@@ -129,3 +129,5 @@ macOS：`app/macos/Runner/Info.plist` 增加 `FLTEnableImpeller=true`。
 - 剩余：`DocumentViewPicker` 授权目录/文件选择、查杀命中自动隔离联动、云查杀 Key 设置、后台权限/通知策略与 UI 异步化、真机安装运行与 AppGallery 正式签名。
 
 - 2026-12-27：HVM 驱动推进到阶段三（VMX 启动规划：控制位计算、4KB VMXON/VMCS 区域预分配、4GB 2MB 大页 EPT 恒等映射与 200 字节 GET_PLAN IOCTL `0x00226148`），仍不执行 VMXON、不进入根模式；修正 `IA32_VMX_PROCBASED_CTLS2` allowed-1 位（33/37/39）与 `IA32_VMX_EPT_VPID_CAP` bit6/14/16/17/20/32 解析。
+
+- 2026-12-27：HVM 驱动推进到阶段四（显式触发的单核 VMX 操作自检：VMXON/VMCLEAR/VMPTRLD/VMWRITE/VMREAD/VMXOFF 并恢复 CR4，GET_SELFTEST 0x0022614C、RUN_SELFTEST 0x0022A150），默认不执行、不启动客户机；尚未在 VT-x 真机验证。

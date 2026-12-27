@@ -1,11 +1,13 @@
-// QWGuard HVM 硬件虚拟化驱动（阶段三：VMX 启动规划与 EPT 预构建，Windows x64）
+// QWGuard HVM 硬件虚拟化驱动（阶段四：VMXON/VMCS 单核自检，Windows x64）
 //
 // 说明：本文件是自研核晶式 HVM 驱动的基础层。阶段一/二完成供应商、VMX/SVM、
 // EPT/NPT、VMCS 版本/大小、VMX 控制位、CR0/CR4 固定位等硬件虚拟化能力探测；
 // 阶段三在只读探测之上继续做 VMX 启动规划：按 CPU 能力 MSR 计算合法的 VMX
 // 控制位、预分配并初始化 VMXON/VMCS 区域、构建 4GB 2MB 大页 EPT 恒等映射。
-// 当前仍不会执行 VMXON/VMRUN、不写 MSR/CR4、不加载 EPTP、不进入 VMX/SVM
-// 根模式，所有预构建对象只在卸载时释放；后续真机阶段才执行根模式切换。
+// 默认路径仍不执行 VMXON/VMRUN、不写 MSR/CR4；阶段四新增“管理员显式触发”的
+// 单核 VMX 操作自检：短暂设置 CR4.VMXE，执行 VMXON -> VMCLEAR -> VMPTRLD ->
+// VMWRITE/VMREAD 校验 -> VMCLEAR -> VMXOFF，并恢复原 CR4；不启动客户机、不加载
+// EPTP、不持久驻留 VMX 根模式，预构建对象只在卸载时释放。
 //
 // 安全约束：仅在确认 CPUID 支持 VMX/SVM 后才读取对应 MSR；驱动不写 MSR、
 // 不修改 CR4，也不拦截系统进程。测试环境需要管理员 + 测试签名加载。
@@ -15,11 +17,14 @@
 
 #define QW_HVM_DEVICE_NAME L"\\Device\\QWGuardHvm"
 #define QW_HVM_DOS_NAME    L"\\DosDevices\\QWGuardHvm"
-#define QW_HVM_VERSION     0x00010200UL
-#define QW_HVM_STAGE_CAPS  2UL
-#define QW_HVM_STAGE_PLAN  3UL
-#define QW_HVM_DETAILS_VER 0x00020000ULL
-#define QW_HVM_PLAN_VER    0x00030000ULL
+#define QW_HVM_VERSION       0x00010300UL
+#define QW_HVM_STAGE_CAPS    2UL
+#define QW_HVM_STAGE_PLAN    3UL
+#define QW_HVM_STAGE_SELFTEST 4UL
+#define QW_HVM_DETAILS_VER   0x00020000ULL
+#define QW_HVM_PLAN_VER      0x00030000ULL
+#define QW_HVM_SELFTEST_VER  0x00040000ULL
+#define QW_HVM_SELFTEST_MAGIC 0x51574D5854455354ULL
 
 // 必须与用户态 hvm.rs 约定保持一致，总计 64 字节。
 typedef struct _QW_HVM_CAPS {
@@ -95,6 +100,37 @@ typedef struct _QW_HVM_PLAN {
     ULONGLONG Flags;
 } QW_HVM_PLAN;
 
+// 阶段四 VMX 操作自检结果：16 x 8 = 128 字节。
+typedef struct _QW_HVM_SELFTEST {
+    ULONGLONG Version;              // 0x00040000
+    ULONGLONG Stage;                // 4
+    ULONGLONG Attempted;
+    ULONGLONG Success;
+    ULONGLONG LastStep;             // 0=未开始,1=CR4.VMXE,2=VMXON,3=VMCLEAR,4=VMPTRLD,5=VMWRITE,6=VMREAD,7=完成
+    ULONGLONG VmxOnRc;
+    ULONGLONG VmClearRc;
+    ULONGLONG VmPtrLdRc;
+    ULONGLONG VmWriteRc;
+    ULONGLONG VmReadRc;
+    ULONGLONG VmInstructionError;
+    ULONGLONG Cr4Before;
+    ULONGLONG Cr4After;
+    ULONGLONG ReadBackValue;
+    ULONGLONG VmcsRegionPa;
+    ULONGLONG Flags;
+} QW_HVM_SELFTEST;
+
+#define QW_HVM_ST_F_VMXON_OK        (1ULL << 0)
+#define QW_HVM_ST_F_VMCLEAR_OK      (1ULL << 1)
+#define QW_HVM_ST_F_VMPTRLD_OK      (1ULL << 2)
+#define QW_HVM_ST_F_VMWRITE_OK      (1ULL << 3)
+#define QW_HVM_ST_F_VMREAD_OK       (1ULL << 4)
+#define QW_HVM_ST_F_READBACK_MATCH  (1ULL << 5)
+#define QW_HVM_ST_F_VMXOFF_DONE     (1ULL << 6)
+#define QW_HVM_ST_F_CR4_RESTORED    (1ULL << 7)
+#define QW_HVM_ST_F_NOT_READY       (1ULL << 8)
+#define QW_HVM_ST_F_VMXE_ALREADY_SET (1ULL << 9)
+
 // Flags 位定义（与 Rust 侧一致）。
 #define QW_HVM_F_VMX_MSR_VALID           (1ULL << 0)
 #define QW_HVM_F_VMCS_SIZE_VALID         (1ULL << 1)
@@ -128,11 +164,15 @@ typedef struct _QW_HVM_PLAN {
 #define QW_HVM_IOCTL_GET_CAPS    CTL_CODE(FILE_DEVICE_UNKNOWN, 0x850, METHOD_BUFFERED, FILE_READ_DATA)
 #define QW_HVM_IOCTL_GET_DETAILS CTL_CODE(FILE_DEVICE_UNKNOWN, 0x851, METHOD_BUFFERED, FILE_READ_DATA)
 #define QW_HVM_IOCTL_GET_PLAN    CTL_CODE(FILE_DEVICE_UNKNOWN, 0x852, METHOD_BUFFERED, FILE_READ_DATA)
+#define QW_HVM_IOCTL_GET_SELFTEST CTL_CODE(FILE_DEVICE_UNKNOWN, 0x853, METHOD_BUFFERED, FILE_READ_DATA)
+#define QW_HVM_IOCTL_RUN_SELFTEST CTL_CODE(FILE_DEVICE_UNKNOWN, 0x854, METHOD_BUFFERED, FILE_WRITE_DATA)
 
 static PDEVICE_OBJECT g_device;
 static QW_HVM_CAPS g_caps;
 static QW_HVM_DETAILS g_details;
 static QW_HVM_PLAN g_plan;
+static QW_HVM_SELFTEST g_selftest;
+static LONG g_selftest_busy;
 static PVOID g_vmxon;
 static PVOID g_vmcs;
 static PVOID g_ept;
@@ -149,7 +189,7 @@ static VOID QwCollectCaps(VOID)
     RtlZeroMemory(&g_caps, sizeof(g_caps));
     RtlZeroMemory(&g_details, sizeof(g_details));
     g_caps.Version = QW_HVM_VERSION;
-    g_caps.Stage = QW_HVM_STAGE_PLAN;
+    g_caps.Stage = QW_HVM_STAGE_SELFTEST;
     g_details.Version = QW_HVM_DETAILS_VER;
     g_details.Stage = QW_HVM_STAGE_CAPS;
 
@@ -431,6 +471,123 @@ static VOID QwBuildPlan(VOID)
     }
 }
 
+// 阶段四：管理员显式触发的单核 VMX 操作自检。只在当前 CPU 上短暂进入 VMX
+// 操作并立即退出；不启动客户机、不写 VMCS 执行控制、不加载 EPTP。
+static VOID QwRunSelfTest(VOID)
+{
+    KIRQL old_irql;
+    ULONGLONG vmxon_pa;
+    ULONGLONG vmcs_pa;
+    ULONGLONG cr4_before;
+    unsigned char rc;
+    size_t rb;
+    size_t err;
+
+    RtlZeroMemory(&g_selftest, sizeof(g_selftest));
+    g_selftest.Version = QW_HVM_SELFTEST_VER;
+    g_selftest.Stage = QW_HVM_STAGE_SELFTEST;
+    g_selftest.VmcsRegionPa = g_plan.VmcsRegionPa;
+
+    if (!g_plan.VmxReady ||
+        (g_plan.Flags & (QW_HVM_PLAN_F_VMXON_ALLOCATED | QW_HVM_PLAN_F_VMCS_ALLOCATED)) !=
+            (QW_HVM_PLAN_F_VMXON_ALLOCATED | QW_HVM_PLAN_F_VMCS_ALLOCATED)) {
+        g_selftest.Flags |= QW_HVM_ST_F_NOT_READY;
+        return;
+    }
+
+    cr4_before = (ULONGLONG)__readcr4();
+    g_selftest.Cr4Before = cr4_before;
+    g_selftest.Cr4After = cr4_before;
+    if ((cr4_before & (1ULL << 13)) != 0) {
+        // 已有 VMX 操作在执行，避免干扰现有 hypervisor/嵌套环境。
+        g_selftest.Flags |= QW_HVM_ST_F_VMXE_ALREADY_SET;
+        return;
+    }
+
+    g_selftest.Attempted = 1;
+    vmxon_pa = g_plan.VmxOnRegionPa;
+    vmcs_pa = g_plan.VmcsRegionPa;
+    old_irql = PASSIVE_LEVEL;
+
+    KeRaiseIrql(HIGH_LEVEL, &old_irql);
+    __writecr4(cr4_before | (1ULL << 13));
+    g_selftest.LastStep = 1;
+    rc = __vmx_on(&vmxon_pa);
+    g_selftest.VmxOnRc = (ULONGLONG)rc;
+    if (rc != 0) {
+        goto cleanup;
+    }
+    g_selftest.Flags |= QW_HVM_ST_F_VMXON_OK;
+
+    g_selftest.LastStep = 2;
+    rc = __vmx_vmclear(&vmcs_pa);
+    g_selftest.VmClearRc = (ULONGLONG)rc;
+    if (rc != 0) {
+        goto cleanup;
+    }
+    g_selftest.Flags |= QW_HVM_ST_F_VMCLEAR_OK;
+
+    g_selftest.LastStep = 3;
+    rc = __vmx_vmptrld(&vmcs_pa);
+    g_selftest.VmPtrLdRc = (ULONGLONG)rc;
+    if (rc != 0) {
+        goto cleanup;
+    }
+    g_selftest.Flags |= QW_HVM_ST_F_VMPTRLD_OK;
+
+    // VMCS guest-state：GUEST_CR0（字段编码 0x6800），验证 VMWRITE/VMREAD 回路。
+    g_selftest.LastStep = 4;
+    rc = __vmx_vmwrite((size_t)0x6800, (size_t)g_plan.GuestCr0);
+    g_selftest.VmWriteRc = (ULONGLONG)rc;
+    if (rc != 0) {
+        goto read_error;
+    }
+    g_selftest.Flags |= QW_HVM_ST_F_VMWRITE_OK;
+
+    g_selftest.LastStep = 5;
+    rb = 0;
+    rc = __vmx_vmread((size_t)0x6800, &rb);
+    g_selftest.VmReadRc = (ULONGLONG)rc;
+    if (rc != 0) {
+        goto read_error;
+    }
+    g_selftest.Flags |= QW_HVM_ST_F_VMREAD_OK;
+    g_selftest.ReadBackValue = (ULONGLONG)rb;
+    if ((ULONGLONG)rb != g_plan.GuestCr0) {
+        goto read_error;
+    }
+    g_selftest.Flags |= QW_HVM_ST_F_READBACK_MATCH;
+    g_selftest.Success = 1;
+    g_selftest.LastStep = 6;
+    goto cleanup;
+
+read_error:
+    if (g_selftest.Flags & QW_HVM_ST_F_VMPTRLD_OK) {
+        err = 0;
+        if (__vmx_vmread((size_t)0x4400, &err) == 0) {
+            g_selftest.VmInstructionError = (ULONGLONG)err;
+        }
+    }
+
+cleanup:
+    if (g_selftest.Flags & QW_HVM_ST_F_VMPTRLD_OK) {
+        __vmx_vmclear(&vmcs_pa);
+    }
+    if (g_selftest.Flags & QW_HVM_ST_F_VMXON_OK) {
+        __vmx_off();
+        g_selftest.Flags |= QW_HVM_ST_F_VMXOFF_DONE;
+    }
+    __writecr4(cr4_before);
+    g_selftest.Cr4After = (ULONGLONG)__readcr4();
+    if (g_selftest.Cr4After == cr4_before) {
+        g_selftest.Flags |= QW_HVM_ST_F_CR4_RESTORED;
+    }
+    KeLowerIrql(old_irql);
+    if (g_selftest.Success) {
+        g_selftest.LastStep = 7;
+    }
+}
+
 static NTSTATUS QwCreateClose(PDEVICE_OBJECT DeviceObject, PIRP Irp)
 {
     UNREFERENCED_PARAMETER(DeviceObject);
@@ -471,6 +628,24 @@ static NTSTATUS QwDeviceControl(PDEVICE_OBJECT DeviceObject, PIRP Irp)
             RtlCopyMemory(buf, &g_plan, sizeof(QW_HVM_PLAN));
             info = sizeof(QW_HVM_PLAN);
         }
+    } else if (code == QW_HVM_IOCTL_GET_SELFTEST) {
+        if (out_len < sizeof(QW_HVM_SELFTEST) || !buf) {
+            status = STATUS_BUFFER_TOO_SMALL;
+        } else {
+            RtlCopyMemory(buf, &g_selftest, sizeof(QW_HVM_SELFTEST));
+            info = sizeof(QW_HVM_SELFTEST);
+        }
+    } else if (code == QW_HVM_IOCTL_RUN_SELFTEST) {
+        if (stack->Parameters.DeviceIoControl.InputBufferLength < sizeof(ULONGLONG) || !buf) {
+            status = STATUS_INVALID_PARAMETER;
+        } else if (*(volatile ULONGLONG *)buf != QW_HVM_SELFTEST_MAGIC) {
+            status = STATUS_ACCESS_DENIED;
+        } else if (InterlockedCompareExchange(&g_selftest_busy, 1, 0) != 0) {
+            status = STATUS_DEVICE_BUSY;
+        } else {
+            QwRunSelfTest();
+            InterlockedExchange(&g_selftest_busy, 0);
+        }
     } else {
         status = STATUS_INVALID_DEVICE_REQUEST;
     }
@@ -503,6 +678,10 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT DriverObject, PUNICODE_STRING RegistryPath)
     UNREFERENCED_PARAMETER(RegistryPath);
     QwCollectCaps();
     QwBuildPlan();
+    RtlZeroMemory(&g_selftest, sizeof(g_selftest));
+    g_selftest.Version = QW_HVM_SELFTEST_VER;
+    g_selftest.Stage = QW_HVM_STAGE_SELFTEST;
+    g_selftest_busy = 0;
 
     DriverObject->DriverUnload = QwUnload;
     DriverObject->MajorFunction[IRP_MJ_CREATE] = QwCreateClose;

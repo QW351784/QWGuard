@@ -201,7 +201,7 @@ pub fn configure(_req: &str) -> Result<Value, String> {
     Err("硬件虚拟化加固（VBS/HVCI）仅支持 Windows".to_string())
 }
 
-// ================= 自研 HVM 驱动（\\.\QWGuardHvm，阶段三） =================
+// ================= 自研 HVM 驱动（\\.\QWGuardHvm，阶段四） =================
 // 与 kernel/qwguard_hvm.c 配套：能力探测 + VMX 启动规划（控制位计算、VMXON/VMCS
 // 区域与 4GB EPT 恒等映射预构建），不执行 VMXON/VMRUN，不进入 VMX/SVM 根模式。
 // 结构体必须与内核保持一致：CAPS=64B，DETAILS=192B，PLAN=200B。
@@ -211,6 +211,12 @@ const QW_HVM_IOCTL_GET_CAPS: u32 = 0x0022_6140;
 const QW_HVM_IOCTL_GET_DETAILS: u32 = 0x0022_6144;
 #[cfg(windows)]
 const QW_HVM_IOCTL_GET_PLAN: u32 = 0x0022_6148;
+#[cfg(windows)]
+const QW_HVM_IOCTL_GET_SELFTEST: u32 = 0x0022_614C;
+#[cfg(windows)]
+const QW_HVM_IOCTL_RUN_SELFTEST: u32 = 0x0022_A150;
+#[cfg(windows)]
+const QW_HVM_SELFTEST_MAGIC: u64 = 0x5157_4D58_5445_5354;
 
 #[cfg(windows)]
 const QW_HVM_F_VMX_MSR_VALID: u64 = 1 << 0;
@@ -300,6 +306,49 @@ struct QwHvmPlan {
 }
 
 #[cfg(windows)]
+const QW_HVM_ST_F_VMXON_OK: u64 = 1 << 0;
+#[cfg(windows)]
+const QW_HVM_ST_F_VMCLEAR_OK: u64 = 1 << 1;
+#[cfg(windows)]
+const QW_HVM_ST_F_VMPTRLD_OK: u64 = 1 << 2;
+#[cfg(windows)]
+const QW_HVM_ST_F_VMWRITE_OK: u64 = 1 << 3;
+#[cfg(windows)]
+const QW_HVM_ST_F_VMREAD_OK: u64 = 1 << 4;
+#[cfg(windows)]
+const QW_HVM_ST_F_READBACK_MATCH: u64 = 1 << 5;
+#[cfg(windows)]
+const QW_HVM_ST_F_VMXOFF_DONE: u64 = 1 << 6;
+#[cfg(windows)]
+const QW_HVM_ST_F_CR4_RESTORED: u64 = 1 << 7;
+#[cfg(windows)]
+const QW_HVM_ST_F_NOT_READY: u64 = 1 << 8;
+#[cfg(windows)]
+const QW_HVM_ST_F_VMXE_ALREADY_SET: u64 = 1 << 9;
+
+#[cfg(windows)]
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct QwHvmSelftest {
+    version: u64,
+    stage: u64,
+    attempted: u64,
+    success: u64,
+    last_step: u64,
+    vmxon_rc: u64,
+    vmclear_rc: u64,
+    vmptrld_rc: u64,
+    vmwrite_rc: u64,
+    vmread_rc: u64,
+    vm_instruction_error: u64,
+    cr4_before: u64,
+    cr4_after: u64,
+    readback_value: u64,
+    vmcs_region_pa: u64,
+    flags: u64,
+}
+
+#[cfg(windows)]
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 struct QwHvmDetails {
@@ -362,6 +411,28 @@ fn vendor_name(vendor: u32) -> &'static str {
     }
 }
 
+#[cfg(windows)]
+fn read_selftest_raw() -> Option<QwHvmSelftest> {
+    if let Ok(h) = crate::kdrv::open_named("QWGuardHvm") {
+        let mut st = QwHvmSelftest::default();
+        let r = unsafe {
+            crate::kdrv::ioctl(
+                h,
+                QW_HVM_IOCTL_GET_SELFTEST,
+                std::ptr::null_mut(),
+                0,
+                &mut st as *mut QwHvmSelftest as *mut core::ffi::c_void,
+                std::mem::size_of::<QwHvmSelftest>() as u32,
+            )
+        };
+        crate::kdrv::close(h);
+        if r.is_ok() {
+            return Some(st);
+        }
+    }
+    None
+}
+
 pub fn kernel_status() -> Value {
     let file = kernel_driver_path();
     let installed = std::path::Path::new(&file).exists();
@@ -369,7 +440,7 @@ pub fn kernel_status() -> Value {
         "available": false,
         "file_installed": installed,
         "driver_file": file,
-        "stage": 3,
+        "stage": 4,
         "mode": "hvm-launch-plan",
         "vendor": 0,
         "vendor_name": "",
@@ -401,9 +472,9 @@ pub fn kernel_status() -> Value {
         "ept_invvpid": false,
         "ept_wb": false,
         "note": if installed {
-            "HVM 能力探测驱动文件已安装；加载后可读取内核态能力并查看 VMX 启动规划（阶段三：预构建 VMXON/VMCS/EPT，不执行 VMXON、不进入根模式）"
+            "HVM 能力探测驱动文件已安装；加载后可读取内核态能力并查看 VMX 启动规划（阶段四：启动规划与 EPT 预构建 + 可手动触发的单核 VMX 自检，默认不执行 VMXON）"
         } else {
-            "HVM 能力探测驱动未安装（阶段三：启动规划与 EPT 预构建，不是完整核晶 HVM 替代）"
+            "HVM 能力探测驱动未安装（阶段四：启动规划、EPT 预构建与单核 VMX 自检，不是完整核晶 HVM 替代）"
         },
     });
     let plan_defaults = json!({
@@ -447,6 +518,33 @@ pub fn kernel_status() -> Value {
         "svm_decode_assists": false,
     });
     if let (Some(o), Some(d)) = (out.as_object_mut(), plan_defaults.as_object()) {
+        for (k, v) in d {
+            o.insert(k.clone(), v.clone());
+        }
+    }
+    let selftest_defaults = json!({
+        "selftest_available": false,
+        "selftest_attempted": false,
+        "selftest_success": false,
+        "selftest_last_step": 0,
+        "selftest_flags": 0,
+        "selftest_vmxon_rc": 0,
+        "selftest_vmclear_rc": 0,
+        "selftest_vmptrld_rc": 0,
+        "selftest_vmwrite_rc": 0,
+        "selftest_vmread_rc": 0,
+        "selftest_vm_instruction_error": 0,
+        "selftest_cr4_before": 0,
+        "selftest_cr4_after": 0,
+        "selftest_readback_value": 0,
+        "selftest_vmcs_region_pa": 0,
+        "selftest_vmxoff_done": false,
+        "selftest_cr4_restored": false,
+        "selftest_readback_match": false,
+        "selftest_not_ready": false,
+        "selftest_vmxe_already_set": false
+    });
+    if let (Some(o), Some(d)) = (out.as_object_mut(), selftest_defaults.as_object()) {
         for (k, v) in d {
             o.insert(k.clone(), v.clone());
         }
@@ -603,6 +701,40 @@ pub fn kernel_status() -> Value {
                         }
                     }
                 }
+                // 阶段四：读取最近一次 VMX 操作自检结果。
+                if let Some(st) = read_selftest_raw() {
+                    let f = st.flags;
+                    if let Some(o) = out.as_object_mut() {
+                        o.insert("stage".into(), json!(st.stage));
+                        o.insert("selftest_available".into(), json!(true));
+                        o.insert("selftest_attempted".into(), json!(st.attempted != 0));
+                        o.insert("selftest_success".into(), json!(st.success != 0));
+                        o.insert("selftest_last_step".into(), json!(st.last_step));
+                        o.insert("selftest_flags".into(), json!(f));
+                        o.insert("selftest_vmxon_rc".into(), json!(st.vmxon_rc));
+                        o.insert("selftest_vmclear_rc".into(), json!(st.vmclear_rc));
+                        o.insert("selftest_vmptrld_rc".into(), json!(st.vmptrld_rc));
+                        o.insert("selftest_vmwrite_rc".into(), json!(st.vmwrite_rc));
+                        o.insert("selftest_vmread_rc".into(), json!(st.vmread_rc));
+                        o.insert("selftest_vm_instruction_error".into(), json!(st.vm_instruction_error));
+                        o.insert("selftest_cr4_before".into(), json!(st.cr4_before));
+                        o.insert("selftest_cr4_after".into(), json!(st.cr4_after));
+                        o.insert("selftest_readback_value".into(), json!(st.readback_value));
+                        o.insert("selftest_vmcs_region_pa".into(), json!(st.vmcs_region_pa));
+                        o.insert("selftest_vmxoff_done".into(), json!((f & QW_HVM_ST_F_VMXOFF_DONE) != 0));
+                        o.insert("selftest_cr4_restored".into(), json!((f & QW_HVM_ST_F_CR4_RESTORED) != 0));
+                        o.insert("selftest_readback_match".into(), json!((f & QW_HVM_ST_F_READBACK_MATCH) != 0));
+                        o.insert("selftest_not_ready".into(), json!((f & QW_HVM_ST_F_NOT_READY) != 0));
+                        o.insert("selftest_vmxe_already_set".into(), json!((f & QW_HVM_ST_F_VMXE_ALREADY_SET) != 0));
+                        o.insert("note".into(), json!(if st.success != 0 {
+                            "HVM 驱动在线（阶段四：最近一次 VMX 单核自检成功，已 VMXOFF 并恢复 CR4，未启动客户机）"
+                        } else if st.attempted != 0 {
+                            "HVM 驱动在线（阶段四：最近一次 VMX 单核自检未成功，请查看步骤与返回码，CR4 已尝试恢复）"
+                        } else {
+                            "HVM 驱动在线（阶段四：已具备单核 VMX 自检入口，尚未在真机触发）"
+                        }));
+                    }
+                }
             }
         }
     }
@@ -647,9 +779,9 @@ pub fn kernel_driver(action: &str) -> Result<Value, String> {
                 "installed": true,
                 "started": started,
                 "driver_file": file,
-                "stage": 3,
+                "stage": 4,
                 "note": if started {
-                    "HVM 能力探测驱动已加载（阶段三：启动规划与 EPT 预构建，尚未执行 VMXON、未进入根模式）"
+                    "HVM 能力探测驱动已加载（阶段四：支持管理员显式触发的单核 VMXON/VMCS 自检；默认不执行）"
                 } else {
                     "HVM 能力探测驱动已登记为按需服务，但未能立即启动；请确认管理员权限与测试签名后手动 sc start QWGuardHvm"
                 },
@@ -661,6 +793,61 @@ pub fn kernel_driver(action: &str) -> Result<Value, String> {
             let _ = crate::proc::cmd("sc").args(["delete", "QWGuardHvm"]).output();
             let _ = std::fs::remove_file(&file);
             Ok(json!({"installed": false, "note": "HVM 能力探测驱动已卸载"}))
+        } else if action == "selftest" {
+            crate::security::require_admin("运行 HVM VMX 单核自检")?;
+            let h = crate::kdrv::open_named("QWGuardHvm")?;
+            let mut magic: u64 = QW_HVM_SELFTEST_MAGIC;
+            let r = unsafe {
+                crate::kdrv::ioctl(
+                    h,
+                    QW_HVM_IOCTL_RUN_SELFTEST,
+                    &mut magic as *mut u64 as *mut core::ffi::c_void,
+                    8,
+                    std::ptr::null_mut(),
+                    0,
+                )
+            };
+            crate::kdrv::close(h);
+            r.map_err(|e| format!("运行 VMX 单核自检失败：{e}"))?;
+            let st = read_selftest_raw().unwrap_or_default();
+            let f = st.flags;
+            let ok = st.success != 0;
+            let note = if ok {
+                "VMX 单核自检成功：VMXON/VMCLEAR/VMPTRLD/VMWRITE/VMREAD 均通过，已 VMXOFF 并恢复 CR4（未启动客户机）".to_string()
+            } else if (f & QW_HVM_ST_F_NOT_READY) != 0 {
+                "VMX 自检未执行：硬件/固件前提不满足（需 Intel VT-x、FEATURE_CONTROL 允许 VMXON、EPT 与已分配区域）".to_string()
+            } else if (f & QW_HVM_ST_F_VMXE_ALREADY_SET) != 0 {
+                "VMX 自检未执行：CR4.VMXE 已为 1，当前可能有 hypervisor 正在运行，拒绝干扰".to_string()
+            } else {
+                format!(
+                    "VMX 自检未成功：步骤 {}，flags=0x{:x}，VMXON={} VMCLEAR={} VMPTRLD={} VMWRITE={} VMREAD={}，CR4 恢复={}",
+                    st.last_step, f, st.vmxon_rc, st.vmclear_rc, st.vmptrld_rc, st.vmwrite_rc, st.vmread_rc,
+                    if (f & QW_HVM_ST_F_CR4_RESTORED) != 0 { "是" } else { "否" }
+                )
+            };
+            Ok(json!({
+                "stage": st.stage,
+                "attempted": st.attempted != 0,
+                "success": ok,
+                "last_step": st.last_step,
+                "flags": f,
+                "vmxon_rc": st.vmxon_rc,
+                "vmclear_rc": st.vmclear_rc,
+                "vmptrld_rc": st.vmptrld_rc,
+                "vmwrite_rc": st.vmwrite_rc,
+                "vmread_rc": st.vmread_rc,
+                "vm_instruction_error": st.vm_instruction_error,
+                "cr4_before": st.cr4_before,
+                "cr4_after": st.cr4_after,
+                "readback_value": st.readback_value,
+                "vmcs_region_pa": st.vmcs_region_pa,
+                "vmxoff_done": (f & QW_HVM_ST_F_VMXOFF_DONE) != 0,
+                "cr4_restored": (f & QW_HVM_ST_F_CR4_RESTORED) != 0,
+                "readback_match": (f & QW_HVM_ST_F_READBACK_MATCH) != 0,
+                "not_ready": (f & QW_HVM_ST_F_NOT_READY) != 0,
+                "vmxe_already_set": (f & QW_HVM_ST_F_VMXE_ALREADY_SET) != 0,
+                "note": note,
+            }))
         } else if action == "status" {
             Ok(kernel_status())
         } else {
