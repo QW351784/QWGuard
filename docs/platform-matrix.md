@@ -1,8 +1,15 @@
 # QWGuard 多平台构建矩阵
 
-更新时间：2026-12-20（版本 1.4.0，最新验证 commit `4b5ab2e`）
+更新时间：2026-12-27（版本 1.4.0，功能提交 `76b4642`，CI 修复 `044ed81`，文档同步 `52ad2c3`）
 
-## 1.4.0 最新验收（2026-12-20，commit `4b5ab2e`）
+## 2026-12-27 最新验证
+
+- `76b4642` 触发的 Windows/Linux/HarmonyOS 等工作流全部通过；`Build macOS SwiftUI shell` 在 `76b4642` 上 x64 因 30 分钟超时被截断、arm64 遇 runner 容量不足；`044ed81` 将超时延长到 60 分钟后重跑，x64 34分30秒、arm64 5分53秒均成功。后续 `Test task4 installer` 通过（`uninstall-cleanup-ok=true`）。
+- Windows 端新增 VBS/HVCI 防护开关、应用与安装包签名脚本、ELAM 专用证书修复、HVM 状态探针；无 EV 证书时按预期跳过并输出跳过模式文件。
+- 本地回归：`cargo test --lib --locked` 86 passed；`tools/check_i18n.py` 1195 条四语一致；`test_native_i18n.dart`、`test_ai_search.dart`、`test_treemap.dart` 全部通过。
+- 详细 Windows 状态见 `docs/windows-feature-parity.md`。
+
+## 1.4.0 上一轮验收（2026-12-20，commit `4b5ab2e`）
 
 - 多平台工作流已改为 main 分支相关路径自动触发；推送后 8 路构建全部成功：
   - `50636395341` Build Rust + Flutter multi-platform（Windows x64、Linux x64、macOS x64/ARM64）
@@ -88,7 +95,8 @@ macOS：`app/macos/Runner/Info.plist` 增加 `FLTEnableImpeller=true`。
 
 1. 第 4 项：真实 Windows 10/11 GPU 机器验证 `render-backend.txt=d3d12`、Impeller D3D12 窗口可创建、应用存活。
 2. 第 2 项：在 Win7/8.1 真机跑 runtime-sync 测试，确认走 CRITICAL_SECTION/信号量路径。
-3. 发布硬化：安装器代码签名与 SmartScreen 信誉。
+3. 发布硬化：配置真实 EV/ELAM 证书 Secrets，跑正式签名并提交 WHQL/ELAM 审核。
+4. 外部阻塞项：私有云协议样本、自研核晶 HVM 驱动真机验证。
 
 ## macOS ARM64 交叉构建验证（2026-12-22）
 
