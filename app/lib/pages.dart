@@ -4007,7 +4007,7 @@ class _ToolsPageState extends State<ToolsPage> {
     (I18n.t('文件保护（内核 HIPS）'), Icons.folder_special_rounded, I18n.t('Minifilter 驱动拦截文档目录的写入/删除/重命名'), I18n.t('网络与安全')),
     (I18n.t('内核 WFP 拦截驱动'), Icons.lan_rounded, I18n.t('内核 WFP 呼出驱动按 IPv4 黑名单拦截出站连接'), I18n.t('网络与安全')),
     (I18n.t('ELAM 早期启动防护'), Icons.verified_user_rounded, I18n.t('boot 阶段回调分类启动驱动，标记临时目录镜像'), I18n.t('网络与安全')),
-    (I18n.t('HVM 内核能力探测（阶段六）'), Icons.memory_rounded, I18n.t('预构建 VMXON/VMCS 与 EPT 恒等映射；管理员可手动触发单核 VMCS 完整客户机/宿主机状态预置自检并自动 VMXOFF 恢复，仍不 VMLAUNCH'), I18n.t('网络与安全')),
+    (I18n.t('HVM 内核能力探测（阶段七）'), Icons.memory_rounded, I18n.t('预构建 VMXON/VMCS 与 EPT 恒等映射；管理员可手动触发单核 VMCS 完整状态预置自检，或执行受控 VMLAUNCH 单次自检（客户机仅执行 VMCALL 后真实 VM-exit 并清理）'), I18n.t('网络与安全')),
     (I18n.t('注册表清理'), Icons.settings_rounded, I18n.t('清无效项，动手前先备份'), I18n.t('磁盘与文件')),
     (I18n.t('网络连接详情'), Icons.lan_rounded, I18n.t('查看本机 TCP/UDP 端口占用与对应进程'), I18n.t('网络与安全')),
     (I18n.t('网络诊断'), Icons.wifi_rounded, I18n.t('测连通性、看端口占用'), I18n.t('网络与安全')),
@@ -4148,7 +4148,7 @@ class _ToolsPageState extends State<ToolsPage> {
       case final _c when _c == I18n.t('ELAM 早期启动防护'):
         await _elamPanel(context);
         break;
-      case final _c when _c == I18n.t('HVM 内核能力探测（阶段六）'):
+      case final _c when _c == I18n.t('HVM 内核能力探测（阶段七）'):
         await _hvmProbePanel(context);
         break;
       case final _c when _c == I18n.t('环境自检'):
@@ -6023,10 +6023,24 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
             'cr4': d['selftest_cr4_restored'] == true ? I18n.t('是') : I18n.t('否'),
           })
         : '';
+    final launchAvailable = d['launch_available'] == true;
+    final lnAttempted = d['launch_attempted'] == true;
+    final lnOk = d['launch_success'] == true;
+    final lnState = lnOk ? I18n.t('成功') : (lnAttempted ? I18n.t('失败') : I18n.t('尚未运行'));
+    final lnLine = launchAvailable
+        ? I18n.ts('VMLAUNCH 自检：{state}｜步骤 {step}｜退出原因 {reason}｜客户机 RIP 0x{rip}｜退出次数 {cnt}｜清理 {cleanup}', {
+            'state': lnState,
+            'step': '${(d['launch_last_step'] as num?)?.toInt() ?? 0}',
+            'reason': '${(d['launch_vm_exit_reason'] as num?)?.toInt() ?? 0}',
+            'rip': hx(d['launch_guest_rip_at_exit'], 8),
+            'cnt': '${(d['launch_exit_count'] as num?)?.toInt() ?? 0}',
+            'cleanup': d['launch_cleanup_ok'] == true ? I18n.t('是') : I18n.t('否'),
+          })
+        : '';
     final act = await showDialog<String>(
       context: context,
       builder: (ctx) => SimpleDialog(
-        title: Text(I18n.t('HVM 内核能力探测（阶段六）'), style: TextStyle(fontSize: 16)),
+        title: Text(I18n.t('HVM 内核能力探测（阶段七）'), style: TextStyle(fontSize: 16)),
         children: [
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
@@ -6045,13 +6059,15 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
                       'vpid': '${d['vpid_allowed'] == true ? I18n.t('支持') : I18n.t('不支持')}',
                       'mb': '${d['ept_2mb'] == true ? I18n.t('支持') : I18n.t('不支持')}',
                       'gb': '${d['ept_1gb'] == true ? I18n.t('支持') : I18n.t('不支持')}',
-                    }) + (planLine.isEmpty ? '' : '\n$planLine') + (stLine.isEmpty ? '' : '\n$stLine')
+                    }) + (planLine.isEmpty ? '' : '\n$planLine') + (stLine.isEmpty ? '' : '\n$stLine') + (lnLine.isEmpty ? '' : '\n$lnLine')
                   : '${installed ? I18n.t('HVM 能力探测驱动文件已安装，等待加载。') : I18n.t('HVM 能力探测驱动未安装。')}\n${d['note'] ?? ''}',
               style: TextStyle(fontSize: 12, color: Theme.of(ctx).hintColor),
             ),
           ),
           if (selftestAvailable)
             SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'selftest'), child: Text(I18n.t('运行 VMX 根模式自检（单核）'))),
+          if (launchAvailable)
+            SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'launch'), child: Text(I18n.t('运行受控 VMLAUNCH 自检（单核，客户机仅 VMCALL）'))),
           SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'install'), child: Text(I18n.t('安装/加载 HVM 能力探测驱动'))),
           SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'uninstall'), child: Text(I18n.t('卸载 HVM 能力探测驱动'))),
           SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'cancel'), child: Text(I18n.t('取消'))),
@@ -6073,9 +6089,23 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       );
       if (confirm != true || !context.mounted) return;
     }
+    if (act == 'launch') {
+      final confirm = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(I18n.t('确认运行受控 VMLAUNCH 自检'), style: TextStyle(fontSize: 16)),
+          content: Text(I18n.t('将在当前 CPU 真实执行 VMXON/VMPTRLD/VMLAUNCH，客户机页表与代码均限制在 4GB 内，客户机只执行一条 VMCALL 触发真实 VM-exit，由退出桩记录原因后 VMCLEAR/VMXOFF 并恢复 CR4；不会持久驻留根模式，仅建议在支持 VT-x 的真机由管理员执行。'), style: TextStyle(fontSize: 12)),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(I18n.t('取消'))),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(I18n.t('确定'))),
+          ],
+        ),
+      );
+      if (confirm != true || !context.mounted) return;
+    }
     final r = await Native.hvmDriverAsync(act);
     if (!context.mounted) return;
-    _toolsAlert(context, Icons.memory_rounded, I18n.t('HVM 内核能力探测（阶段六）'), r['message']?.toString() ?? I18n.t('操作完成'));
+    _toolsAlert(context, Icons.memory_rounded, I18n.t('HVM 内核能力探测（阶段七）'), r['message']?.toString() ?? I18n.t('操作完成'));
   }
 
   Future<void> _netBlock(BuildContext context) async {
