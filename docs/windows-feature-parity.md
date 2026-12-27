@@ -20,7 +20,13 @@
 | 真机视觉与硬件验收 | 卸载注册项与 render 探测已加 CI 自动化；D3D12 半屏黑/白蒙层、旧式标题栏/宋体回退、安装器五语言界面、Win7–8.1 运行库补丁实跑、驱动 Secure Boot 加载仍待真机 | GitHub 托管 runner 无真实 GPU/无 Win7–8.1 环境；用户本地电脑禁止操作；需在允许的 Windows 物理机/虚拟机或专门硬件测试环境验收 |
 | 高风险默认关闭项 | 实时行为拦截、内核注册表 HIPS、文档自动快照等默认关闭；IFEO/WMI/Winlogon Notify/BootExecute 只读 | 属于安全设计：避免误拦截/误修复导致系统不可用；不改为默认开启，文档与开关均已保留 |
 
+## 验证结果（2026-12-27）
+
+- `76b4642`：`Build Windows`、`Build Windows task4 installer`、`Test task4 installer`、`Build Windows ARM64`、`Build Kernel Driver`、`Test installer render probe`、`Build Windows WinUI3 shell`、`Build Rust + Flutter multi-platform`、`Build Linux GTK4 shell`、`Build Linux ARM64`、`Build HarmonyOS PC HAP` 全部 success。
+- `Test task4 installer` 实跑日志确认 `uninstall-result: OK: Protection removed; install folder and registry cleaned`、`uninstall-cleanup-ok=true`。
+- `Test installer render probe` 输出 `PASS hvm-status-probe vbs_status=2 hvci_enabled= locked=False launch_auto=True`；三个 Windows 工作流在无 EV 证书时输出 `release artifact signing skipped: QWGUARD_SIGN_PFX_BASE64 not configured` 并写入跳过模式文件。
+- `044ed81`：macOS SwiftUI x64（34分30秒）与 arm64（5分53秒，容量重跑）均 success，并上传 `qwguard-macos-swiftui-x64`、`qwguard-macos-swiftui-arm64`。
+
 ## 下一步
 
-- 推送当前提交并通过 GitHub Actions 验证 `Build Windows`、`Build Windows task4 installer`、`Test task4 installer`、`Build Windows ARM64`、`Build Kernel Driver`、`Test installer render probe`（新增 HVM/VBS 探针与跳过签名路径）。
 - 对外部阻塞项，待提供协议样本/证书/真机测试环境后继续；不在当前环境伪造通过。
