@@ -208,10 +208,11 @@ pub fn configure(_req: &str) -> Result<Value, String> {
 // hypervisor 位、自有 0x40000000/0x40000001 签名、阻断未知 hypervisor leaf）与保护
 // 策略分发 + 阶段十一 EPT 4KB 拆分写保护守卫（INVEPT 刷新、EPT violation 写拦截、
 // 跳过写指令、GPR 与哨兵数据校验、恢复 EPT 大页）+ 阶段十二 MSR 位图拦截与
-// RDMSR/WRMSR 仿真（拦截 IA32_FEATURE_CONTROL，屏蔽 VMX 能力并阻断写入）。默认加载
-// 不执行 VMXON/VMLAUNCH，不全局驻留根模式；结构体必须与内核一致：CAPS=64B，
-// DETAILS=192B，PLAN=200B，SELFTEST=240B，LAUNCH=208B，DISPATCH=256B，
-// PERSIST=320B，PROTECT=384B，GUARD=432B，MSR=432B。
+// RDMSR/WRMSR 仿真（拦截 IA32_FEATURE_CONTROL，屏蔽 VMX 能力并阻断写入）+
+// 阶段十三 I/O 端口位图拦截与 IN/OUT 指令仿真（拦截端口 0x80，仿真 IN 返回值、
+// 跳过 OUT 写指令并校验全部 GPR）。默认加载不执行 VMXON/VMLAUNCH，不全局驻留根模式；
+// 结构体必须与内核一致：CAPS=64B，DETAILS=192B，PLAN=200B，SELFTEST=240B，
+// LAUNCH=208B，DISPATCH=256B，PERSIST=320B，PROTECT=384B，GUARD=432B，MSR=432B，IO=432B。
 #[cfg(windows)]
 const QW_HVM_IOCTL_GET_CAPS: u32 = 0x0022_6140;
 #[cfg(windows)]
@@ -268,6 +269,14 @@ const QW_HVM_IOCTL_RUN_MSR: u32 = 0x0022_A18C;
 const QW_HVM_IOCTL_STOP_MSR: u32 = 0x0022_A190;
 #[cfg(windows)]
 const QW_HVM_MSR_MAGIC: u64 = 0x5157_4D53_5248_5954;
+#[cfg(windows)]
+const QW_HVM_IOCTL_GET_IO: u32 = 0x0022_6194;
+#[cfg(windows)]
+const QW_HVM_IOCTL_RUN_IO: u32 = 0x0022_A198;
+#[cfg(windows)]
+const QW_HVM_IOCTL_STOP_IO: u32 = 0x0022_A19C;
+#[cfg(windows)]
+const QW_HVM_IO_MAGIC: u64 = 0x5157_494F_424D_5031;
 
 #[cfg(windows)]
 const QW_HVM_F_VMX_MSR_VALID: u64 = 1 << 0;
@@ -718,6 +727,70 @@ const QW_HVM_MS_F_AUTO_STOPPED: u64 = 1 << 28;
 const QW_HVM_MS_F_USER_STOPPED: u64 = 1 << 29;
 #[cfg(windows)]
 const QW_HVM_MS_F_MSR_MISMATCH: u64 = 1 << 30;
+#[cfg(windows)]
+const QW_HVM_IO_F_LAUNCHED: u64 = 1 << 0;
+#[cfg(windows)]
+const QW_HVM_IO_F_EXIT_IO_READ: u64 = 1 << 1;
+#[cfg(windows)]
+const QW_HVM_IO_F_VMXOFF_DONE: u64 = 1 << 2;
+#[cfg(windows)]
+const QW_HVM_IO_F_CR4_RESTORED: u64 = 1 << 3;
+#[cfg(windows)]
+const QW_HVM_IO_F_NOT_READY: u64 = 1 << 4;
+#[cfg(windows)]
+const QW_HVM_IO_F_VMXE_ALREADY_SET: u64 = 1 << 5;
+#[cfg(windows)]
+const QW_HVM_IO_F_THREAD_FAILED: u64 = 1 << 6;
+#[cfg(windows)]
+const QW_HVM_IO_F_CLEANUP_OK: u64 = 1 << 7;
+#[cfg(windows)]
+const QW_HVM_IO_F_EXIT_IO_WRITE: u64 = 1 << 8;
+#[cfg(windows)]
+const QW_HVM_IO_F_EXIT_VMCALL: u64 = 1 << 9;
+#[cfg(windows)]
+const QW_HVM_IO_F_EXCEPTION_EXIT: u64 = 1 << 10;
+#[cfg(windows)]
+const QW_HVM_IO_F_FAIL_VMLAUNCH: u64 = 1 << 11;
+#[cfg(windows)]
+const QW_HVM_IO_F_FAIL_VMRESUME: u64 = 1 << 12;
+#[cfg(windows)]
+const QW_HVM_IO_F_TIMEOUT: u64 = 1 << 13;
+#[cfg(windows)]
+const QW_HVM_IO_F_ENTRY_FAILURE: u64 = 1 << 14;
+#[cfg(windows)]
+const QW_HVM_IO_F_UNEXPECTED_EXIT: u64 = 1 << 15;
+#[cfg(windows)]
+const QW_HVM_IO_F_VMCS_FAULT: u64 = 1 << 16;
+#[cfg(windows)]
+const QW_HVM_IO_F_BITMAP_READY: u64 = 1 << 17;
+#[cfg(windows)]
+const QW_HVM_IO_F_BITMAP_UNAVAILABLE: u64 = 1 << 18;
+#[cfg(windows)]
+const QW_HVM_IO_F_READ_INTERCEPTED: u64 = 1 << 19;
+#[cfg(windows)]
+const QW_HVM_IO_F_WRITE_INTERCEPTED: u64 = 1 << 20;
+#[cfg(windows)]
+const QW_HVM_IO_F_READ_EMULATED: u64 = 1 << 21;
+#[cfg(windows)]
+const QW_HVM_IO_F_WRITE_BLOCKED: u64 = 1 << 22;
+#[cfg(windows)]
+const QW_HVM_IO_F_PORT_MATCH: u64 = 1 << 23;
+#[cfg(windows)]
+const QW_HVM_IO_F_GPR_PRESERVED: u64 = 1 << 24;
+#[cfg(windows)]
+const QW_HVM_IO_F_GPR_MISMATCH: u64 = 1 << 25;
+#[cfg(windows)]
+const QW_HVM_IO_F_POLICY_ACTIVE: u64 = 1 << 26;
+#[cfg(windows)]
+const QW_HVM_IO_F_PERSISTENT_LOOP: u64 = 1 << 27;
+#[cfg(windows)]
+const QW_HVM_IO_F_AUTO_STOPPED: u64 = 1 << 28;
+#[cfg(windows)]
+const QW_HVM_IO_F_USER_STOPPED: u64 = 1 << 29;
+#[cfg(windows)]
+const QW_HVM_IO_F_IO_MISMATCH: u64 = 1 << 30;
+#[cfg(windows)]
+const QW_HVM_IO_F_WRITE_SKIPPED: u64 = 1 << 31;
 
 #[cfg(windows)]
 #[repr(C)]
@@ -837,6 +910,66 @@ struct QwHvmMsr {
     flags: u64,
     reserved0: u64,
     reserved1: u64,
+}
+
+#[cfg(windows)]
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct QwHvmIo {
+    version: u64,
+    stage: u64,
+    attempted: u64,
+    launched: u64,
+    running: u64,
+    success: u64,
+    stop_requested: u64,
+    stop_reason: u64,
+    iterations: u64,
+    target_iterations: u64,
+    io_read_exits: u64,
+    io_write_exits: u64,
+    vmcall_exits: u64,
+    exit_count: u64,
+    exits_handled: u64,
+    io_bitmap_a_pa: u64,
+    io_bitmap_b_pa: u64,
+    io_port: u64,
+    bitmap_byte: u64,
+    bitmap_mask: u64,
+    bitmap_byte_value: u64,
+    read_qualification: u64,
+    write_qualification: u64,
+    read_rax_before: u64,
+    read_rax_after: u64,
+    emulated_read: u64,
+    write_attempt_rax: u64,
+    observed_rax: u64,
+    observed_rbx: u64,
+    observed_rdx: u64,
+    write_blocked_count: u64,
+    gpr_checks: u64,
+    gpr_mismatches: u64,
+    first_exit_reason: u64,
+    last_exit_reason: u64,
+    reason_bitmap: u64,
+    last_guest_rip: u64,
+    last_qualification: u64,
+    vmxon_rc: u64,
+    vmclear_rc: u64,
+    vmptrld_rc: u64,
+    vm_launch_rc: u64,
+    vm_resume_rc: u64,
+    vm_instruction_error: u64,
+    fields_written: u64,
+    fields_verified: u64,
+    failed_field: u64,
+    cr4_before: u64,
+    cr4_after: u64,
+    start_tick: u64,
+    end_tick: u64,
+    last_step: u64,
+    flags: u64,
+    reserved0: u64,
 }
 
 #[cfg(windows)]
@@ -1217,6 +1350,28 @@ fn read_msr_raw() -> Option<QwHvmMsr> {
     None
 }
 
+#[cfg(windows)]
+fn read_io_raw() -> Option<QwHvmIo> {
+    if let Ok(h) = crate::kdrv::open_named("QWGuardHvm") {
+        let mut io = QwHvmIo::default();
+        let r = unsafe {
+            crate::kdrv::ioctl(
+                h,
+                QW_HVM_IOCTL_GET_IO,
+                std::ptr::null_mut(),
+                0,
+                &mut io as *mut QwHvmIo as *mut core::ffi::c_void,
+                std::mem::size_of::<QwHvmIo>() as u32,
+            )
+        };
+        crate::kdrv::close(h);
+        if r.is_ok() {
+            return Some(io);
+        }
+    }
+    None
+}
+
 pub fn kernel_status() -> Value {
     let file = kernel_driver_path();
     let installed = std::path::Path::new(&file).exists();
@@ -1224,8 +1379,8 @@ pub fn kernel_status() -> Value {
         "available": false,
         "file_installed": installed,
         "driver_file": file,
-        "stage": 12,
-        "mode": "hvm-msr-intercept",
+        "stage": 13,
+        "mode": "hvm-io-bitmap",
         "vendor": 0,
         "vendor_name": "",
         "hypervisor_present": false,
@@ -1536,8 +1691,10 @@ pub fn kernel_status() -> Value {
     let guard_defaults_b = json!({"guard_guard_pte_index": 0, "guard_ept_pde_before": 0, "guard_ept_pde_after": 0, "guard_ept_pte_before": 0, "guard_ept_pte_after": 0, "guard_ept_pte_read_back": 0, "guard_guard_initial": 0, "guard_guard_before_violation": 0, "guard_guard_final": 0, "guard_gpr_checks": 0, "guard_gpr_mismatches": 0, "guard_first_exit_reason": 0, "guard_last_exit_reason": 0, "guard_reason_bitmap": 0, "guard_last_guest_rip": 0, "guard_last_qualification": 0, "guard_last_guest_linear": 0, "guard_last_guest_phys": 0, "guard_vmxon_rc": 0, "guard_vmclear_rc": 0, "guard_vmptrld_rc": 0, "guard_vm_launch_rc": 0, "guard_vm_resume_rc": 0, "guard_vm_instruction_error": 0, "guard_fields_written": 0, "guard_fields_verified": 0, "guard_failed_field": 0, "guard_cr4_before": 0, "guard_cr4_after": 0, "guard_start_tick": 0, "guard_end_tick": 0, "guard_last_step": 0, "guard_flags": 0});
     let msr_defaults_a = json!({"msr_available": false, "msr_attempted": false, "msr_launched": false, "msr_running": false, "msr_success": false, "msr_stop_requested": false, "msr_stop_reason": 0, "msr_iterations": 0, "msr_target_iterations": 0, "msr_read_exits": 0, "msr_write_exits": 0, "msr_vmcall_exits": 0, "msr_exit_count": 0, "msr_exits_handled": 0, "msr_read_intercepted": false, "msr_write_intercepted": false, "msr_read_emulated": false, "msr_write_blocked": false, "msr_msr_unchanged": false, "msr_gpr_preserved": false, "msr_gpr_mismatch": false, "msr_policy_active": false, "msr_cleanup_ok": false, "msr_persistent_loop": false, "msr_auto_stopped": false, "msr_user_stopped": false, "msr_bitmap_ready": false, "msr_bitmap_unavailable": false, "msr_msr_mismatch": false, "msr_bitmap_pa": 0, "msr_index": 0, "msr_read_bitmap_byte": 0});
     let msr_defaults_b = json!({"msr_read_bitmap_mask": 0, "msr_write_bitmap_byte": 0, "msr_write_bitmap_mask": 0, "msr_feature_control_before": 0, "msr_feature_control_after": 0, "msr_emulated_value": 0, "msr_observed_rax": 0, "msr_observed_rdx": 0, "msr_write_attempt_eax": 0, "msr_write_attempt_edx": 0, "msr_gpr_checks": 0, "msr_gpr_mismatches": 0, "msr_first_exit_reason": 0, "msr_last_exit_reason": 0, "msr_reason_bitmap": 0, "msr_last_guest_rip": 0, "msr_last_qualification": 0, "msr_last_guest_linear": 0, "msr_last_guest_phys": 0, "msr_vmxon_rc": 0, "msr_vmclear_rc": 0, "msr_vmptrld_rc": 0, "msr_vm_launch_rc": 0, "msr_vm_resume_rc": 0, "msr_vm_instruction_error": 0, "msr_fields_written": 0, "msr_fields_verified": 0, "msr_failed_field": 0, "msr_cr4_before": 0, "msr_cr4_after": 0, "msr_start_tick": 0, "msr_end_tick": 0, "msr_last_step": 0, "msr_flags": 0});
+    let io_defaults_a = json!({"io_available": false, "io_attempted": false, "io_launched": false, "io_running": false, "io_success": false, "io_stop_requested": false, "io_stop_reason": 0, "io_iterations": 0, "io_target_iterations": 0, "io_read_exits": 0, "io_write_exits": 0, "io_vmcall_exits": 0, "io_exit_count": 0, "io_exits_handled": 0, "io_read_intercepted": false, "io_write_intercepted": false, "io_read_emulated": false, "io_write_blocked": false, "io_write_skipped": false, "io_port_match": false, "io_gpr_preserved": false, "io_gpr_mismatch": false, "io_policy_active": false, "io_cleanup_ok": false, "io_persistent_loop": false, "io_auto_stopped": false, "io_user_stopped": false, "io_bitmap_ready": false, "io_bitmap_unavailable": false, "io_io_mismatch": false, "io_bitmap_a_pa": 0, "io_bitmap_b_pa": 0, "io_port": 0, "io_bitmap_byte": 0, "io_bitmap_mask": 0});
+    let io_defaults_b = json!({"io_bitmap_byte_value": 0, "io_read_qualification": 0, "io_write_qualification": 0, "io_read_rax_before": 0, "io_read_rax_after": 0, "io_emulated_read": 0, "io_write_attempt_rax": 0, "io_observed_rax": 0, "io_observed_rbx": 0, "io_observed_rdx": 0, "io_write_blocked_count": 0, "io_gpr_checks": 0, "io_gpr_mismatches": 0, "io_first_exit_reason": 0, "io_last_exit_reason": 0, "io_reason_bitmap": 0, "io_last_guest_rip": 0, "io_last_qualification": 0, "io_vmxon_rc": 0, "io_vmclear_rc": 0, "io_vmptrld_rc": 0, "io_vm_launch_rc": 0, "io_vm_resume_rc": 0, "io_vm_instruction_error": 0, "io_fields_written": 0, "io_fields_verified": 0, "io_failed_field": 0, "io_cr4_before": 0, "io_cr4_after": 0, "io_start_tick": 0, "io_end_tick": 0, "io_last_step": 0, "io_flags": 0});
     if let Some(o) = out.as_object_mut() {
-        for defaults in [&persist_defaults_a, &persist_defaults_b, &protect_defaults_a, &protect_defaults_b, &guard_defaults_a, &guard_defaults_b, &msr_defaults_a, &msr_defaults_b] {
+        for defaults in [&persist_defaults_a, &persist_defaults_b, &protect_defaults_a, &protect_defaults_b, &guard_defaults_a, &guard_defaults_b, &msr_defaults_a, &msr_defaults_b, &io_defaults_a, &io_defaults_b] {
             if let Some(d) = defaults.as_object() {
                 for (k, v) in d {
                     o.insert(k.clone(), v.clone());
@@ -2134,6 +2291,94 @@ pub fn kernel_status() -> Value {
                         }));
                     }
                 }
+                // 阶段十三：读取最近一次 I/O 端口位图拦截自检结果。
+                if let Some(io) = read_io_raw() {
+                    let f = io.flags;
+                    if let Some(o) = out.as_object_mut() {
+                        o.insert("stage".into(), json!(io.stage));
+                        o.insert("mode".into(), json!("hvm-io-bitmap"));
+                        o.insert("io_available".into(), json!(true));
+                        o.insert("io_version".into(), json!(io.version));
+                        o.insert("io_stage".into(), json!(io.stage));
+                        o.insert("io_attempted".into(), json!(io.attempted != 0));
+                        o.insert("io_launched".into(), json!(io.launched != 0));
+                        o.insert("io_running".into(), json!(io.running != 0));
+                        o.insert("io_success".into(), json!(io.success != 0));
+                        o.insert("io_stop_requested".into(), json!(io.stop_requested != 0));
+                        o.insert("io_stop_reason".into(), json!(io.stop_reason));
+                        o.insert("io_iterations".into(), json!(io.iterations));
+                        o.insert("io_target_iterations".into(), json!(io.target_iterations));
+                        o.insert("io_read_exits".into(), json!(io.io_read_exits));
+                        o.insert("io_write_exits".into(), json!(io.io_write_exits));
+                        o.insert("io_vmcall_exits".into(), json!(io.vmcall_exits));
+                        o.insert("io_exit_count".into(), json!(io.exit_count));
+                        o.insert("io_exits_handled".into(), json!(io.exits_handled));
+                        o.insert("io_bitmap_a_pa".into(), json!(io.io_bitmap_a_pa));
+                        o.insert("io_bitmap_b_pa".into(), json!(io.io_bitmap_b_pa));
+                        o.insert("io_port".into(), json!(io.io_port));
+                        o.insert("io_bitmap_byte".into(), json!(io.bitmap_byte));
+                        o.insert("io_bitmap_mask".into(), json!(io.bitmap_mask));
+                        o.insert("io_bitmap_byte_value".into(), json!(io.bitmap_byte_value));
+                        o.insert("io_read_qualification".into(), json!(io.read_qualification));
+                        o.insert("io_write_qualification".into(), json!(io.write_qualification));
+                        o.insert("io_read_rax_before".into(), json!(io.read_rax_before));
+                        o.insert("io_read_rax_after".into(), json!(io.read_rax_after));
+                        o.insert("io_emulated_read".into(), json!(io.emulated_read));
+                        o.insert("io_write_attempt_rax".into(), json!(io.write_attempt_rax));
+                        o.insert("io_observed_rax".into(), json!(io.observed_rax));
+                        o.insert("io_observed_rbx".into(), json!(io.observed_rbx));
+                        o.insert("io_observed_rdx".into(), json!(io.observed_rdx));
+                        o.insert("io_write_blocked_count".into(), json!(io.write_blocked_count));
+                        o.insert("io_gpr_checks".into(), json!(io.gpr_checks));
+                        o.insert("io_gpr_mismatches".into(), json!(io.gpr_mismatches));
+                        o.insert("io_first_exit_reason".into(), json!(io.first_exit_reason));
+                        o.insert("io_last_exit_reason".into(), json!(io.last_exit_reason));
+                        o.insert("io_reason_bitmap".into(), json!(io.reason_bitmap));
+                        o.insert("io_last_guest_rip".into(), json!(io.last_guest_rip));
+                        o.insert("io_last_qualification".into(), json!(io.last_qualification));
+                        o.insert("io_vmxon_rc".into(), json!(io.vmxon_rc));
+                        o.insert("io_vmclear_rc".into(), json!(io.vmclear_rc));
+                        o.insert("io_vmptrld_rc".into(), json!(io.vmptrld_rc));
+                        o.insert("io_vm_launch_rc".into(), json!(io.vm_launch_rc));
+                        o.insert("io_vm_resume_rc".into(), json!(io.vm_resume_rc));
+                        o.insert("io_vm_instruction_error".into(), json!(io.vm_instruction_error));
+                        o.insert("io_fields_written".into(), json!(io.fields_written));
+                        o.insert("io_fields_verified".into(), json!(io.fields_verified));
+                        o.insert("io_failed_field".into(), json!(io.failed_field));
+                        o.insert("io_cr4_before".into(), json!(io.cr4_before));
+                        o.insert("io_cr4_after".into(), json!(io.cr4_after));
+                        o.insert("io_start_tick".into(), json!(io.start_tick));
+                        o.insert("io_end_tick".into(), json!(io.end_tick));
+                        o.insert("io_last_step".into(), json!(io.last_step));
+                        o.insert("io_flags".into(), json!(io.flags));
+                        o.insert("io_exit_io_read".into(), json!((f & QW_HVM_IO_F_EXIT_IO_READ) != 0));
+                        o.insert("io_exit_io_write".into(), json!((f & QW_HVM_IO_F_EXIT_IO_WRITE) != 0));
+                        o.insert("io_exit_vmcall".into(), json!((f & QW_HVM_IO_F_EXIT_VMCALL) != 0));
+                        o.insert("io_bitmap_ready".into(), json!((f & QW_HVM_IO_F_BITMAP_READY) != 0));
+                        o.insert("io_bitmap_unavailable".into(), json!((f & QW_HVM_IO_F_BITMAP_UNAVAILABLE) != 0));
+                        o.insert("io_read_intercepted".into(), json!((f & QW_HVM_IO_F_READ_INTERCEPTED) != 0));
+                        o.insert("io_write_intercepted".into(), json!((f & QW_HVM_IO_F_WRITE_INTERCEPTED) != 0));
+                        o.insert("io_read_emulated".into(), json!((f & QW_HVM_IO_F_READ_EMULATED) != 0));
+                        o.insert("io_write_blocked".into(), json!((f & QW_HVM_IO_F_WRITE_BLOCKED) != 0));
+                        o.insert("io_write_skipped".into(), json!((f & QW_HVM_IO_F_WRITE_SKIPPED) != 0));
+                        o.insert("io_port_match".into(), json!((f & QW_HVM_IO_F_PORT_MATCH) != 0));
+                        o.insert("io_gpr_preserved".into(), json!((f & QW_HVM_IO_F_GPR_PRESERVED) != 0));
+                        o.insert("io_gpr_mismatch".into(), json!((f & QW_HVM_IO_F_GPR_MISMATCH) != 0));
+                        o.insert("io_policy_active".into(), json!((f & QW_HVM_IO_F_POLICY_ACTIVE) != 0));
+                        o.insert("io_persistent_loop".into(), json!((f & QW_HVM_IO_F_PERSISTENT_LOOP) != 0));
+                        o.insert("io_auto_stopped".into(), json!((f & QW_HVM_IO_F_AUTO_STOPPED) != 0));
+                        o.insert("io_user_stopped".into(), json!((f & QW_HVM_IO_F_USER_STOPPED) != 0));
+                        o.insert("io_cleanup_ok".into(), json!((f & QW_HVM_IO_F_CLEANUP_OK) != 0));
+                        o.insert("io_io_mismatch".into(), json!((f & QW_HVM_IO_F_IO_MISMATCH) != 0));
+                        o.insert("note".into(), json!(if io.success != 0 {
+                            "HVM 驱动在线（阶段十三：I/O 端口位图拦截与 IN/OUT 仿真自检成功，端口 0x80 的 IN/OUT 均被拦截，IN 仿真返回 0x5A、OUT 跳过未执行，全部 GPR 保持，已清空位图位并 VMXOFF/恢复 CR4；仅专用线程驻留，未拦截系统进程）"
+                        } else if io.attempted != 0 {
+                            "HVM 驱动在线（阶段十三：I/O 位图拦截自检未成功，请查看 IN/OUT 退出、端口号、位图位、仿真值、写跳过与清理状态）"
+                        } else {
+                            "HVM 驱动在线（阶段十三：I/O 位图拦截自检入口就绪，尚未在真机触发）"
+                        }));
+                    }
+                }
             }
         }
     }
@@ -2178,9 +2423,9 @@ pub fn kernel_driver(action: &str) -> Result<Value, String> {
                 "installed": true,
                 "started": started,
                 "driver_file": file,
-                "stage": 12,
+                "stage": 13,
                 "note": if started {
-                    "HVM 驱动已加载（阶段十二：支持管理员显式触发的 MSR 位图拦截与 RDMSR/WRMSR 仿真自检；默认加载不执行 VMXON/VMLAUNCH）"
+                    "HVM 驱动已加载（阶段十三：支持管理员显式触发的 I/O 端口位图拦截与 IN/OUT 仿真自检；默认加载不执行 VMXON/VMLAUNCH）"
                 } else {
                     "HVM 能力探测驱动已登记为按需服务，但未能立即启动；请确认管理员权限与测试签名后手动 sc start QWGuardHvm"
                 },
@@ -2830,6 +3075,134 @@ pub fn kernel_driver(action: &str) -> Result<Value, String> {
             out["msr_unchanged"] = json!((f & QW_HVM_MS_F_MSR_UNCHANGED) != 0);
             out["gpr_preserved"] = json!((f & QW_HVM_MS_F_GPR_PRESERVED) != 0);
             out["cleanup_ok"] = json!((f & QW_HVM_MS_F_CLEANUP_OK) != 0);
+            out["note"] = json!(note);
+            Ok(out)
+        } else if action == "io" || action == "iobitmap" {
+            crate::security::require_admin("运行 HVM I/O 位图拦截自检")?;
+            let h = crate::kdrv::open_named("QWGuardHvm")?;
+            let mut magic: u64 = QW_HVM_IO_MAGIC;
+            let r = unsafe {
+                crate::kdrv::ioctl(
+                    h,
+                    QW_HVM_IOCTL_RUN_IO,
+                    &mut magic as *mut u64 as *mut core::ffi::c_void,
+                    8,
+                    std::ptr::null_mut(),
+                    0,
+                )
+            };
+            crate::kdrv::close(h);
+            r.map_err(|e| format!("运行 I/O 位图拦截自检失败：{e}"))?;
+            let io = read_io_raw().unwrap_or_default();
+            let f = io.flags;
+            let ok = io.success != 0;
+            let note = if ok {
+                format!(
+                    "I/O 位图拦截成功：{} 轮、IN {} 次、OUT {} 次、VMCALL {} 次；端口 0x{:x} 的 IN 仿真返回 0x{:x}，OUT 写 0x{:x} 被跳过，位图字节 {} 掩码 0x{:x}，全部 GPR 保持并清理（仅专用线程驻留，未拦截系统进程）",
+                    io.iterations, io.io_read_exits, io.io_write_exits, io.vmcall_exits,
+                    io.io_port, io.emulated_read, io.write_attempt_rax & 0xFF,
+                    io.bitmap_byte, io.bitmap_mask
+                )
+            } else if (f & QW_HVM_IO_F_NOT_READY) != 0 {
+                "I/O 位图拦截未执行：硬件/固件/客户机内存或 I/O 位图分配前提不满足".to_string()
+            } else if (f & QW_HVM_IO_F_BITMAP_UNAVAILABLE) != 0 {
+                "I/O 位图拦截未执行：CPU 未允许 Use I/O Bitmaps（主控 bit24）或位图位未生效".to_string()
+            } else if (f & QW_HVM_IO_F_VMXE_ALREADY_SET) != 0 {
+                "I/O 位图拦截未执行：CR4.VMXE 已为 1，拒绝干扰现有 hypervisor".to_string()
+            } else if (f & QW_HVM_IO_F_FAIL_VMLAUNCH) != 0 {
+                format!(
+                    "VMLAUNCH 返回失败：VM_INSTRUCTION_ERROR=0x{:x}，CR4 恢复={}",
+                    io.vm_instruction_error,
+                    if (f & QW_HVM_IO_F_CR4_RESTORED) != 0 { "是" } else { "否" }
+                )
+            } else if (f & QW_HVM_IO_F_IO_MISMATCH) != 0 {
+                format!(
+                    "I/O 拦截校验失败：端口/退出资格/客户机前置状态不符（IN {} 次、OUT {} 次、VMCALL {} 次，最后端口 0x{:x}）",
+                    io.io_read_exits, io.io_write_exits, io.vmcall_exits, io.io_port
+                )
+            } else if (f & QW_HVM_IO_F_GPR_MISMATCH) != 0 {
+                format!(
+                    "I/O 拦截自检失败：VMCALL 退出时客户机 GPR 校验不匹配 {} 次，已完成 {} 轮",
+                    io.gpr_mismatches, io.iterations
+                )
+            } else if (f & QW_HVM_IO_F_FAIL_VMRESUME) != 0 {
+                format!(
+                    "I/O 拦截循环中 VMRESUME 返回失败：RFLAGS=0x{:x}，VM_INSTRUCTION_ERROR=0x{:x}，已完成 {} 轮",
+                    io.vm_resume_rc, io.vm_instruction_error, io.iterations
+                )
+            } else if (f & QW_HVM_IO_F_TIMEOUT) != 0 {
+                format!(
+                    "I/O 位图拦截等待超时：当前 {} 轮、IN {} 次、OUT {} 次，清理={}",
+                    io.iterations, io.io_read_exits, io.io_write_exits,
+                    if (f & QW_HVM_IO_F_CLEANUP_OK) != 0 { "成功" } else { "未完成" }
+                )
+            } else {
+                format!(
+                    "I/O 位图拦截未成功：步骤 {}，flags=0x{:x}，轮次 {}/{}，IN {}，OUT {}，VMCALL {}，位图就绪={}，IN 仿真={}，OUT 跳过={}，清理={}",
+                    io.last_step, f, io.iterations, io.target_iterations,
+                    io.io_read_exits, io.io_write_exits, io.vmcall_exits,
+                    if (f & QW_HVM_IO_F_BITMAP_READY) != 0 { "是" } else { "否" },
+                    if (f & QW_HVM_IO_F_READ_EMULATED) != 0 { "是" } else { "否" },
+                    if (f & QW_HVM_IO_F_WRITE_SKIPPED) != 0 { "是" } else { "否" },
+                    if (f & QW_HVM_IO_F_CLEANUP_OK) != 0 { "成功" } else { "未完成" }
+                )
+            };
+            let mut out = json!({
+                "stage": io.stage,
+                "attempted": io.attempted != 0,
+                "running": io.running != 0,
+                "success": ok,
+                "stop_requested": io.stop_requested != 0,
+                "stop_reason": io.stop_reason,
+                "iterations": io.iterations,
+                "target_iterations": io.target_iterations,
+                "io_read_exits": io.io_read_exits,
+                "io_write_exits": io.io_write_exits,
+                "vmcall_exits": io.vmcall_exits,
+                "exit_count": io.exit_count,
+                "exits_handled": io.exits_handled,
+                "io_bitmap_a_pa": io.io_bitmap_a_pa,
+            });
+            out["io_bitmap_b_pa"] = json!(io.io_bitmap_b_pa);
+            out["io_port"] = json!(io.io_port);
+            out["bitmap_byte"] = json!(io.bitmap_byte);
+            out["bitmap_mask"] = json!(io.bitmap_mask);
+            out["bitmap_byte_value"] = json!(io.bitmap_byte_value);
+            out["read_qualification"] = json!(io.read_qualification);
+            out["write_qualification"] = json!(io.write_qualification);
+            out["read_rax_before"] = json!(io.read_rax_before);
+            out["read_rax_after"] = json!(io.read_rax_after);
+            out["emulated_read"] = json!(io.emulated_read);
+            out["write_attempt_rax"] = json!(io.write_attempt_rax);
+            out["observed_rax"] = json!(io.observed_rax);
+            out["observed_rbx"] = json!(io.observed_rbx);
+            out["observed_rdx"] = json!(io.observed_rdx);
+            out["write_blocked_count"] = json!(io.write_blocked_count);
+            out["gpr_checks"] = json!(io.gpr_checks);
+            out["gpr_mismatches"] = json!(io.gpr_mismatches);
+            out["cr4_before"] = json!(io.cr4_before);
+            out["cr4_after"] = json!(io.cr4_after);
+            out["vmxon_rc"] = json!(io.vmxon_rc);
+            out["vmclear_rc"] = json!(io.vmclear_rc);
+            out["vmptrld_rc"] = json!(io.vmptrld_rc);
+            out["vm_launch_rc"] = json!(io.vm_launch_rc);
+            out["vm_resume_rc"] = json!(io.vm_resume_rc);
+            out["vm_instruction_error"] = json!(io.vm_instruction_error);
+            out["fields_written"] = json!(io.fields_written);
+            out["fields_verified"] = json!(io.fields_verified);
+            out["failed_field"] = json!(io.failed_field);
+            out["last_step"] = json!(io.last_step);
+            out["flags"] = json!(f);
+            out["bitmap_ready"] = json!((f & QW_HVM_IO_F_BITMAP_READY) != 0);
+            out["read_intercepted"] = json!((f & QW_HVM_IO_F_READ_INTERCEPTED) != 0);
+            out["write_intercepted"] = json!((f & QW_HVM_IO_F_WRITE_INTERCEPTED) != 0);
+            out["read_emulated"] = json!((f & QW_HVM_IO_F_READ_EMULATED) != 0);
+            out["write_blocked"] = json!((f & QW_HVM_IO_F_WRITE_BLOCKED) != 0);
+            out["write_skipped"] = json!((f & QW_HVM_IO_F_WRITE_SKIPPED) != 0);
+            out["port_match"] = json!((f & QW_HVM_IO_F_PORT_MATCH) != 0);
+            out["gpr_preserved"] = json!((f & QW_HVM_IO_F_GPR_PRESERVED) != 0);
+            out["cleanup_ok"] = json!((f & QW_HVM_IO_F_CLEANUP_OK) != 0);
+            out["io_mismatch"] = json!((f & QW_HVM_IO_F_IO_MISMATCH) != 0);
             out["note"] = json!(note);
             Ok(out)
         } else if action == "status" {
