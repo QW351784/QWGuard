@@ -4007,7 +4007,7 @@ class _ToolsPageState extends State<ToolsPage> {
     (I18n.t('文件保护（内核 HIPS）'), Icons.folder_special_rounded, I18n.t('Minifilter 驱动拦截文档目录的写入/删除/重命名'), I18n.t('网络与安全')),
     (I18n.t('内核 WFP 拦截驱动'), Icons.lan_rounded, I18n.t('内核 WFP 呼出驱动按 IPv4 黑名单拦截出站连接'), I18n.t('网络与安全')),
     (I18n.t('ELAM 早期启动防护'), Icons.verified_user_rounded, I18n.t('boot 阶段回调分类启动驱动，标记临时目录镜像'), I18n.t('网络与安全')),
-    (I18n.t('HVM 内核能力探测（阶段十）'), Icons.memory_rounded, I18n.t('预构建 VMXON/VMCS 与 EPT 恒等映射；支持单核 VMCS 状态自检、受控 VMLAUNCH、受控 VM-exit 分发、持久根模式循环分发，以及完整 GPR 保存/恢复、CPUID 仿真隐藏 hypervisor 位与保护策略分发（16 轮自动清理）'), I18n.t('网络与安全')),
+    (I18n.t('HVM 内核能力探测（阶段十一）'), Icons.memory_rounded, I18n.t('预构建 VMXON/VMCS 与 EPT 恒等映射；支持单核 VMCS 状态自检、受控 VMLAUNCH、VM-exit 分发、持久根模式循环、GPR 保存/恢复与 CPUID 仿真隐藏 hypervisor 位，并新增 EPT 4KB 拆分写保护守卫（INVEPT 刷新、EPT violation 拦截写、校验数据与 GPR、恢复大页，16 轮自动清理）'), I18n.t('网络与安全')),
     (I18n.t('注册表清理'), Icons.settings_rounded, I18n.t('清无效项，动手前先备份'), I18n.t('磁盘与文件')),
     (I18n.t('网络连接详情'), Icons.lan_rounded, I18n.t('查看本机 TCP/UDP 端口占用与对应进程'), I18n.t('网络与安全')),
     (I18n.t('网络诊断'), Icons.wifi_rounded, I18n.t('测连通性、看端口占用'), I18n.t('网络与安全')),
@@ -4148,7 +4148,7 @@ class _ToolsPageState extends State<ToolsPage> {
       case final _c when _c == I18n.t('ELAM 早期启动防护'):
         await _elamPanel(context);
         break;
-      case final _c when _c == I18n.t('HVM 内核能力探测（阶段十）'):
+      case final _c when _c == I18n.t('HVM 内核能力探测（阶段十一）'):
         await _hvmProbePanel(context);
         break;
       case final _c when _c == I18n.t('环境自检'):
@@ -6088,10 +6088,27 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
             'cleanup': d['protect_cleanup_ok'] == true ? I18n.t('是') : I18n.t('否'),
           })
         : '';
+    final guardAvailable = d['guard_available'] == true;
+    final gdAttempted = d['guard_attempted'] == true;
+    final gdOk = d['guard_success'] == true;
+    final gdState = gdOk ? I18n.t('成功') : (gdAttempted ? I18n.t('失败') : I18n.t('尚未运行'));
+    final gdLine = guardAvailable
+        ? I18n.ts('EPT 守卫自检：{state}｜轮次 {iter}/{target}｜EPT 违规 {ept}｜VMCALL {vmcall}｜写拦截 {blocked}｜数据完整 {intact}｜EPT 已恢复 {restored}｜清理 {cleanup}', {
+            'state': gdState,
+            'iter': '${(d['guard_iterations'] as num?)?.toInt() ?? 0}',
+            'target': '${(d['guard_target_iterations'] as num?)?.toInt() ?? 0}',
+            'ept': '${(d['guard_ept_violations'] as num?)?.toInt() ?? 0}',
+            'vmcall': '${(d['guard_vmcall_exits'] as num?)?.toInt() ?? 0}',
+            'blocked': d['guard_write_blocked'] == true ? I18n.t('是') : I18n.t('否'),
+            'intact': d['guard_guard_intact'] == true ? I18n.t('是') : I18n.t('否'),
+            'restored': d['guard_ept_restored'] == true ? I18n.t('是') : I18n.t('否'),
+            'cleanup': d['guard_cleanup_ok'] == true ? I18n.t('是') : I18n.t('否'),
+          })
+        : '';
     final act = await showDialog<String>(
       context: context,
       builder: (ctx) => SimpleDialog(
-        title: Text(I18n.t('HVM 内核能力探测（阶段十）'), style: TextStyle(fontSize: 16)),
+        title: Text(I18n.t('HVM 内核能力探测（阶段十一）'), style: TextStyle(fontSize: 16)),
         children: [
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
@@ -6110,7 +6127,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
                       'vpid': '${d['vpid_allowed'] == true ? I18n.t('支持') : I18n.t('不支持')}',
                       'mb': '${d['ept_2mb'] == true ? I18n.t('支持') : I18n.t('不支持')}',
                       'gb': '${d['ept_1gb'] == true ? I18n.t('支持') : I18n.t('不支持')}',
-                    }) + (planLine.isEmpty ? '' : '\n$planLine') + (stLine.isEmpty ? '' : '\n$stLine') + (lnLine.isEmpty ? '' : '\n$lnLine') + (dpLine.isEmpty ? '' : '\n$dpLine') + (psLine.isEmpty ? '' : '\n$psLine') + (prLine.isEmpty ? '' : '\n$prLine')
+                    }) + (planLine.isEmpty ? '' : '\n$planLine') + (stLine.isEmpty ? '' : '\n$stLine') + (lnLine.isEmpty ? '' : '\n$lnLine') + (dpLine.isEmpty ? '' : '\n$dpLine') + (psLine.isEmpty ? '' : '\n$psLine') + (prLine.isEmpty ? '' : '\n$prLine') + (gdLine.isEmpty ? '' : '\n$gdLine')
                   : '${installed ? I18n.t('HVM 能力探测驱动文件已安装，等待加载。') : I18n.t('HVM 能力探测驱动未安装。')}\n${d['note'] ?? ''}',
               style: TextStyle(fontSize: 12, color: Theme.of(ctx).hintColor),
             ),
@@ -6125,6 +6142,8 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
             SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'persist'), child: Text(I18n.t('运行持久 VMX 根模式自检（单核，循环 CPUID/VMCALL/HLT 并 VMRESUME）'))),
           if (protectAvailable)
             SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'protect'), child: Text(I18n.t('运行保护策略与 CPUID 仿真自检（隐藏 hypervisor 位、校验全部 GPR 跨退出保持）'))),
+          if (guardAvailable)
+            SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'guard'), child: Text(I18n.t('运行 EPT 写保护守卫自检（拆 2MB 大页并清 W 位，验证写被拦截、数据未变、GPR 保持）'))),
           SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'install'), child: Text(I18n.t('安装/加载 HVM 能力探测驱动'))),
           SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'uninstall'), child: Text(I18n.t('卸载 HVM 能力探测驱动'))),
           SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'cancel'), child: Text(I18n.t('取消'))),
@@ -6202,9 +6221,23 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       );
       if (confirm != true || !context.mounted) return;
     }
+    if (act == 'guard') {
+      final confirm = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(I18n.t('确认运行 EPT 写保护守卫自检'), style: TextStyle(fontSize: 16)),
+          content: Text(I18n.t('将在当前 CPU 真实执行 VMXON/VMPTRLD/VMLAUNCH，并把客户机数据页所在 2MB EPT 大页拆为 4KB 页表、清除目标页写位后经 INVEPT 刷新；客户机每轮尝试写入该页触发 EPT violation，处理函数核验写访问与地址后跳过写指令，再以 VMCALL 校验全部 15 个客户机 GPR 及哨兵数据未变，完成 16 轮后恢复 EPT 大页项并再次 INVEPT，最后 VMCLEAR/VMXOFF、恢复 CR4；仅在该专用线程内短暂驻留根模式，不拦截系统进程，仅建议在支持 VT-x 且在 BIOS 开启 VT-x/EPT 的真机由管理员执行。'), style: TextStyle(fontSize: 12)),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(I18n.t('取消'))),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(I18n.t('确定'))),
+          ],
+        ),
+      );
+      if (confirm != true || !context.mounted) return;
+    }
     final r = await Native.hvmDriverAsync(act);
     if (!context.mounted) return;
-    _toolsAlert(context, Icons.memory_rounded, I18n.t('HVM 内核能力探测（阶段十）'), r['message']?.toString() ?? I18n.t('操作完成'));
+    _toolsAlert(context, Icons.memory_rounded, I18n.t('HVM 内核能力探测（阶段十一）'), r['message']?.toString() ?? I18n.t('操作完成'));
   }
 
   Future<void> _netBlock(BuildContext context) async {
