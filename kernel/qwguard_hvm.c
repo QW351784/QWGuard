@@ -271,6 +271,7 @@ typedef struct _QW_HVM_PERSIST {
     ULONGLONG Version;              // 0x00090000
     ULONGLONG Stage;                // 9
     ULONGLONG Attempted;
+    ULONGLONG Launched;             // 已成功进入客户机并收到首次 VM-exit
     ULONGLONG Running;              // 专用线程处于客户机/退出分发循环中
     ULONGLONG Success;              // 达到目标轮次、多原因退出全部分发且清理成功
     ULONGLONG StopRequested;        // 外部 STOP IOCTL 或自动达到轮次上限
@@ -306,7 +307,7 @@ typedef struct _QW_HVM_PERSIST {
     ULONGLONG EndTick;
     ULONGLONG LastStep;             // 1=状态捕获,2=VMXON,3=VMCLEAR/VMPTRLD,4=VMCS写入校验,5=VMLAUNCH,6=持久分发循环,8=停止清理完成
     ULONGLONG Flags;
-    ULONGLONG Reserved[2];
+    ULONGLONG Reserved;
 } QW_HVM_PERSIST;
 
 // 阶段九 flags 位定义：与阶段七/八共用清理位（2/3/7）。

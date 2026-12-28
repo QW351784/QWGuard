@@ -519,6 +519,7 @@ struct QwHvmPersist {
     version: u64,
     stage: u64,
     attempted: u64,
+    launched: u64,
     running: u64,
     success: u64,
     stop_requested: u64,
@@ -554,7 +555,7 @@ struct QwHvmPersist {
     end_tick: u64,
     last_step: u64,
     flags: u64,
-    reserved: [u64; 2],
+    reserved: u64,
 }
 
 #[cfg(windows)]
@@ -978,6 +979,7 @@ pub fn kernel_status() -> Value {
     let persist_defaults_a = json!({
         "persist_available": false,
         "persist_attempted": false,
+        "persist_launched": false,
         "persist_running": false,
         "persist_success": false,
         "persist_stop_requested": false,
@@ -1330,6 +1332,7 @@ pub fn kernel_status() -> Value {
                         o.insert("stage".into(), json!(ps.stage));
                         o.insert("persist_available".into(), json!(true));
                         o.insert("persist_attempted".into(), json!(ps.attempted != 0));
+                        o.insert("persist_launched".into(), json!(ps.launched != 0));
                         o.insert("persist_running".into(), json!(ps.running != 0));
                         o.insert("persist_success".into(), json!(ps.success != 0));
                         o.insert("persist_stop_requested".into(), json!(ps.stop_requested != 0));
