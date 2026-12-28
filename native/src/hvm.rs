@@ -207,9 +207,11 @@ pub fn configure(_req: &str) -> Result<Value, String> {
 // 持久 VMX 根模式循环分发 + 阶段十完整客户机 GPR 保存/恢复、CPUID 仿真（隐藏
 // hypervisor 位、自有 0x40000000/0x40000001 签名、阻断未知 hypervisor leaf）与保护
 // 策略分发 + 阶段十一 EPT 4KB 拆分写保护守卫（INVEPT 刷新、EPT violation 写拦截、
-// 跳过写指令、GPR 与哨兵数据校验、恢复 EPT 大页）。默认加载不执行 VMXON/VMLAUNCH，
-// 不全局驻留根模式；结构体必须与内核一致：CAPS=64B，DETAILS=192B，PLAN=200B，
-// SELFTEST=240B，LAUNCH=208B，DISPATCH=256B，PERSIST=320B，PROTECT=384B，GUARD=432B。
+// 跳过写指令、GPR 与哨兵数据校验、恢复 EPT 大页）+ 阶段十二 MSR 位图拦截与
+// RDMSR/WRMSR 仿真（拦截 IA32_FEATURE_CONTROL，屏蔽 VMX 能力并阻断写入）。默认加载
+// 不执行 VMXON/VMLAUNCH，不全局驻留根模式；结构体必须与内核一致：CAPS=64B，
+// DETAILS=192B，PLAN=200B，SELFTEST=240B，LAUNCH=208B，DISPATCH=256B，
+// PERSIST=320B，PROTECT=384B，GUARD=432B，MSR=432B。
 #[cfg(windows)]
 const QW_HVM_IOCTL_GET_CAPS: u32 = 0x0022_6140;
 #[cfg(windows)]
@@ -258,6 +260,14 @@ const QW_HVM_IOCTL_RUN_GUARD: u32 = 0x0022_A180;
 const QW_HVM_IOCTL_STOP_GUARD: u32 = 0x0022_A184;
 #[cfg(windows)]
 const QW_HVM_GUARD_MAGIC: u64 = 0x3144_5241_5547_5751;
+#[cfg(windows)]
+const QW_HVM_IOCTL_GET_MSR: u32 = 0x0022_6188;
+#[cfg(windows)]
+const QW_HVM_IOCTL_RUN_MSR: u32 = 0x0022_A18C;
+#[cfg(windows)]
+const QW_HVM_IOCTL_STOP_MSR: u32 = 0x0022_A190;
+#[cfg(windows)]
+const QW_HVM_MSR_MAGIC: u64 = 0x5157_4D53_5248_5954;
 
 #[cfg(windows)]
 const QW_HVM_F_VMX_MSR_VALID: u64 = 1 << 0;
@@ -646,6 +656,68 @@ const QW_HVM_GD_F_EPT_RESTORED: u64 = 1 << 28;
 const QW_HVM_GD_F_EPT_RESTORE_FAILED: u64 = 1 << 29;
 #[cfg(windows)]
 const QW_HVM_GD_F_EPT_SPLIT_FAILED: u64 = 1 << 30;
+#[cfg(windows)]
+const QW_HVM_MS_F_LAUNCHED: u64 = 1 << 0;
+#[cfg(windows)]
+const QW_HVM_MS_F_EXIT_MSR_READ: u64 = 1 << 1;
+#[cfg(windows)]
+const QW_HVM_MS_F_VMXOFF_DONE: u64 = 1 << 2;
+#[cfg(windows)]
+const QW_HVM_MS_F_CR4_RESTORED: u64 = 1 << 3;
+#[cfg(windows)]
+const QW_HVM_MS_F_NOT_READY: u64 = 1 << 4;
+#[cfg(windows)]
+const QW_HVM_MS_F_VMXE_ALREADY_SET: u64 = 1 << 5;
+#[cfg(windows)]
+const QW_HVM_MS_F_THREAD_FAILED: u64 = 1 << 6;
+#[cfg(windows)]
+const QW_HVM_MS_F_CLEANUP_OK: u64 = 1 << 7;
+#[cfg(windows)]
+const QW_HVM_MS_F_EXIT_MSR_WRITE: u64 = 1 << 8;
+#[cfg(windows)]
+const QW_HVM_MS_F_EXIT_VMCALL: u64 = 1 << 9;
+#[cfg(windows)]
+const QW_HVM_MS_F_EXCEPTION_EXIT: u64 = 1 << 10;
+#[cfg(windows)]
+const QW_HVM_MS_F_FAIL_VMLAUNCH: u64 = 1 << 11;
+#[cfg(windows)]
+const QW_HVM_MS_F_FAIL_VMRESUME: u64 = 1 << 12;
+#[cfg(windows)]
+const QW_HVM_MS_F_TIMEOUT: u64 = 1 << 13;
+#[cfg(windows)]
+const QW_HVM_MS_F_ENTRY_FAILURE: u64 = 1 << 14;
+#[cfg(windows)]
+const QW_HVM_MS_F_UNEXPECTED_EXIT: u64 = 1 << 15;
+#[cfg(windows)]
+const QW_HVM_MS_F_VMCS_FAULT: u64 = 1 << 16;
+#[cfg(windows)]
+const QW_HVM_MS_F_BITMAP_READY: u64 = 1 << 17;
+#[cfg(windows)]
+const QW_HVM_MS_F_BITMAP_UNAVAILABLE: u64 = 1 << 18;
+#[cfg(windows)]
+const QW_HVM_MS_F_READ_INTERCEPTED: u64 = 1 << 19;
+#[cfg(windows)]
+const QW_HVM_MS_F_WRITE_INTERCEPTED: u64 = 1 << 20;
+#[cfg(windows)]
+const QW_HVM_MS_F_READ_EMULATED: u64 = 1 << 21;
+#[cfg(windows)]
+const QW_HVM_MS_F_WRITE_BLOCKED: u64 = 1 << 22;
+#[cfg(windows)]
+const QW_HVM_MS_F_MSR_UNCHANGED: u64 = 1 << 23;
+#[cfg(windows)]
+const QW_HVM_MS_F_GPR_PRESERVED: u64 = 1 << 24;
+#[cfg(windows)]
+const QW_HVM_MS_F_GPR_MISMATCH: u64 = 1 << 25;
+#[cfg(windows)]
+const QW_HVM_MS_F_POLICY_ACTIVE: u64 = 1 << 26;
+#[cfg(windows)]
+const QW_HVM_MS_F_PERSISTENT_LOOP: u64 = 1 << 27;
+#[cfg(windows)]
+const QW_HVM_MS_F_AUTO_STOPPED: u64 = 1 << 28;
+#[cfg(windows)]
+const QW_HVM_MS_F_USER_STOPPED: u64 = 1 << 29;
+#[cfg(windows)]
+const QW_HVM_MS_F_MSR_MISMATCH: u64 = 1 << 30;
 
 #[cfg(windows)]
 #[repr(C)]
@@ -705,6 +777,66 @@ struct QwHvmGuard {
     reserved1: u64,
     reserved2: u64,
     reserved3: u64,
+}
+
+#[cfg(windows)]
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct QwHvmMsr {
+    version: u64,
+    stage: u64,
+    attempted: u64,
+    launched: u64,
+    running: u64,
+    success: u64,
+    stop_requested: u64,
+    stop_reason: u64,
+    iterations: u64,
+    target_iterations: u64,
+    msr_read_exits: u64,
+    msr_write_exits: u64,
+    vmcall_exits: u64,
+    exit_count: u64,
+    exits_handled: u64,
+    msr_bitmap_pa: u64,
+    msr_index: u64,
+    read_bitmap_byte: u64,
+    read_bitmap_mask: u64,
+    write_bitmap_byte: u64,
+    write_bitmap_mask: u64,
+    feature_control_before: u64,
+    feature_control_after: u64,
+    emulated_value: u64,
+    observed_rax: u64,
+    observed_rdx: u64,
+    write_attempt_eax: u64,
+    write_attempt_edx: u64,
+    gpr_checks: u64,
+    gpr_mismatches: u64,
+    first_exit_reason: u64,
+    last_exit_reason: u64,
+    reason_bitmap: u64,
+    last_guest_rip: u64,
+    last_qualification: u64,
+    last_guest_linear: u64,
+    last_guest_phys: u64,
+    vmxon_rc: u64,
+    vmclear_rc: u64,
+    vmptrld_rc: u64,
+    vm_launch_rc: u64,
+    vm_resume_rc: u64,
+    vm_instruction_error: u64,
+    fields_written: u64,
+    fields_verified: u64,
+    failed_field: u64,
+    cr4_before: u64,
+    cr4_after: u64,
+    start_tick: u64,
+    end_tick: u64,
+    last_step: u64,
+    flags: u64,
+    reserved0: u64,
+    reserved1: u64,
 }
 
 #[cfg(windows)]
@@ -1063,6 +1195,28 @@ fn read_guard_raw() -> Option<QwHvmGuard> {
     None
 }
 
+#[cfg(windows)]
+fn read_msr_raw() -> Option<QwHvmMsr> {
+    if let Ok(h) = crate::kdrv::open_named("QWGuardHvm") {
+        let mut md = QwHvmMsr::default();
+        let r = unsafe {
+            crate::kdrv::ioctl(
+                h,
+                QW_HVM_IOCTL_GET_MSR,
+                std::ptr::null_mut(),
+                0,
+                &mut md as *mut QwHvmMsr as *mut core::ffi::c_void,
+                std::mem::size_of::<QwHvmMsr>() as u32,
+            )
+        };
+        crate::kdrv::close(h);
+        if r.is_ok() {
+            return Some(md);
+        }
+    }
+    None
+}
+
 pub fn kernel_status() -> Value {
     let file = kernel_driver_path();
     let installed = std::path::Path::new(&file).exists();
@@ -1070,8 +1224,8 @@ pub fn kernel_status() -> Value {
         "available": false,
         "file_installed": installed,
         "driver_file": file,
-        "stage": 11,
-        "mode": "hvm-ept-guard",
+        "stage": 12,
+        "mode": "hvm-msr-intercept",
         "vendor": 0,
         "vendor_name": "",
         "hypervisor_present": false,
@@ -1380,8 +1534,10 @@ pub fn kernel_status() -> Value {
     });
     let guard_defaults_a = json!({"guard_available": false, "guard_attempted": false, "guard_launched": false, "guard_running": false, "guard_success": false, "guard_stop_requested": false, "guard_stop_reason": 0, "guard_iterations": 0, "guard_target_iterations": 0, "guard_ept_violations": 0, "guard_vmcall_exits": 0, "guard_exit_count": 0, "guard_exits_handled": 0, "guard_write_blocked": false, "guard_guard_intact": false, "guard_gpr_preserved": false, "guard_gpr_mismatch": false, "guard_guard_corrupt": false, "guard_policy_active": false, "guard_cleanup_ok": false, "guard_persistent_loop": false, "guard_auto_stopped": false, "guard_user_stopped": false, "guard_ept_restored": false, "guard_ept_split_ok": false, "guard_invept_done": false, "guard_invept_unavailable": false, "guard_ept_split_failed": false, "guard_ept_restore_failed": false, "guard_guard_page_gpa": 0, "guard_guard_base_2m": 0, "guard_guard_pd_index": 0});
     let guard_defaults_b = json!({"guard_guard_pte_index": 0, "guard_ept_pde_before": 0, "guard_ept_pde_after": 0, "guard_ept_pte_before": 0, "guard_ept_pte_after": 0, "guard_ept_pte_read_back": 0, "guard_guard_initial": 0, "guard_guard_before_violation": 0, "guard_guard_final": 0, "guard_gpr_checks": 0, "guard_gpr_mismatches": 0, "guard_first_exit_reason": 0, "guard_last_exit_reason": 0, "guard_reason_bitmap": 0, "guard_last_guest_rip": 0, "guard_last_qualification": 0, "guard_last_guest_linear": 0, "guard_last_guest_phys": 0, "guard_vmxon_rc": 0, "guard_vmclear_rc": 0, "guard_vmptrld_rc": 0, "guard_vm_launch_rc": 0, "guard_vm_resume_rc": 0, "guard_vm_instruction_error": 0, "guard_fields_written": 0, "guard_fields_verified": 0, "guard_failed_field": 0, "guard_cr4_before": 0, "guard_cr4_after": 0, "guard_start_tick": 0, "guard_end_tick": 0, "guard_last_step": 0, "guard_flags": 0});
+    let msr_defaults_a = json!({"msr_available": false, "msr_attempted": false, "msr_launched": false, "msr_running": false, "msr_success": false, "msr_stop_requested": false, "msr_stop_reason": 0, "msr_iterations": 0, "msr_target_iterations": 0, "msr_read_exits": 0, "msr_write_exits": 0, "msr_vmcall_exits": 0, "msr_exit_count": 0, "msr_exits_handled": 0, "msr_read_intercepted": false, "msr_write_intercepted": false, "msr_read_emulated": false, "msr_write_blocked": false, "msr_msr_unchanged": false, "msr_gpr_preserved": false, "msr_gpr_mismatch": false, "msr_policy_active": false, "msr_cleanup_ok": false, "msr_persistent_loop": false, "msr_auto_stopped": false, "msr_user_stopped": false, "msr_bitmap_ready": false, "msr_bitmap_unavailable": false, "msr_msr_mismatch": false, "msr_bitmap_pa": 0, "msr_index": 0, "msr_read_bitmap_byte": 0});
+    let msr_defaults_b = json!({"msr_read_bitmap_mask": 0, "msr_write_bitmap_byte": 0, "msr_write_bitmap_mask": 0, "msr_feature_control_before": 0, "msr_feature_control_after": 0, "msr_emulated_value": 0, "msr_observed_rax": 0, "msr_observed_rdx": 0, "msr_write_attempt_eax": 0, "msr_write_attempt_edx": 0, "msr_gpr_checks": 0, "msr_gpr_mismatches": 0, "msr_first_exit_reason": 0, "msr_last_exit_reason": 0, "msr_reason_bitmap": 0, "msr_last_guest_rip": 0, "msr_last_qualification": 0, "msr_last_guest_linear": 0, "msr_last_guest_phys": 0, "msr_vmxon_rc": 0, "msr_vmclear_rc": 0, "msr_vmptrld_rc": 0, "msr_vm_launch_rc": 0, "msr_vm_resume_rc": 0, "msr_vm_instruction_error": 0, "msr_fields_written": 0, "msr_fields_verified": 0, "msr_failed_field": 0, "msr_cr4_before": 0, "msr_cr4_after": 0, "msr_start_tick": 0, "msr_end_tick": 0, "msr_last_step": 0, "msr_flags": 0});
     if let Some(o) = out.as_object_mut() {
-        for defaults in [&persist_defaults_a, &persist_defaults_b, &protect_defaults_a, &protect_defaults_b, &guard_defaults_a, &guard_defaults_b] {
+        for defaults in [&persist_defaults_a, &persist_defaults_b, &protect_defaults_a, &protect_defaults_b, &guard_defaults_a, &guard_defaults_b, &msr_defaults_a, &msr_defaults_b] {
             if let Some(d) = defaults.as_object() {
                 for (k, v) in d {
                     o.insert(k.clone(), v.clone());
@@ -1892,6 +2048,92 @@ pub fn kernel_status() -> Value {
                         }));
                     }
                 }
+                // 阶段十二：读取最近一次 MSR 位图拦截自检结果。
+                if let Some(md) = read_msr_raw() {
+                    let f = md.flags;
+                    if let Some(o) = out.as_object_mut() {
+                        o.insert("stage".into(), json!(md.stage));
+                        o.insert("mode".into(), json!("hvm-msr-intercept"));
+                        o.insert("msr_available".into(), json!(true));
+                        o.insert("msr_version".into(), json!(md.version));
+                        o.insert("msr_stage".into(), json!(md.stage));
+                        o.insert("msr_attempted".into(), json!(md.attempted != 0));
+                        o.insert("msr_launched".into(), json!(md.launched != 0));
+                        o.insert("msr_running".into(), json!(md.running != 0));
+                        o.insert("msr_success".into(), json!(md.success != 0));
+                        o.insert("msr_stop_requested".into(), json!(md.stop_requested != 0));
+                        o.insert("msr_stop_reason".into(), json!(md.stop_reason));
+                        o.insert("msr_iterations".into(), json!(md.iterations));
+                        o.insert("msr_target_iterations".into(), json!(md.target_iterations));
+                        o.insert("msr_read_exits".into(), json!(md.msr_read_exits));
+                        o.insert("msr_write_exits".into(), json!(md.msr_write_exits));
+                        o.insert("msr_vmcall_exits".into(), json!(md.vmcall_exits));
+                        o.insert("msr_exit_count".into(), json!(md.exit_count));
+                        o.insert("msr_exits_handled".into(), json!(md.exits_handled));
+                        o.insert("msr_bitmap_pa".into(), json!(md.msr_bitmap_pa));
+                        o.insert("msr_index".into(), json!(md.msr_index));
+                        o.insert("msr_read_bitmap_byte".into(), json!(md.read_bitmap_byte));
+                        o.insert("msr_read_bitmap_mask".into(), json!(md.read_bitmap_mask));
+                        o.insert("msr_write_bitmap_byte".into(), json!(md.write_bitmap_byte));
+                        o.insert("msr_write_bitmap_mask".into(), json!(md.write_bitmap_mask));
+                        o.insert("msr_feature_control_before".into(), json!(md.feature_control_before));
+                        o.insert("msr_feature_control_after".into(), json!(md.feature_control_after));
+                        o.insert("msr_emulated_value".into(), json!(md.emulated_value));
+                        o.insert("msr_observed_rax".into(), json!(md.observed_rax));
+                        o.insert("msr_observed_rdx".into(), json!(md.observed_rdx));
+                        o.insert("msr_write_attempt_eax".into(), json!(md.write_attempt_eax));
+                        o.insert("msr_write_attempt_edx".into(), json!(md.write_attempt_edx));
+                        o.insert("msr_gpr_checks".into(), json!(md.gpr_checks));
+                        o.insert("msr_gpr_mismatches".into(), json!(md.gpr_mismatches));
+                        o.insert("msr_first_exit_reason".into(), json!(md.first_exit_reason));
+                        o.insert("msr_last_exit_reason".into(), json!(md.last_exit_reason));
+                        o.insert("msr_reason_bitmap".into(), json!(md.reason_bitmap));
+                        o.insert("msr_last_guest_rip".into(), json!(md.last_guest_rip));
+                        o.insert("msr_last_qualification".into(), json!(md.last_qualification));
+                        o.insert("msr_last_guest_linear".into(), json!(md.last_guest_linear));
+                        o.insert("msr_last_guest_phys".into(), json!(md.last_guest_phys));
+                        o.insert("msr_vmxon_rc".into(), json!(md.vmxon_rc));
+                        o.insert("msr_vmclear_rc".into(), json!(md.vmclear_rc));
+                        o.insert("msr_vmptrld_rc".into(), json!(md.vmptrld_rc));
+                        o.insert("msr_vm_launch_rc".into(), json!(md.vm_launch_rc));
+                        o.insert("msr_vm_resume_rc".into(), json!(md.vm_resume_rc));
+                        o.insert("msr_vm_instruction_error".into(), json!(md.vm_instruction_error));
+                        o.insert("msr_fields_written".into(), json!(md.fields_written));
+                        o.insert("msr_fields_verified".into(), json!(md.fields_verified));
+                        o.insert("msr_failed_field".into(), json!(md.failed_field));
+                        o.insert("msr_cr4_before".into(), json!(md.cr4_before));
+                        o.insert("msr_cr4_after".into(), json!(md.cr4_after));
+                        o.insert("msr_start_tick".into(), json!(md.start_tick));
+                        o.insert("msr_end_tick".into(), json!(md.end_tick));
+                        o.insert("msr_last_step".into(), json!(md.last_step));
+                        o.insert("msr_flags".into(), json!(md.flags));
+                        o.insert("msr_exit_msr_read".into(), json!((f & QW_HVM_MS_F_EXIT_MSR_READ) != 0));
+                        o.insert("msr_exit_msr_write".into(), json!((f & QW_HVM_MS_F_EXIT_MSR_WRITE) != 0));
+                        o.insert("msr_exit_vmcall".into(), json!((f & QW_HVM_MS_F_EXIT_VMCALL) != 0));
+                        o.insert("msr_bitmap_ready".into(), json!((f & QW_HVM_MS_F_BITMAP_READY) != 0));
+                        o.insert("msr_bitmap_unavailable".into(), json!((f & QW_HVM_MS_F_BITMAP_UNAVAILABLE) != 0));
+                        o.insert("msr_read_intercepted".into(), json!((f & QW_HVM_MS_F_READ_INTERCEPTED) != 0));
+                        o.insert("msr_write_intercepted".into(), json!((f & QW_HVM_MS_F_WRITE_INTERCEPTED) != 0));
+                        o.insert("msr_read_emulated".into(), json!((f & QW_HVM_MS_F_READ_EMULATED) != 0));
+                        o.insert("msr_write_blocked".into(), json!((f & QW_HVM_MS_F_WRITE_BLOCKED) != 0));
+                        o.insert("msr_msr_unchanged".into(), json!((f & QW_HVM_MS_F_MSR_UNCHANGED) != 0));
+                        o.insert("msr_gpr_preserved".into(), json!((f & QW_HVM_MS_F_GPR_PRESERVED) != 0));
+                        o.insert("msr_gpr_mismatch".into(), json!((f & QW_HVM_MS_F_GPR_MISMATCH) != 0));
+                        o.insert("msr_policy_active".into(), json!((f & QW_HVM_MS_F_POLICY_ACTIVE) != 0));
+                        o.insert("msr_persistent_loop".into(), json!((f & QW_HVM_MS_F_PERSISTENT_LOOP) != 0));
+                        o.insert("msr_auto_stopped".into(), json!((f & QW_HVM_MS_F_AUTO_STOPPED) != 0));
+                        o.insert("msr_user_stopped".into(), json!((f & QW_HVM_MS_F_USER_STOPPED) != 0));
+                        o.insert("msr_cleanup_ok".into(), json!((f & QW_HVM_MS_F_CLEANUP_OK) != 0));
+                        o.insert("msr_msr_mismatch".into(), json!((f & QW_HVM_MS_F_MSR_MISMATCH) != 0));
+                        o.insert("note".into(), json!(if md.success != 0 {
+                            "HVM 驱动在线（阶段十二：MSR 位图拦截与 RDMSR/WRMSR 仿真自检成功，客户机读取 IA32_FEATURE_CONTROL 被仿真隐藏 VMX 能力、写入被拦截未改宿主机 MSR，全部 GPR 与哨兵保持，已清理位图并 VMXOFF/恢复 CR4；仅专用线程驻留，未拦截系统进程）"
+                        } else if md.attempted != 0 {
+                            "HVM 驱动在线（阶段十二：MSR 位图拦截自检未成功，请查看 RDMSR/WRMSR 退出、仿真值、写拦截、MSR 是否变化与清理状态）"
+                        } else {
+                            "HVM 驱动在线（阶段十二：MSR 位图拦截自检入口就绪，尚未在真机触发）"
+                        }));
+                    }
+                }
             }
         }
     }
@@ -1936,9 +2178,9 @@ pub fn kernel_driver(action: &str) -> Result<Value, String> {
                 "installed": true,
                 "started": started,
                 "driver_file": file,
-                "stage": 11,
+                "stage": 12,
                 "note": if started {
-                    "HVM 驱动已加载（阶段十一：支持管理员显式触发的 EPT 写保护守卫自检；默认加载不执行 VMXON/VMLAUNCH）"
+                    "HVM 驱动已加载（阶段十二：支持管理员显式触发的 MSR 位图拦截与 RDMSR/WRMSR 仿真自检；默认加载不执行 VMXON/VMLAUNCH）"
                 } else {
                     "HVM 能力探测驱动已登记为按需服务，但未能立即启动；请确认管理员权限与测试签名后手动 sc start QWGuardHvm"
                 },
@@ -2475,6 +2717,121 @@ pub fn kernel_driver(action: &str) -> Result<Value, String> {
                 "invept_done": (f & QW_HVM_GD_F_INVEPT_DONE) != 0,
                 "note": note,
             }))
+        } else if action == "msr" || action == "msrbitmap" {
+            crate::security::require_admin("运行 HVM MSR 位图拦截自检")?;
+            let h = crate::kdrv::open_named("QWGuardHvm")?;
+            let mut magic: u64 = QW_HVM_MSR_MAGIC;
+            let r = unsafe {
+                crate::kdrv::ioctl(
+                    h,
+                    QW_HVM_IOCTL_RUN_MSR,
+                    &mut magic as *mut u64 as *mut core::ffi::c_void,
+                    8,
+                    std::ptr::null_mut(),
+                    0,
+                )
+            };
+            crate::kdrv::close(h);
+            r.map_err(|e| format!("运行 MSR 位图拦截自检失败：{e}"))?;
+            let md = read_msr_raw().unwrap_or_default();
+            let f = md.flags;
+            let ok = md.success != 0;
+            let note = if ok {
+                format!(
+                    "MSR 位图拦截成功：{} 轮、RDMSR {} 次、WRMSR {} 次、VMCALL {} 次；读取 IA32_FEATURE_CONTROL 仿真返回 0x{:x} 隐藏 VMX，写入 0x{:x}/0x{:x} 被拦截且宿主机 MSR 未变，全部 GPR 保持并清理（仅专用线程驻留，未拦截系统进程）",
+                    md.iterations, md.msr_read_exits, md.msr_write_exits, md.vmcall_exits,
+                    md.emulated_value, md.write_attempt_eax, md.write_attempt_edx
+                )
+            } else if (f & QW_HVM_MS_F_NOT_READY) != 0 {
+                "MSR 位图拦截未执行：硬件/固件/客户机内存或 MSR 位图分配前提不满足".to_string()
+            } else if (f & QW_HVM_MS_F_BITMAP_UNAVAILABLE) != 0 {
+                "MSR 位图拦截未执行：CPU 未允许 Use MSR Bitmaps（主控 bit28）或位图位未生效".to_string()
+            } else if (f & QW_HVM_MS_F_VMXE_ALREADY_SET) != 0 {
+                "MSR 位图拦截未执行：CR4.VMXE 已为 1，拒绝干扰现有 hypervisor".to_string()
+            } else if (f & QW_HVM_MS_F_FAIL_VMLAUNCH) != 0 {
+                format!(
+                    "VMLAUNCH 返回失败：VM_INSTRUCTION_ERROR=0x{:x}，CR4 恢复={}",
+                    md.vm_instruction_error,
+                    if (f & QW_HVM_MS_F_CR4_RESTORED) != 0 { "是" } else { "否" }
+                )
+            } else if (f & QW_HVM_MS_F_MSR_MISMATCH) != 0 {
+                format!(
+                    "MSR 拦截校验失败：宿主机 FEATURE_CONTROL 0x{:x}->0x{:x}，或拦截时客户机 MSR 索引/数值不符合预期",
+                    md.feature_control_before, md.feature_control_after
+                )
+            } else if (f & QW_HVM_MS_F_GPR_MISMATCH) != 0 {
+                format!(
+                    "MSR 拦截自检失败：VMCALL 退出时客户机 GPR 校验不匹配 {} 次，已完成 {} 轮",
+                    md.gpr_mismatches, md.iterations
+                )
+            } else if (f & QW_HVM_MS_F_FAIL_VMRESUME) != 0 {
+                format!(
+                    "MSR 拦截循环中 VMRESUME 返回失败：RFLAGS=0x{:x}，VM_INSTRUCTION_ERROR=0x{:x}，已完成 {} 轮",
+                    md.vm_resume_rc, md.vm_instruction_error, md.iterations
+                )
+            } else if (f & QW_HVM_MS_F_TIMEOUT) != 0 {
+                format!(
+                    "MSR 位图拦截等待超时：当前 {} 轮、RDMSR {} 次、WRMSR {} 次，清理={}",
+                    md.iterations, md.msr_read_exits, md.msr_write_exits,
+                    if (f & QW_HVM_MS_F_CLEANUP_OK) != 0 { "成功" } else { "未完成" }
+                )
+            } else {
+                format!(
+                    "MSR 位图拦截未成功：步骤 {}，flags=0x{:x}，轮次 {}/{}，RDMSR {}，WRMSR {}，VMCALL {}，读仿真={}，写拦截={}，MSR 未变={}，清理={}",
+                    md.last_step, f, md.iterations, md.target_iterations,
+                    md.msr_read_exits, md.msr_write_exits, md.vmcall_exits,
+                    if (f & QW_HVM_MS_F_READ_EMULATED) != 0 { "是" } else { "否" },
+                    if (f & QW_HVM_MS_F_WRITE_BLOCKED) != 0 { "是" } else { "否" },
+                    if (f & QW_HVM_MS_F_MSR_UNCHANGED) != 0 { "是" } else { "否" },
+                    if (f & QW_HVM_MS_F_CLEANUP_OK) != 0 { "成功" } else { "未完成" }
+                )
+            };
+            let mut out = json!({
+                "stage": md.stage,
+                "attempted": md.attempted != 0,
+                "running": md.running != 0,
+                "success": ok,
+                "stop_requested": md.stop_requested != 0,
+                "stop_reason": md.stop_reason,
+                "iterations": md.iterations,
+                "target_iterations": md.target_iterations,
+                "msr_read_exits": md.msr_read_exits,
+                "msr_write_exits": md.msr_write_exits,
+                "vmcall_exits": md.vmcall_exits,
+                "exit_count": md.exit_count,
+                "exits_handled": md.exits_handled,
+                "msr_bitmap_pa": md.msr_bitmap_pa,
+            });
+            out["msr_index"] = json!(md.msr_index);
+            out["feature_control_before"] = json!(md.feature_control_before);
+            out["feature_control_after"] = json!(md.feature_control_after);
+            out["emulated_value"] = json!(md.emulated_value);
+            out["observed_rax"] = json!(md.observed_rax);
+            out["observed_rdx"] = json!(md.observed_rdx);
+            out["write_attempt_eax"] = json!(md.write_attempt_eax);
+            out["write_attempt_edx"] = json!(md.write_attempt_edx);
+            out["gpr_checks"] = json!(md.gpr_checks);
+            out["gpr_mismatches"] = json!(md.gpr_mismatches);
+            out["cr4_before"] = json!(md.cr4_before);
+            out["cr4_after"] = json!(md.cr4_after);
+            out["vmxon_rc"] = json!(md.vmxon_rc);
+            out["vmclear_rc"] = json!(md.vmclear_rc);
+            out["vmptrld_rc"] = json!(md.vmptrld_rc);
+            out["vm_launch_rc"] = json!(md.vm_launch_rc);
+            out["vm_resume_rc"] = json!(md.vm_resume_rc);
+            out["vm_instruction_error"] = json!(md.vm_instruction_error);
+            out["last_step"] = json!(md.last_step);
+            out["flags"] = json!(f);
+            out["bitmap_ready"] = json!((f & QW_HVM_MS_F_BITMAP_READY) != 0);
+            out["read_intercepted"] = json!((f & QW_HVM_MS_F_READ_INTERCEPTED) != 0);
+            out["write_intercepted"] = json!((f & QW_HVM_MS_F_WRITE_INTERCEPTED) != 0);
+            out["read_emulated"] = json!((f & QW_HVM_MS_F_READ_EMULATED) != 0);
+            out["write_blocked"] = json!((f & QW_HVM_MS_F_WRITE_BLOCKED) != 0);
+            out["msr_unchanged"] = json!((f & QW_HVM_MS_F_MSR_UNCHANGED) != 0);
+            out["gpr_preserved"] = json!((f & QW_HVM_MS_F_GPR_PRESERVED) != 0);
+            out["cleanup_ok"] = json!((f & QW_HVM_MS_F_CLEANUP_OK) != 0);
+            out["note"] = json!(note);
+            Ok(out)
         } else if action == "status" {
             Ok(kernel_status())
         } else {
