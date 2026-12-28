@@ -201,14 +201,14 @@ pub fn configure(_req: &str) -> Result<Value, String> {
     Err("硬件虚拟化加固（VBS/HVCI）仅支持 Windows".to_string())
 }
 
-// ================= 自研 HVM 驱动（\\.\QWGuardHvm，阶段八） =================
+// ================= 自研 HVM 驱动（\.\QWGuardHvm，阶段十） =================
 // 与 kernel/qwguard_hvm.c 配套：能力探测 + VMX 启动规划 + 阶段六 VMCS 全量预置自检
-// + 阶段七管理员显式触发的受控 VMLAUNCH + 阶段八受控 VM-exit 分发（客户机先执行
-// CPUID 触发退出，处理函数推进 RIP 后 VMRESUME 返回客户机，再 VMCALL 退出并清理）
-// + 阶段九专用线程持久 VMX 根模式循环分发（CPUID/VMCALL/HLT 多轮退出并 VMRESUME，
-// 完成 64 轮或 STOP 后清理）。默认加载不执行 VMXON/VMLAUNCH，不全局驻留根模式；
-// 结构体必须与内核一致：CAPS=64B，DETAILS=192B，PLAN=200B，SELFTEST=240B，
-// LAUNCH=208B，DISPATCH=256B，PERSIST=320B。
+// + 阶段七管理员显式触发的受控 VMLAUNCH + 阶段八受控 VM-exit 分发 + 阶段九专用线程
+// 持久 VMX 根模式循环分发 + 阶段十完整客户机 GPR 保存/恢复、CPUID 仿真（隐藏
+// hypervisor 位、自有 0x40000000/0x40000001 签名、阻断未知 hypervisor leaf）与保护
+// 策略分发。默认加载不执行 VMXON/VMLAUNCH，不全局驻留根模式；结构体必须与内核一致：
+// CAPS=64B，DETAILS=192B，PLAN=200B，SELFTEST=240B，LAUNCH=208B，DISPATCH=256B，
+// PERSIST=320B，PROTECT=384B。
 #[cfg(windows)]
 const QW_HVM_IOCTL_GET_CAPS: u32 = 0x0022_6140;
 #[cfg(windows)]
@@ -241,6 +241,14 @@ const QW_HVM_IOCTL_RUN_PERSIST: u32 = 0x0022_A168;
 const QW_HVM_IOCTL_STOP_PERSIST: u32 = 0x0022_A16C;
 #[cfg(windows)]
 const QW_HVM_PERSIST_MAGIC: u64 = 0x5157_5052_5354_4553;
+#[cfg(windows)]
+const QW_HVM_IOCTL_GET_PROTECT: u32 = 0x0022_6170;
+#[cfg(windows)]
+const QW_HVM_IOCTL_RUN_PROTECT: u32 = 0x0022_A174;
+#[cfg(windows)]
+const QW_HVM_IOCTL_STOP_PROTECT: u32 = 0x0022_A178;
+#[cfg(windows)]
+const QW_HVM_PROTECT_MAGIC: u64 = 0x5157_5052_4F54_4543;
 
 #[cfg(windows)]
 const QW_HVM_F_VMX_MSR_VALID: u64 = 1 << 0;
@@ -513,6 +521,63 @@ const QW_HVM_PS_F_AUTO_STOPPED: u64 = 1 << 20;
 const QW_HVM_PS_F_USER_STOPPED: u64 = 1 << 21;
 
 #[cfg(windows)]
+const QW_HVM_PR_F_LAUNCHED: u64 = 1 << 0;
+#[cfg(windows)]
+const QW_HVM_PR_F_EXIT_CPUID: u64 = 1 << 1;
+#[cfg(windows)]
+const QW_HVM_PR_F_VMXOFF_DONE: u64 = 1 << 2;
+#[cfg(windows)]
+const QW_HVM_PR_F_CR4_RESTORED: u64 = 1 << 3;
+#[cfg(windows)]
+const QW_HVM_PR_F_NOT_READY: u64 = 1 << 4;
+#[cfg(windows)]
+const QW_HVM_PR_F_VMXE_ALREADY_SET: u64 = 1 << 5;
+#[cfg(windows)]
+const QW_HVM_PR_F_THREAD_FAILED: u64 = 1 << 6;
+#[cfg(windows)]
+const QW_HVM_PR_F_CLEANUP_OK: u64 = 1 << 7;
+#[cfg(windows)]
+const QW_HVM_PR_F_EXIT_VMCALL: u64 = 1 << 8;
+#[cfg(windows)]
+const QW_HVM_PR_F_EXCEPTION_EXIT: u64 = 1 << 9;
+#[cfg(windows)]
+const QW_HVM_PR_F_FAIL_VMLAUNCH: u64 = 1 << 10;
+#[cfg(windows)]
+const QW_HVM_PR_F_FAIL_VMRESUME: u64 = 1 << 11;
+#[cfg(windows)]
+const QW_HVM_PR_F_TIMEOUT: u64 = 1 << 12;
+#[cfg(windows)]
+const QW_HVM_PR_F_ENTRY_FAILURE: u64 = 1 << 13;
+#[cfg(windows)]
+const QW_HVM_PR_F_EPT_VIOLATION: u64 = 1 << 14;
+#[cfg(windows)]
+const QW_HVM_PR_F_VMCS_FAULT: u64 = 1 << 15;
+#[cfg(windows)]
+const QW_HVM_PR_F_UNEXPECTED_EXIT: u64 = 1 << 16;
+#[cfg(windows)]
+const QW_HVM_PR_F_EXIT_HLT: u64 = 1 << 17;
+#[cfg(windows)]
+const QW_HVM_PR_F_HLT_UNAVAILABLE: u64 = 1 << 18;
+#[cfg(windows)]
+const QW_HVM_PR_F_PERSISTENT_LOOP: u64 = 1 << 19;
+#[cfg(windows)]
+const QW_HVM_PR_F_AUTO_STOPPED: u64 = 1 << 20;
+#[cfg(windows)]
+const QW_HVM_PR_F_USER_STOPPED: u64 = 1 << 21;
+#[cfg(windows)]
+const QW_HVM_PR_F_CPUID_EMULATED: u64 = 1 << 22;
+#[cfg(windows)]
+const QW_HVM_PR_F_HYPERVISOR_HIDDEN: u64 = 1 << 23;
+#[cfg(windows)]
+const QW_HVM_PR_F_HYPERVISOR_LEAF_BLOCKED: u64 = 1 << 24;
+#[cfg(windows)]
+const QW_HVM_PR_F_GPR_PRESERVED: u64 = 1 << 25;
+#[cfg(windows)]
+const QW_HVM_PR_F_GPR_MISMATCH: u64 = 1 << 26;
+#[cfg(windows)]
+const QW_HVM_PR_F_POLICY_ACTIVE: u64 = 1 << 27;
+
+#[cfg(windows)]
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 struct QwHvmPersist {
@@ -538,6 +603,60 @@ struct QwHvmPersist {
     last_intr_info: u64,
     last_guest_rip: u64,
     last_guest_rsp: u64,
+    guest_cr0: u64,
+    guest_cr4: u64,
+    cr4_before: u64,
+    cr4_after: u64,
+    vmxon_rc: u64,
+    vmclear_rc: u64,
+    vmptrld_rc: u64,
+    vm_launch_rc: u64,
+    vm_resume_rc: u64,
+    vm_instruction_error: u64,
+    fields_written: u64,
+    fields_verified: u64,
+    failed_field: u64,
+    start_tick: u64,
+    end_tick: u64,
+    last_step: u64,
+    flags: u64,
+    reserved: u64,
+}
+
+#[cfg(windows)]
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct QwHvmProtect {
+    version: u64,
+    stage: u64,
+    attempted: u64,
+    launched: u64,
+    running: u64,
+    success: u64,
+    stop_requested: u64,
+    stop_reason: u64,
+    iterations: u64,
+    target_iterations: u64,
+    cpuid_exits: u64,
+    vmcall_exits: u64,
+    hlt_exits: u64,
+    exit_count: u64,
+    exits_handled: u64,
+    leaf1_hits: u64,
+    vendor_leaves: u64,
+    interface_leaves: u64,
+    blocked_leaves: u64,
+    passthrough_leaves: u64,
+    hypervisor_bit_seen: u64,
+    gpr_checks: u64,
+    gpr_mismatches: u64,
+    first_exit_reason: u64,
+    last_exit_reason: u64,
+    reason_bitmap: u64,
+    last_guest_rip: u64,
+    last_guest_rsp: u64,
+    last_qualification: u64,
+    last_intr_info: u64,
     guest_cr0: u64,
     guest_cr4: u64,
     cr4_before: u64,
@@ -770,6 +889,28 @@ fn read_persist_raw() -> Option<QwHvmPersist> {
     None
 }
 
+#[cfg(windows)]
+fn read_protect_raw() -> Option<QwHvmProtect> {
+    if let Ok(h) = crate::kdrv::open_named("QWGuardHvm") {
+        let mut pr = QwHvmProtect::default();
+        let r = unsafe {
+            crate::kdrv::ioctl(
+                h,
+                QW_HVM_IOCTL_GET_PROTECT,
+                std::ptr::null_mut(),
+                0,
+                &mut pr as *mut QwHvmProtect as *mut core::ffi::c_void,
+                std::mem::size_of::<QwHvmProtect>() as u32,
+            )
+        };
+        crate::kdrv::close(h);
+        if r.is_ok() {
+            return Some(pr);
+        }
+    }
+    None
+}
+
 pub fn kernel_status() -> Value {
     let file = kernel_driver_path();
     let installed = std::path::Path::new(&file).exists();
@@ -777,8 +918,8 @@ pub fn kernel_status() -> Value {
         "available": false,
         "file_installed": installed,
         "driver_file": file,
-        "stage": 9,
-        "mode": "hvm-persistent-root",
+        "stage": 10,
+        "mode": "hvm-protect-policy",
         "vendor": 0,
         "vendor_name": "",
         "hypervisor_present": false,
@@ -1026,8 +1167,67 @@ pub fn kernel_status() -> Value {
         "persist_user_stopped": false,
         "persist_hlt_unavailable": false
     });
+    let protect_defaults_a = json!({
+        "protect_available": false,
+        "protect_attempted": false,
+        "protect_launched": false,
+        "protect_running": false,
+        "protect_success": false,
+        "protect_stop_requested": false,
+        "protect_stop_reason": 0,
+        "protect_iterations": 0,
+        "protect_target_iterations": 0,
+        "protect_cpuid_exits": 0,
+        "protect_vmcall_exits": 0,
+        "protect_hlt_exits": 0,
+        "protect_exit_count": 0,
+        "protect_exits_handled": 0,
+        "protect_leaf1_hits": 0,
+        "protect_vendor_leaves": 0,
+        "protect_interface_leaves": 0,
+        "protect_blocked_leaves": 0,
+        "protect_passthrough_leaves": 0,
+        "protect_hypervisor_bit_seen": 0,
+        "protect_gpr_checks": 0,
+        "protect_gpr_mismatches": 0,
+        "protect_first_exit_reason": 0,
+        "protect_last_exit_reason": 0,
+        "protect_reason_bitmap": 0
+    });
+    let protect_defaults_b = json!({
+        "protect_last_guest_rip": 0,
+        "protect_last_guest_rsp": 0,
+        "protect_last_qualification": 0,
+        "protect_last_intr_info": 0,
+        "protect_guest_cr0": 0,
+        "protect_guest_cr4": 0,
+        "protect_cr4_before": 0,
+        "protect_cr4_after": 0,
+        "protect_vmxon_rc": 0,
+        "protect_vmclear_rc": 0,
+        "protect_vmptrld_rc": 0,
+        "protect_vm_launch_rc": 0,
+        "protect_vm_resume_rc": 0,
+        "protect_vm_instruction_error": 0,
+        "protect_fields_written": 0,
+        "protect_fields_verified": 0,
+        "protect_failed_field": 0,
+        "protect_start_tick": 0,
+        "protect_end_tick": 0,
+        "protect_last_step": 0,
+        "protect_flags": 0,
+        "protect_cpuid_emulated": false,
+        "protect_hypervisor_hidden": false,
+        "protect_hypervisor_leaf_blocked": false,
+        "protect_gpr_preserved": false,
+        "protect_gpr_mismatch": false,
+        "protect_policy_active": false,
+        "protect_cleanup_ok": false,
+        "protect_persistent_loop": false,
+        "protect_hlt_unavailable": false
+    });
     if let Some(o) = out.as_object_mut() {
-        for defaults in [&persist_defaults_a, &persist_defaults_b] {
+        for defaults in [&persist_defaults_a, &persist_defaults_b, &protect_defaults_a, &protect_defaults_b] {
             if let Some(d) = defaults.as_object() {
                 for (k, v) in d {
                     o.insert(k.clone(), v.clone());
@@ -1382,6 +1582,77 @@ pub fn kernel_status() -> Value {
                             "HVM 驱动在线（阶段九：持久根模式循环分发未成功，请查看轮次、退出计数、步骤与清理状态）"
                         } else {
                             "HVM 驱动在线（阶段九：持久根模式循环分发入口就绪，尚未在真机触发）"
+                        }));
+                    }
+                }
+                // 阶段十：读取最近一次保护策略与 CPUID 仿真持久分发结果。
+                if let Some(pr) = read_protect_raw() {
+                    let f = pr.flags;
+                    if let Some(o) = out.as_object_mut() {
+                        let stage = pr.stage;
+                        o.insert("stage".into(), json!(stage));
+                        o.insert("mode".into(), json!("hvm-protect-policy"));
+                        o.insert("protect_available".into(), json!(true));
+                        o.insert("protect_attempted".into(), json!(pr.attempted != 0));
+                        o.insert("protect_launched".into(), json!(pr.launched != 0));
+                        o.insert("protect_running".into(), json!(pr.running != 0));
+                        o.insert("protect_success".into(), json!(pr.success != 0));
+                        o.insert("protect_stop_requested".into(), json!(pr.stop_requested != 0));
+                        o.insert("protect_stop_reason".into(), json!(pr.stop_reason));
+                        o.insert("protect_iterations".into(), json!(pr.iterations));
+                        o.insert("protect_target_iterations".into(), json!(pr.target_iterations));
+                        o.insert("protect_cpuid_exits".into(), json!(pr.cpuid_exits));
+                        o.insert("protect_vmcall_exits".into(), json!(pr.vmcall_exits));
+                        o.insert("protect_hlt_exits".into(), json!(pr.hlt_exits));
+                        o.insert("protect_exit_count".into(), json!(pr.exit_count));
+                        o.insert("protect_exits_handled".into(), json!(pr.exits_handled));
+                        o.insert("protect_leaf1_hits".into(), json!(pr.leaf1_hits));
+                        o.insert("protect_vendor_leaves".into(), json!(pr.vendor_leaves));
+                        o.insert("protect_interface_leaves".into(), json!(pr.interface_leaves));
+                        o.insert("protect_blocked_leaves".into(), json!(pr.blocked_leaves));
+                        o.insert("protect_passthrough_leaves".into(), json!(pr.passthrough_leaves));
+                        o.insert("protect_hypervisor_bit_seen".into(), json!(pr.hypervisor_bit_seen));
+                        o.insert("protect_gpr_checks".into(), json!(pr.gpr_checks));
+                        o.insert("protect_gpr_mismatches".into(), json!(pr.gpr_mismatches));
+                        o.insert("protect_first_exit_reason".into(), json!(pr.first_exit_reason));
+                        o.insert("protect_last_exit_reason".into(), json!(pr.last_exit_reason));
+                        o.insert("protect_reason_bitmap".into(), json!(pr.reason_bitmap));
+                        o.insert("protect_last_guest_rip".into(), json!(pr.last_guest_rip));
+                        o.insert("protect_last_guest_rsp".into(), json!(pr.last_guest_rsp));
+                        o.insert("protect_last_qualification".into(), json!(pr.last_qualification));
+                        o.insert("protect_last_intr_info".into(), json!(pr.last_intr_info));
+                        o.insert("protect_guest_cr0".into(), json!(pr.guest_cr0));
+                        o.insert("protect_guest_cr4".into(), json!(pr.guest_cr4));
+                        o.insert("protect_cr4_before".into(), json!(pr.cr4_before));
+                        o.insert("protect_cr4_after".into(), json!(pr.cr4_after));
+                        o.insert("protect_vmxon_rc".into(), json!(pr.vmxon_rc));
+                        o.insert("protect_vmclear_rc".into(), json!(pr.vmclear_rc));
+                        o.insert("protect_vmptrld_rc".into(), json!(pr.vmptrld_rc));
+                        o.insert("protect_vm_launch_rc".into(), json!(pr.vm_launch_rc));
+                        o.insert("protect_vm_resume_rc".into(), json!(pr.vm_resume_rc));
+                        o.insert("protect_vm_instruction_error".into(), json!(pr.vm_instruction_error));
+                        o.insert("protect_fields_written".into(), json!(pr.fields_written));
+                        o.insert("protect_fields_verified".into(), json!(pr.fields_verified));
+                        o.insert("protect_failed_field".into(), json!(pr.failed_field));
+                        o.insert("protect_start_tick".into(), json!(pr.start_tick));
+                        o.insert("protect_end_tick".into(), json!(pr.end_tick));
+                        o.insert("protect_last_step".into(), json!(pr.last_step));
+                        o.insert("protect_flags".into(), json!(f));
+                        o.insert("protect_cpuid_emulated".into(), json!((f & QW_HVM_PR_F_CPUID_EMULATED) != 0));
+                        o.insert("protect_hypervisor_hidden".into(), json!((f & QW_HVM_PR_F_HYPERVISOR_HIDDEN) != 0));
+                        o.insert("protect_hypervisor_leaf_blocked".into(), json!((f & QW_HVM_PR_F_HYPERVISOR_LEAF_BLOCKED) != 0));
+                        o.insert("protect_gpr_preserved".into(), json!((f & QW_HVM_PR_F_GPR_PRESERVED) != 0));
+                        o.insert("protect_gpr_mismatch".into(), json!((f & QW_HVM_PR_F_GPR_MISMATCH) != 0));
+                        o.insert("protect_policy_active".into(), json!((f & QW_HVM_PR_F_POLICY_ACTIVE) != 0));
+                        o.insert("protect_cleanup_ok".into(), json!((f & QW_HVM_PR_F_CLEANUP_OK) != 0));
+                        o.insert("protect_persistent_loop".into(), json!((f & QW_HVM_PR_F_PERSISTENT_LOOP) != 0));
+                        o.insert("protect_hlt_unavailable".into(), json!((f & QW_HVM_PR_F_HLT_UNAVAILABLE) != 0));
+                        o.insert("note".into(), json!(if pr.success != 0 {
+                            "HVM 驱动在线（阶段十：完整 GPR 保存/恢复、CPUID 仿真隐藏 hypervisor 位并阻断未知 hypervisor leaf，保护策略多轮退出分发成功，达到轮次上限后已 VMXOFF/恢复 CR4；仅专用线程驻留，未拦截系统进程）"
+                        } else if pr.attempted != 0 {
+                            "HVM 驱动在线（阶段十：保护策略与 CPUID 仿真分发未成功，请查看轮次、退出计数、GPR 校验与清理状态）"
+                        } else {
+                            "HVM 驱动在线（阶段十：保护策略与 CPUID 仿真分发入口就绪，尚未在真机触发）"
                         }));
                     }
                 }
@@ -1760,6 +2031,99 @@ pub fn kernel_driver(action: &str) -> Result<Value, String> {
                 "cleanup_ok": (f & QW_HVM_PS_F_CLEANUP_OK) != 0,
                 "persistent_loop": (f & QW_HVM_PS_F_PERSISTENT_LOOP) != 0,
                 "auto_stopped": (f & QW_HVM_PS_F_AUTO_STOPPED) != 0,
+                "note": note,
+            }))
+        } else if action == "protect" || action == "policy" {
+            crate::security::require_admin("运行 HVM 保护策略与 CPUID 仿真自检")?;
+            let h = crate::kdrv::open_named("QWGuardHvm")?;
+            let mut magic: u64 = QW_HVM_PROTECT_MAGIC;
+            let r = unsafe {
+                crate::kdrv::ioctl(
+                    h,
+                    QW_HVM_IOCTL_RUN_PROTECT,
+                    &mut magic as *mut u64 as *mut core::ffi::c_void,
+                    8,
+                    std::ptr::null_mut(),
+                    0,
+                )
+            };
+            crate::kdrv::close(h);
+            r.map_err(|e| format!("运行保护策略与 CPUID 仿真自检失败：{e}"))?;
+            let pr = read_protect_raw().unwrap_or_default();
+            let f = pr.flags;
+            let ok = pr.success != 0;
+            let note = if ok {
+                format!(
+                    "保护策略与 CPUID 仿真成功：{} 轮、退出 {}/{} 次（CPUID {}，VMCALL {}，HLT {}），GPR 校验 {} 次、错配 {} 次，已隐藏 hypervisor 位并阻断未知 hypervisor leaf（仅专用线程驻留，未拦截系统进程）",
+                    pr.iterations, pr.exit_count, pr.exits_handled,
+                    pr.cpuid_exits, pr.vmcall_exits, pr.hlt_exits,
+                    pr.gpr_checks, pr.gpr_mismatches
+                )
+            } else if (f & QW_HVM_PR_F_NOT_READY) != 0 {
+                "保护策略自检未执行：硬件/固件/客户机内存前提不满足".to_string()
+            } else if (f & QW_HVM_PR_F_VMXE_ALREADY_SET) != 0 {
+                "保护策略自检未执行：CR4.VMXE 已为 1，拒绝干扰现有 hypervisor".to_string()
+            } else if (f & QW_HVM_PR_F_FAIL_VMLAUNCH) != 0 {
+                format!(
+                    "VMLAUNCH 返回失败：VM_INSTRUCTION_ERROR=0x{:x}，CR4 恢复={}",
+                    pr.vm_instruction_error,
+                    if (f & QW_HVM_PR_F_CR4_RESTORED) != 0 { "是" } else { "否" }
+                )
+            } else if (f & QW_HVM_PR_F_FAIL_VMRESUME) != 0 {
+                format!(
+                    "保护策略循环中 VMRESUME 返回失败：RFLAGS=0x{:x}，VM_INSTRUCTION_ERROR=0x{:x}，已完成 {} 轮，CR4 恢复={}",
+                    pr.vm_resume_rc, pr.vm_instruction_error, pr.iterations,
+                    if (f & QW_HVM_PR_F_CR4_RESTORED) != 0 { "是" } else { "否" }
+                )
+            } else if (f & QW_HVM_PR_F_GPR_MISMATCH) != 0 {
+                format!("保护策略自检失败：VMCALL 退出时客户机 GPR 校验不匹配 {} 次，已完成 {} 轮", pr.gpr_mismatches, pr.iterations)
+            } else if (f & QW_HVM_PR_F_TIMEOUT) != 0 {
+                format!("保护策略自检等待超时：当前 {} 轮、退出 {} 次，清理={}", pr.iterations, pr.exit_count,
+                    if (f & QW_HVM_PR_F_CLEANUP_OK) != 0 { "成功" } else { "未完成" })
+            } else {
+                format!(
+                    "保护策略自检未成功：步骤 {}，flags=0x{:x}，轮次 {}/{}，退出 {}/{}，CPUID {}，VMCALL {}，HLT {}，清理={}",
+                    pr.last_step, f, pr.iterations, pr.target_iterations,
+                    pr.exit_count, pr.exits_handled, pr.cpuid_exits, pr.vmcall_exits, pr.hlt_exits,
+                    if (f & QW_HVM_PR_F_CLEANUP_OK) != 0 { "成功" } else { "未完成" }
+                )
+            };
+            Ok(json!({
+                "stage": pr.stage,
+                "attempted": pr.attempted != 0,
+                "running": pr.running != 0,
+                "success": ok,
+                "stop_requested": pr.stop_requested != 0,
+                "stop_reason": pr.stop_reason,
+                "iterations": pr.iterations,
+                "target_iterations": pr.target_iterations,
+                "cpuid_exits": pr.cpuid_exits,
+                "vmcall_exits": pr.vmcall_exits,
+                "hlt_exits": pr.hlt_exits,
+                "exit_count": pr.exit_count,
+                "exits_handled": pr.exits_handled,
+                "leaf1_hits": pr.leaf1_hits,
+                "vendor_leaves": pr.vendor_leaves,
+                "interface_leaves": pr.interface_leaves,
+                "blocked_leaves": pr.blocked_leaves,
+                "passthrough_leaves": pr.passthrough_leaves,
+                "hypervisor_bit_seen": pr.hypervisor_bit_seen,
+                "gpr_checks": pr.gpr_checks,
+                "gpr_mismatches": pr.gpr_mismatches,
+                "cr4_before": pr.cr4_before,
+                "cr4_after": pr.cr4_after,
+                "vmxon_rc": pr.vmxon_rc,
+                "vmclear_rc": pr.vmclear_rc,
+                "vmptrld_rc": pr.vmptrld_rc,
+                "vm_launch_rc": pr.vm_launch_rc,
+                "vm_resume_rc": pr.vm_resume_rc,
+                "vm_instruction_error": pr.vm_instruction_error,
+                "last_step": pr.last_step,
+                "flags": f,
+                "cleanup_ok": (f & QW_HVM_PR_F_CLEANUP_OK) != 0,
+                "cpuid_emulated": (f & QW_HVM_PR_F_CPUID_EMULATED) != 0,
+                "hypervisor_hidden": (f & QW_HVM_PR_F_HYPERVISOR_HIDDEN) != 0,
+                "gpr_preserved": (f & QW_HVM_PR_F_GPR_PRESERVED) != 0,
                 "note": note,
             }))
         } else if action == "status" {
