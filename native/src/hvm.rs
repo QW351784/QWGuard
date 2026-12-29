@@ -309,6 +309,10 @@ const QW_HVM_IOCTL_GET_MTF: u32 = 0x0022_61C4;
 const QW_HVM_IOCTL_RUN_MTF: u32 = 0x0022_A1C8;
 #[cfg(windows)]
 const QW_HVM_IOCTL_STOP_MTF: u32 = 0x0022_A1CC;
+const QW_HVM_IOCTL_GET_PAUSE: u32 = 0x0022_61D0;
+const QW_HVM_IOCTL_RUN_PAUSE: u32 = 0x0022_A1D4;
+const QW_HVM_IOCTL_STOP_PAUSE: u32 = 0x0022_A1D8;
+const QW_HVM_PAUSE_MAGIC: u64 = 0x5157_5041_5553_4531;
 #[cfg(windows)]
 const QW_HVM_MTF_MAGIC: u64 = 0x5157_4D54_4653_5431;
 
@@ -1245,6 +1249,63 @@ struct QwHvmMtf {
     flags: u64,
     reserved0: u64,
     reserved1: u64,
+    reserved2: u64,
+}
+
+#[cfg(windows)]
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct QwHvmPause {
+    version: u64,
+    stage: u64,
+    attempted: u64,
+    launched: u64,
+    running: u64,
+    success: u64,
+    stop_requested: u64,
+    stop_reason: u64,
+    iterations: u64,
+    target_iterations: u64,
+    pause_exits: u64,
+    vmcall_exits: u64,
+    exit_count: u64,
+    exits_handled: u64,
+    entries: u64,
+    step_in_round: u64,
+    control_base: u64,
+    control_pause: u64,
+    control_readback: u64,
+    post_exit_control: u64,
+    post_exit_readback: u64,
+    last_exit_reason: u64,
+    first_exit_reason: u64,
+    reason_bitmap: u64,
+    first_pause_rip: u64,
+    last_pause_rip: u64,
+    expected_pause_rip: u64,
+    pause1_rip: u64,
+    pause2_rip: u64,
+    vmcall_rip: u64,
+    guest_rip_set: u64,
+    guest_rsp_set: u64,
+    vmxon_rc: u64,
+    vmclear_rc: u64,
+    vmptrld_rc: u64,
+    vm_launch_rc: u64,
+    vm_resume_rc: u64,
+    vm_instruction_error: u64,
+    fields_written: u64,
+    fields_verified: u64,
+    failed_field: u64,
+    cr4_before: u64,
+    cr4_after: u64,
+    start_tick: u64,
+    end_tick: u64,
+    last_step: u64,
+    flags: u64,
+    reserved0: u64,
+    reserved1: u64,
+    reserved2: u64,
 }
 
 #[cfg(windows)]
@@ -1735,6 +1796,28 @@ fn read_mtf_raw() -> Option<QwHvmMtf> {
     None
 }
 
+#[cfg(windows)]
+fn read_pause_raw() -> Option<QwHvmPause> {
+    if let Ok(h) = crate::kdrv::open_named("QWGuardHvm") {
+        let mut pause = QwHvmPause::default();
+        let r = unsafe {
+            crate::kdrv::ioctl(
+                h,
+                QW_HVM_IOCTL_GET_PAUSE,
+                std::ptr::null_mut(),
+                0,
+                &mut pause as *mut QwHvmPause as *mut core::ffi::c_void,
+                std::mem::size_of::<QwHvmPause>() as u32,
+            )
+        };
+        crate::kdrv::close(h);
+        if r.is_ok() {
+            return Some(pause);
+        }
+    }
+    None
+}
+
 pub fn kernel_status() -> Value {
     let file = kernel_driver_path();
     let installed = std::path::Path::new(&file).exists();
@@ -1742,8 +1825,8 @@ pub fn kernel_status() -> Value {
         "available": false,
         "file_installed": installed,
         "driver_file": file,
-        "stage": 17,
-        "mode": "hvm-mtf-single-step",
+        "stage": 18,
+        "mode": "hvm-pause-exit",
         "vendor": 0,
         "vendor_name": "",
         "hypervisor_present": false,
@@ -2068,9 +2151,13 @@ pub fn kernel_status() -> Value {
     let mtf_defaults_a = json!({"mtf_available": false, "mtf_version": 0, "mtf_stage": 0, "mtf_attempted": false, "mtf_launched": false, "mtf_running": false, "mtf_success": false, "mtf_stop_requested": false, "mtf_stop_reason": 0, "mtf_iterations": 0, "mtf_target_iterations": 0, "mtf_exits": 0, "mtf_vmcall_exits": 0, "mtf_exit_count": 0, "mtf_exits_handled": 0, "mtf_entries": 0, "mtf_control_sets": 0, "mtf_control_clears": 0, "mtf_control_base": 0, "mtf_control_mtf": 0, "mtf_control_readback": 0, "mtf_post_exit_control": 0, "mtf_post_exit_readback": 0, "mtf_last_exit_reason": 0, "mtf_first_exit_reason": 0, "mtf_reason_bitmap": 0, "mtf_step_in_round": 0, "mtf_first_mtf_rip": 0, "mtf_last_mtf_rip": 0, "mtf_expected_mtf_rip": 0, "mtf_rip_after_nop1": 0, "mtf_rip_after_inc": 0, "mtf_rip_after_nop2": 0, "mtf_rip_after_nop3": 0, "mtf_vmcall_rip": 0});
     let mtf_defaults_b = json!({"mtf_counter_last": 0, "mtf_counter_expected": 0, "mtf_counter_checks": 0, "mtf_counter_mismatches": 0, "mtf_rip_mismatches": 0, "mtf_guest_rip_set": 0, "mtf_guest_rsp_set": 0, "mtf_vmxon_rc": 0, "mtf_vmclear_rc": 0, "mtf_vmptrld_rc": 0, "mtf_vm_launch_rc": 0, "mtf_vm_resume_rc": 0, "mtf_vm_instruction_error": 0, "mtf_fields_written": 0, "mtf_fields_verified": 0, "mtf_failed_field": 0, "mtf_cr4_before": 0, "mtf_cr4_after": 0, "mtf_start_tick": 0, "mtf_end_tick": 0, "mtf_last_step": 0, "mtf_flags": 0});
     let mtf_flags_defaults = json!({"mtf_launched": false, "mtf_exit_mtf": false, "mtf_vmxoff_done": false, "mtf_cr4_restored": false, "mtf_not_ready": false, "mtf_vmxe_already_set": false, "mtf_thread_failed": false, "mtf_cleanup_ok": false, "mtf_control_configured": false, "mtf_exit_vmcall": false, "mtf_control_cleared": false, "mtf_control_reenabled": false, "mtf_unsupported": false, "mtf_fail_vmlaunch": false, "mtf_fail_vmresume": false, "mtf_timeout": false, "mtf_entry_failure": false, "mtf_unexpected_exit": false, "mtf_vmcs_fault": false, "mtf_control_mismatch": false, "mtf_rip_mismatch": false, "mtf_counter_mismatch": false, "mtf_policy_active": false, "mtf_persistent_loop": false, "mtf_auto_stopped": false, "mtf_user_stopped": false, "mtf_vmcall_rip_match": false, "mtf_round_complete": false, "mtf_mtf_count_match": false, "mtf_step_match": false, "mtf_final_counter_match": false, "mtf_control_path_ok": false});
+    let pause_defaults_a = json!({"pause_version": 0, "pause_stage": 0, "pause_stop_reason": 0, "pause_iterations": 0, "pause_target_iterations": 0, "pause_pause_exits": 0, "pause_vmcall_exits": 0, "pause_exit_count": 0, "pause_exits_handled": 0, "pause_entries": 0, "pause_step_in_round": 0, "pause_control_base": 0, "pause_control_pause": 0, "pause_control_readback": 0, "pause_post_exit_control": 0, "pause_post_exit_readback": 0, "pause_last_exit_reason": 0, "pause_first_exit_reason": 0, "pause_reason_bitmap": 0, "pause_first_pause_rip": 0, "pause_last_pause_rip": 0, "pause_expected_pause_rip": 0});
+    let pause_defaults_b = json!({"pause_pause1_rip": 0, "pause_pause2_rip": 0, "pause_vmcall_rip": 0, "pause_guest_rip_set": 0, "pause_guest_rsp_set": 0, "pause_vmxon_rc": 0, "pause_vmclear_rc": 0, "pause_vmptrld_rc": 0, "pause_vm_launch_rc": 0, "pause_vm_resume_rc": 0, "pause_vm_instruction_error": 0, "pause_fields_written": 0, "pause_fields_verified": 0, "pause_failed_field": 0, "pause_cr4_before": 0, "pause_cr4_after": 0, "pause_start_tick": 0, "pause_end_tick": 0, "pause_last_step": 0, "pause_flags": 0, "pause_reserved0": 0, "pause_reserved1": 0, "pause_reserved2": 0});
+    let pause_flags_a = json!({"pause_attempted": false, "pause_launched": false, "pause_running": false, "pause_success": false, "pause_stop_requested": false, "pause_exit_pause": false, "pause_vmxoff_done": false, "pause_cr4_restored": false, "pause_not_ready": false, "pause_vmxe_already_set": false, "pause_thread_failed": false, "pause_cleanup_ok": false, "pause_control_configured": false, "pause_exit_vmcall": false, "pause_unsupported": false, "pause_fail_vmlaunch": false, "pause_fail_vmresume": false, "pause_timeout": false});
+    let pause_flags_b = json!({"pause_entry_failure": false, "pause_unexpected_exit": false, "pause_vmcs_fault": false, "pause_control_mismatch": false, "pause_rip_mismatch": false, "pause_policy_active": false, "pause_persistent_loop": false, "pause_auto_stopped": false, "pause_user_stopped": false, "pause_vmcall_rip_match": false, "pause_round_complete": false, "pause_pause_count_match": false, "pause_step_match": false, "pause_control_path_ok": false, "pause_pause1_rip_match": false, "pause_pause2_rip_match": false, "pause_final_round_match": false});
     let io_defaults_b = json!({"io_bitmap_byte_value": 0, "io_read_qualification": 0, "io_write_qualification": 0, "io_read_rax_before": 0, "io_read_rax_after": 0, "io_emulated_read": 0, "io_write_attempt_rax": 0, "io_observed_rax": 0, "io_observed_rbx": 0, "io_observed_rdx": 0, "io_write_blocked_count": 0, "io_gpr_checks": 0, "io_gpr_mismatches": 0, "io_first_exit_reason": 0, "io_last_exit_reason": 0, "io_reason_bitmap": 0, "io_last_guest_rip": 0, "io_last_qualification": 0, "io_vmxon_rc": 0, "io_vmclear_rc": 0, "io_vmptrld_rc": 0, "io_vm_launch_rc": 0, "io_vm_resume_rc": 0, "io_vm_instruction_error": 0, "io_fields_written": 0, "io_fields_verified": 0, "io_failed_field": 0, "io_cr4_before": 0, "io_cr4_after": 0, "io_start_tick": 0, "io_end_tick": 0, "io_last_step": 0, "io_flags": 0});
     if let Some(o) = out.as_object_mut() {
-        for defaults in [&persist_defaults_a, &persist_defaults_b, &protect_defaults_a, &protect_defaults_b, &guard_defaults_a, &guard_defaults_b, &msr_defaults_a, &msr_defaults_b, &io_defaults_a, &io_defaults_b, &cr_defaults_a, &cr_defaults_b, &cr_flags_defaults, &ex_defaults_a, &ex_defaults_b, &ex_flags_defaults, &inj_defaults_a, &inj_defaults_b, &inj_defaults_c, &inj_flags_defaults, &mtf_defaults_a, &mtf_defaults_b, &mtf_flags_defaults] {
+        for defaults in [&persist_defaults_a, &persist_defaults_b, &protect_defaults_a, &protect_defaults_b, &guard_defaults_a, &guard_defaults_b, &msr_defaults_a, &msr_defaults_b, &io_defaults_a, &io_defaults_b, &cr_defaults_a, &cr_defaults_b, &cr_flags_defaults, &ex_defaults_a, &ex_defaults_b, &ex_flags_defaults, &inj_defaults_a, &inj_defaults_b, &inj_defaults_c, &inj_flags_defaults, &mtf_defaults_a, &mtf_defaults_b, &mtf_flags_defaults, &pause_defaults_a, &pause_defaults_b, &pause_flags_a, &pause_flags_b] {
             if let Some(d) = defaults.as_object() {
                 for (k, v) in d {
                     o.insert(k.clone(), v.clone());
@@ -3128,6 +3215,103 @@ pub fn kernel_status() -> Value {
                         }));
                     }
                 }
+                // 阶段十八：读取最近一次 PAUSE 退出拦截自检结果。
+                if let Some(pause) = read_pause_raw() {
+                    let f = pause.flags;
+                    if let Some(o) = out.as_object_mut() {
+                        o.insert("stage".into(), json!(pause.stage));
+                        o.insert("mode".into(), json!("hvm-pause-exit"));
+                        o.insert("pause_available".into(), json!(true));
+                        o.insert("pause_version".into(), json!(pause.version));
+                        o.insert("pause_stage".into(), json!(pause.stage));
+                        o.insert("pause_attempted".into(), json!(pause.attempted));
+                        o.insert("pause_launched".into(), json!(pause.launched));
+                        o.insert("pause_running".into(), json!(pause.running));
+                        o.insert("pause_success".into(), json!(pause.success));
+                        o.insert("pause_stop_requested".into(), json!(pause.stop_requested));
+                        o.insert("pause_stop_reason".into(), json!(pause.stop_reason));
+                        o.insert("pause_iterations".into(), json!(pause.iterations));
+                        o.insert("pause_target_iterations".into(), json!(pause.target_iterations));
+                        o.insert("pause_pause_exits".into(), json!(pause.pause_exits));
+                        o.insert("pause_vmcall_exits".into(), json!(pause.vmcall_exits));
+                        o.insert("pause_exit_count".into(), json!(pause.exit_count));
+                        o.insert("pause_exits_handled".into(), json!(pause.exits_handled));
+                        o.insert("pause_entries".into(), json!(pause.entries));
+                        o.insert("pause_step_in_round".into(), json!(pause.step_in_round));
+                        o.insert("pause_control_base".into(), json!(pause.control_base));
+                        o.insert("pause_control_pause".into(), json!(pause.control_pause));
+                        o.insert("pause_control_readback".into(), json!(pause.control_readback));
+                        o.insert("pause_post_exit_control".into(), json!(pause.post_exit_control));
+                        o.insert("pause_post_exit_readback".into(), json!(pause.post_exit_readback));
+                        o.insert("pause_last_exit_reason".into(), json!(pause.last_exit_reason));
+                        o.insert("pause_first_exit_reason".into(), json!(pause.first_exit_reason));
+                        o.insert("pause_reason_bitmap".into(), json!(pause.reason_bitmap));
+                        o.insert("pause_first_pause_rip".into(), json!(pause.first_pause_rip));
+                        o.insert("pause_last_pause_rip".into(), json!(pause.last_pause_rip));
+                        o.insert("pause_expected_pause_rip".into(), json!(pause.expected_pause_rip));
+                        o.insert("pause_pause1_rip".into(), json!(pause.pause1_rip));
+                        o.insert("pause_pause2_rip".into(), json!(pause.pause2_rip));
+                        o.insert("pause_vmcall_rip".into(), json!(pause.vmcall_rip));
+                        o.insert("pause_guest_rip_set".into(), json!(pause.guest_rip_set));
+                        o.insert("pause_guest_rsp_set".into(), json!(pause.guest_rsp_set));
+                        o.insert("pause_vmxon_rc".into(), json!(pause.vmxon_rc));
+                        o.insert("pause_vmclear_rc".into(), json!(pause.vmclear_rc));
+                        o.insert("pause_vmptrld_rc".into(), json!(pause.vmptrld_rc));
+                        o.insert("pause_vm_launch_rc".into(), json!(pause.vm_launch_rc));
+                        o.insert("pause_vm_resume_rc".into(), json!(pause.vm_resume_rc));
+                        o.insert("pause_vm_instruction_error".into(), json!(pause.vm_instruction_error));
+                        o.insert("pause_fields_written".into(), json!(pause.fields_written));
+                        o.insert("pause_fields_verified".into(), json!(pause.fields_verified));
+                        o.insert("pause_failed_field".into(), json!(pause.failed_field));
+                        o.insert("pause_cr4_before".into(), json!(pause.cr4_before));
+                        o.insert("pause_cr4_after".into(), json!(pause.cr4_after));
+                        o.insert("pause_start_tick".into(), json!(pause.start_tick));
+                        o.insert("pause_end_tick".into(), json!(pause.end_tick));
+                        o.insert("pause_last_step".into(), json!(pause.last_step));
+                        o.insert("pause_reserved0".into(), json!(pause.reserved0));
+                        o.insert("pause_reserved1".into(), json!(pause.reserved1));
+                        o.insert("pause_reserved2".into(), json!(pause.reserved2));
+                        o.insert("pause_flags".into(), json!(f));
+                        o.insert("pause_launched".into(), json!((f & (1 << 0)) != 0));
+                        o.insert("pause_exit_pause".into(), json!((f & (1 << 1)) != 0));
+                        o.insert("pause_vmxoff_done".into(), json!((f & (1 << 2)) != 0));
+                        o.insert("pause_cr4_restored".into(), json!((f & (1 << 3)) != 0));
+                        o.insert("pause_not_ready".into(), json!((f & (1 << 4)) != 0));
+                        o.insert("pause_vmxe_already_set".into(), json!((f & (1 << 5)) != 0));
+                        o.insert("pause_thread_failed".into(), json!((f & (1 << 6)) != 0));
+                        o.insert("pause_cleanup_ok".into(), json!((f & (1 << 7)) != 0));
+                        o.insert("pause_control_configured".into(), json!((f & (1 << 8)) != 0));
+                        o.insert("pause_exit_vmcall".into(), json!((f & (1 << 9)) != 0));
+                        o.insert("pause_unsupported".into(), json!((f & (1 << 10)) != 0));
+                        o.insert("pause_fail_vmlaunch".into(), json!((f & (1 << 11)) != 0));
+                        o.insert("pause_fail_vmresume".into(), json!((f & (1 << 12)) != 0));
+                        o.insert("pause_timeout".into(), json!((f & (1 << 13)) != 0));
+                        o.insert("pause_entry_failure".into(), json!((f & (1 << 14)) != 0));
+                        o.insert("pause_unexpected_exit".into(), json!((f & (1 << 15)) != 0));
+                        o.insert("pause_vmcs_fault".into(), json!((f & (1 << 16)) != 0));
+                        o.insert("pause_control_mismatch".into(), json!((f & (1 << 17)) != 0));
+                        o.insert("pause_rip_mismatch".into(), json!((f & (1 << 18)) != 0));
+                        o.insert("pause_policy_active".into(), json!((f & (1 << 19)) != 0));
+                        o.insert("pause_persistent_loop".into(), json!((f & (1 << 20)) != 0));
+                        o.insert("pause_auto_stopped".into(), json!((f & (1 << 21)) != 0));
+                        o.insert("pause_user_stopped".into(), json!((f & (1 << 22)) != 0));
+                        o.insert("pause_vmcall_rip_match".into(), json!((f & (1 << 23)) != 0));
+                        o.insert("pause_round_complete".into(), json!((f & (1 << 24)) != 0));
+                        o.insert("pause_pause_count_match".into(), json!((f & (1 << 25)) != 0));
+                        o.insert("pause_step_match".into(), json!((f & (1 << 26)) != 0));
+                        o.insert("pause_control_path_ok".into(), json!((f & (1 << 27)) != 0));
+                        o.insert("pause_pause1_rip_match".into(), json!((f & (1 << 28)) != 0));
+                        o.insert("pause_pause2_rip_match".into(), json!((f & (1 << 29)) != 0));
+                        o.insert("pause_final_round_match".into(), json!((f & (1 << 30)) != 0));
+                        o.insert("note".into(), json!(if pause.success != 0 {
+                            "HVM 驱动在线（阶段十八：PAUSE 退出拦截自检成功，主控 bit10 生效，客户机每轮 PAUSE/PAUSE/VMCALL 触发 PAUSE 退出（原因 40）并校验逐条 RIP，VMCALL（原因 18）后重置，16 轮共 32 次 PAUSE 退出，已清理并恢复 CR4；仅专用线程驻留，未拦截系统进程）"
+                        } else if pause.attempted != 0 {
+                            "HVM 驱动在线（阶段十八：PAUSE 退出拦截自检未成功，请查看主控回读、PAUSE RIP 与清理状态）"
+                        } else {
+                            "HVM 驱动在线（阶段十八：PAUSE 退出拦截自检入口就绪，尚未在真机触发）"
+                        }));
+                    }
+                }
             }
         }
     }
@@ -3172,9 +3356,9 @@ pub fn kernel_driver(action: &str) -> Result<Value, String> {
                 "installed": true,
                 "started": started,
                 "driver_file": file,
-                "stage": 17,
+                "stage": 18,
                 "note": if started {
-                    "HVM 驱动已加载（阶段十七：支持管理员显式触发的 MTF 单步执行自检；默认加载不执行 VMXON/VMLAUNCH）"
+                    "HVM 驱动已加载（阶段十八：支持管理员显式触发的 PAUSE 退出拦截自检；默认加载不执行 VMXON/VMLAUNCH）"
                 } else {
                     "HVM 能力探测驱动已登记为按需服务，但未能立即启动；请确认管理员权限与测试签名后手动 sc start QWGuardHvm"
                 },
@@ -4515,6 +4699,167 @@ pub fn kernel_driver(action: &str) -> Result<Value, String> {
             out["final_counter_match"] = json!((f & (1 << 30)) != 0);
             out["control_path_ok"] = json!((f & (1 << 31)) != 0);
             out["cleanup_ok"] = json!((f & (1 << 7)) != 0);
+            out["note"] = json!(note);
+            Ok(out)
+        } else if action == "pause" || action == "pauseloop" {
+            crate::security::require_admin("运行 HVM PAUSE 退出拦截自检")?;
+            let h = crate::kdrv::open_named("QWGuardHvm")?;
+            let mut magic: u64 = QW_HVM_PAUSE_MAGIC;
+            let r = unsafe {
+                crate::kdrv::ioctl(
+                    h,
+                    QW_HVM_IOCTL_RUN_PAUSE,
+                    &mut magic as *mut u64 as *mut core::ffi::c_void,
+                    8,
+                    std::ptr::null_mut(),
+                    0,
+                )
+            };
+            crate::kdrv::close(h);
+            r.map_err(|e| format!("运行 PAUSE 退出拦截自检失败：{e}"))?;
+            let pause = read_pause_raw().unwrap_or_default();
+            let f = pause.flags;
+            let ok = pause.success != 0;
+            let note = if ok {
+                format!(
+                    "PAUSE 退出拦截成功：{} 轮共 {} 次 PAUSE 退出（原因 40）与 {} 次 VMCALL（原因 18），主控 0x{:x} 回读 0x{:x}，PAUSE RIP 0x{:x}/0x{:x} 匹配，已清理并恢复 CR4（仅专用线程驻留，未拦截系统进程）",
+                    pause.iterations, pause.pause_exits, pause.vmcall_exits,
+                    pause.control_pause, pause.control_readback, pause.pause1_rip, pause.pause2_rip
+                )
+            } else if (f & (1 << 4)) != 0 {
+                "PAUSE 退出自检未执行：硬件/固件/客户机内存前提不满足".to_string()
+            } else if (f & (1 << 5)) != 0 {
+                "PAUSE 退出自检未执行：CR4.VMXE 已为 1，拒绝干扰现有 hypervisor".to_string()
+            } else if (f & (1 << 10)) != 0 {
+                "PAUSE 退出自检未执行：当前 CPU 主控不允许 PAUSE exiting（bit10）".to_string()
+            } else if (f & (1 << 11)) != 0 {
+                format!(
+                    "VMLAUNCH 返回失败：VM_INSTRUCTION_ERROR=0x{:x}，CR4 恢复={}",
+                    pause.vm_instruction_error,
+                    if (f & (1 << 3)) != 0 { "是" } else { "否" }
+                )
+            } else if (f & (1 << 17)) != 0 {
+                format!(
+                    "PAUSE 主控位回读不一致：原始 0x{:x}、启用目标 0x{:x}、回读 0x{:x}、退出后回读 0x{:x}，字段 0x{:x}",
+                    pause.control_base, pause.control_pause, pause.control_readback,
+                    pause.post_exit_readback, pause.failed_field
+                )
+            } else if (f & (1 << 18)) != 0 {
+                format!(
+                    "PAUSE 退出 RIP 不符：观测 0x{:x}、期望 0x{:x}，本轮步进 {}，VMCALL 0x{:x}",
+                    pause.last_pause_rip, pause.expected_pause_rip, pause.step_in_round, pause.vmcall_rip
+                )
+            } else if (f & (1 << 14)) != 0 {
+                format!(
+                    "PAUSE 入口失败：首退出原因原始值 0x{:x}，步骤 {}",
+                    pause.last_exit_reason, pause.last_step
+                )
+            } else if (f & (1 << 15)) != 0 {
+                format!(
+                    "PAUSE 循环中出现意外退出：原因 {}（位图 0x{:x}），已完成 {} 轮",
+                    pause.last_exit_reason, pause.reason_bitmap, pause.iterations
+                )
+            } else if (f & (1 << 12)) != 0 {
+                format!(
+                    "PAUSE 循环中 VMRESUME 返回失败：RFLAGS=0x{:x}，VM_INSTRUCTION_ERROR=0x{:x}，已完成 {} 轮",
+                    pause.vm_resume_rc, pause.vm_instruction_error, pause.iterations
+                )
+            } else if (f & (1 << 13)) != 0 {
+                format!(
+                    "PAUSE 退出自检等待超时：当前 {} 轮、PAUSE 退出 {} 次，清理={}",
+                    pause.iterations, pause.pause_exits,
+                    if (f & (1 << 7)) != 0 { "成功" } else { "未完成" }
+                )
+            } else {
+                format!(
+                    "PAUSE 退出自检未成功：步骤 {}，flags=0x{:x}，轮次 {}/{}，PAUSE 退出 {}，VMCALL {}，步进 {}，清理={}",
+                    pause.last_step, f, pause.iterations, pause.target_iterations,
+                    pause.pause_exits, pause.vmcall_exits, pause.step_in_round,
+                    if (f & (1 << 7)) != 0 { "成功" } else { "未完成" }
+                )
+            };
+            let mut out = json!({
+                "stage": pause.stage,
+                "attempted": pause.attempted != 0,
+                "running": pause.running != 0,
+                "success": ok,
+                "iterations": pause.iterations,
+                "target_iterations": pause.target_iterations,
+                "pause_exits": pause.pause_exits,
+                "vmcall_exits": pause.vmcall_exits,
+                "exit_count": pause.exit_count,
+                "exits_handled": pause.exits_handled,
+                "entries": pause.entries,
+                "step_in_round": pause.step_in_round
+            });
+            out["launched"] = json!(pause.launched);
+            out["stop_requested"] = json!(pause.stop_requested);
+            out["stop_reason"] = json!(pause.stop_reason);
+            out["control_base"] = json!(pause.control_base);
+            out["control_pause"] = json!(pause.control_pause);
+            out["control_readback"] = json!(pause.control_readback);
+            out["post_exit_control"] = json!(pause.post_exit_control);
+            out["post_exit_readback"] = json!(pause.post_exit_readback);
+            out["last_exit_reason"] = json!(pause.last_exit_reason);
+            out["first_exit_reason"] = json!(pause.first_exit_reason);
+            out["reason_bitmap"] = json!(pause.reason_bitmap);
+            out["first_pause_rip"] = json!(pause.first_pause_rip);
+            out["last_pause_rip"] = json!(pause.last_pause_rip);
+            out["expected_pause_rip"] = json!(pause.expected_pause_rip);
+            out["pause1_rip"] = json!(pause.pause1_rip);
+            out["pause2_rip"] = json!(pause.pause2_rip);
+            out["vmcall_rip"] = json!(pause.vmcall_rip);
+            out["guest_rip_set"] = json!(pause.guest_rip_set);
+            out["guest_rsp_set"] = json!(pause.guest_rsp_set);
+            out["vmxon_rc"] = json!(pause.vmxon_rc);
+            out["vmclear_rc"] = json!(pause.vmclear_rc);
+            out["vmptrld_rc"] = json!(pause.vmptrld_rc);
+            out["vm_launch_rc"] = json!(pause.vm_launch_rc);
+            out["vm_resume_rc"] = json!(pause.vm_resume_rc);
+            out["vm_instruction_error"] = json!(pause.vm_instruction_error);
+            out["fields_written"] = json!(pause.fields_written);
+            out["fields_verified"] = json!(pause.fields_verified);
+            out["failed_field"] = json!(pause.failed_field);
+            out["cr4_before"] = json!(pause.cr4_before);
+            out["cr4_after"] = json!(pause.cr4_after);
+            out["start_tick"] = json!(pause.start_tick);
+            out["end_tick"] = json!(pause.end_tick);
+            out["last_step"] = json!(pause.last_step);
+            out["reserved0"] = json!(pause.reserved0);
+            out["reserved1"] = json!(pause.reserved1);
+            out["reserved2"] = json!(pause.reserved2);
+            out["flags"] = json!(f);
+            out["launched"] = json!((f & (1 << 0)) != 0);
+            out["exit_pause"] = json!((f & (1 << 1)) != 0);
+            out["vmxoff_done"] = json!((f & (1 << 2)) != 0);
+            out["cr4_restored"] = json!((f & (1 << 3)) != 0);
+            out["not_ready"] = json!((f & (1 << 4)) != 0);
+            out["vmxe_already_set"] = json!((f & (1 << 5)) != 0);
+            out["thread_failed"] = json!((f & (1 << 6)) != 0);
+            out["cleanup_ok"] = json!((f & (1 << 7)) != 0);
+            out["control_configured"] = json!((f & (1 << 8)) != 0);
+            out["exit_vmcall"] = json!((f & (1 << 9)) != 0);
+            out["unsupported"] = json!((f & (1 << 10)) != 0);
+            out["fail_vmlaunch"] = json!((f & (1 << 11)) != 0);
+            out["fail_vmresume"] = json!((f & (1 << 12)) != 0);
+            out["timeout"] = json!((f & (1 << 13)) != 0);
+            out["entry_failure"] = json!((f & (1 << 14)) != 0);
+            out["unexpected_exit"] = json!((f & (1 << 15)) != 0);
+            out["vmcs_fault"] = json!((f & (1 << 16)) != 0);
+            out["control_mismatch"] = json!((f & (1 << 17)) != 0);
+            out["rip_mismatch"] = json!((f & (1 << 18)) != 0);
+            out["policy_active"] = json!((f & (1 << 19)) != 0);
+            out["persistent_loop"] = json!((f & (1 << 20)) != 0);
+            out["auto_stopped"] = json!((f & (1 << 21)) != 0);
+            out["user_stopped"] = json!((f & (1 << 22)) != 0);
+            out["vmcall_rip_match"] = json!((f & (1 << 23)) != 0);
+            out["round_complete"] = json!((f & (1 << 24)) != 0);
+            out["pause_count_match"] = json!((f & (1 << 25)) != 0);
+            out["step_match"] = json!((f & (1 << 26)) != 0);
+            out["control_path_ok"] = json!((f & (1 << 27)) != 0);
+            out["pause1_rip_match"] = json!((f & (1 << 28)) != 0);
+            out["pause2_rip_match"] = json!((f & (1 << 29)) != 0);
+            out["final_round_match"] = json!((f & (1 << 30)) != 0);
             out["note"] = json!(note);
             Ok(out)
         } else if action == "status" {
