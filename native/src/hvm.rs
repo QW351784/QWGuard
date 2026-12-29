@@ -295,6 +295,14 @@ const QW_HVM_IOCTL_RUN_EX: u32 = 0x0022_A1B0;
 const QW_HVM_IOCTL_STOP_EX: u32 = 0x0022_A1B4;
 #[cfg(windows)]
 const QW_HVM_EX_MAGIC: u64 = 0x5157_4558_4350_5431;
+#[cfg(windows)]
+const QW_HVM_IOCTL_GET_INJ: u32 = 0x0022_61B8;
+#[cfg(windows)]
+const QW_HVM_IOCTL_RUN_INJ: u32 = 0x0022_A1BC;
+#[cfg(windows)]
+const QW_HVM_IOCTL_STOP_INJ: u32 = 0x0022_A1C0;
+#[cfg(windows)]
+const QW_HVM_INJ_MAGIC: u64 = 0x5157_494E_4A43_5431;
 
 #[cfg(windows)]
 const QW_HVM_F_VMX_MSR_VALID: u64 = 1 << 0;
@@ -1110,6 +1118,66 @@ struct QwHvmEx {
 #[cfg(windows)]
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
+struct QwHvmInj {
+    version: u64,
+    stage: u64,
+    attempted: u64,
+    launched: u64,
+    running: u64,
+    success: u64,
+    stop_requested: u64,
+    stop_reason: u64,
+    iterations: u64,
+    target_iterations: u64,
+    vmcall_exits: u64,
+    handler_deliveries: u64,
+    exit_count: u64,
+    exits_handled: u64,
+    event_injections: u64,
+    handler_counter: u64,
+    handler_expected: u64,
+    handler_last_rsp: u64,
+    handler_return_rip: u64,
+    handler_return_cs: u64,
+    handler_vmcall_rip: u64,
+    exception_bitmap: u64,
+    event_vector: u64,
+    event_type: u64,
+    event_intr_info: u64,
+    event_intr_info_readback: u64,
+    idt_base: u64,
+    idt_base_readback: u64,
+    idt_limit: u64,
+    idt_limit_readback: u64,
+    guest_rip_set: u64,
+    guest_rsp_set: u64,
+    handler_entry_rip: u64,
+    last_exit_reason: u64,
+    first_exit_reason: u64,
+    reason_bitmap: u64,
+    vmxon_rc: u64,
+    vmclear_rc: u64,
+    vmptrld_rc: u64,
+    vm_launch_rc: u64,
+    vm_resume_rc: u64,
+    vm_instruction_error: u64,
+    fields_written: u64,
+    fields_verified: u64,
+    failed_field: u64,
+    cr4_before: u64,
+    cr4_after: u64,
+    start_tick: u64,
+    end_tick: u64,
+    last_step: u64,
+    flags: u64,
+    reserved0: u64,
+    reserved1: u64,
+    reserved2: u64,
+}
+
+#[cfg(windows)]
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
 struct QwHvmPersist {
     version: u64,
     stage: u64,
@@ -1551,6 +1619,28 @@ fn read_ex_raw() -> Option<QwHvmEx> {
     None
 }
 
+#[cfg(windows)]
+fn read_inj_raw() -> Option<QwHvmInj> {
+    if let Ok(h) = crate::kdrv::open_named("QWGuardHvm") {
+        let mut inj = QwHvmInj::default();
+        let r = unsafe {
+            crate::kdrv::ioctl(
+                h,
+                QW_HVM_IOCTL_GET_INJ,
+                std::ptr::null_mut(),
+                0,
+                &mut inj as *mut QwHvmInj as *mut core::ffi::c_void,
+                std::mem::size_of::<QwHvmInj>() as u32,
+            )
+        };
+        crate::kdrv::close(h);
+        if r.is_ok() {
+            return Some(inj);
+        }
+    }
+    None
+}
+
 pub fn kernel_status() -> Value {
     let file = kernel_driver_path();
     let installed = std::path::Path::new(&file).exists();
@@ -1558,8 +1648,8 @@ pub fn kernel_status() -> Value {
         "available": false,
         "file_installed": installed,
         "driver_file": file,
-        "stage": 15,
-        "mode": "hvm-exception-bitmap",
+        "stage": 16,
+        "mode": "hvm-event-injection",
         "vendor": 0,
         "vendor_name": "",
         "hypervisor_present": false,
@@ -1877,9 +1967,13 @@ pub fn kernel_status() -> Value {
     let ex_defaults_a = json!({"ex_available": false, "ex_attempted": false, "ex_launched": false, "ex_running": false, "ex_success": false, "ex_stop_requested": false, "ex_stop_reason": 0, "ex_iterations": 0, "ex_target_iterations": 0, "ex_exception_exits": 0, "ex_ud2_first_exits": 0, "ex_ud2_second_exits": 0, "ex_vmcall_exits": 0, "ex_exit_count": 0, "ex_exits_handled": 0, "ex_gpr_checks": 0, "ex_gpr_mismatches": 0, "ex_exception_bitmap": 0, "ex_bitmap_readback": 0, "ex_default_bitmap": 0});
     let ex_defaults_b = json!({"ex_ud2_first_qualification": 0, "ex_ud2_second_qualification": 0, "ex_ud2_first_intr_info": 0, "ex_ud2_second_intr_info": 0, "ex_ud2_first_vector": 0, "ex_ud2_second_vector": 0, "ex_last_qualification": 0, "ex_last_guest_rip": 0, "ex_ud2_first_rip": 0, "ex_ud2_second_rip": 0, "ex_vmcall_rip": 0, "ex_first_exit_reason": 0, "ex_last_exit_reason": 0, "ex_reason_bitmap": 0, "ex_vmxon_rc": 0, "ex_vmclear_rc": 0, "ex_vmptrld_rc": 0, "ex_vm_launch_rc": 0, "ex_vm_resume_rc": 0, "ex_vm_instruction_error": 0, "ex_fields_written": 0, "ex_fields_verified": 0, "ex_failed_field": 0, "ex_cr4_before": 0, "ex_cr4_after": 0, "ex_start_tick": 0, "ex_end_tick": 0, "ex_last_step": 0, "ex_flags": 0});
     let ex_flags_defaults = json!({"ex_exit_ud2_first": false, "ex_exit_ud2_second": false, "ex_exit_vmcall": false, "ex_bitmap_ready": false, "ex_bitmap_mismatch": false, "ex_ud2_first_intercepted": false, "ex_ud2_second_intercepted": false, "ex_vector_match": false, "ex_intr_info_match": false, "ex_gpr_preserved": false, "ex_gpr_mismatch": false, "ex_policy_active": false, "ex_persistent_loop": false, "ex_auto_stopped": false, "ex_user_stopped": false, "ex_cleanup_ok": false, "ex_exception_mismatch": false, "ex_rip_match": false, "ex_bitmap_active": false});
+    let inj_defaults_a = json!({"inj_available": false, "inj_version": 0, "inj_stage": 0, "inj_attempted": false, "inj_launched": false, "inj_running": false, "inj_success": false, "inj_stop_requested": false, "inj_stop_reason": 0, "inj_iterations": 0, "inj_target_iterations": 0, "inj_vmcall_exits": 0, "inj_handler_deliveries": 0, "inj_exit_count": 0, "inj_exits_handled": 0, "inj_event_injections": 0, "inj_handler_counter": 0, "inj_handler_expected": 0, "inj_handler_last_rsp": 0});
+    let inj_defaults_b = json!({"inj_handler_return_rip": 0, "inj_handler_return_cs": 0, "inj_handler_vmcall_rip": 0, "inj_exception_bitmap": 0, "inj_event_vector": 0, "inj_event_type": 0, "inj_event_intr_info": 0, "inj_event_intr_info_readback": 0, "inj_idt_base": 0, "inj_idt_base_readback": 0, "inj_idt_limit": 0, "inj_idt_limit_readback": 0, "inj_guest_rip_set": 0, "inj_guest_rsp_set": 0, "inj_handler_entry_rip": 0, "inj_last_exit_reason": 0, "inj_first_exit_reason": 0, "inj_reason_bitmap": 0});
+    let inj_defaults_c = json!({"inj_vmxon_rc": 0, "inj_vmclear_rc": 0, "inj_vmptrld_rc": 0, "inj_vm_launch_rc": 0, "inj_vm_resume_rc": 0, "inj_vm_instruction_error": 0, "inj_fields_written": 0, "inj_fields_verified": 0, "inj_failed_field": 0, "inj_cr4_before": 0, "inj_cr4_after": 0, "inj_start_tick": 0, "inj_end_tick": 0, "inj_last_step": 0, "inj_flags": 0});
+    let inj_flags_defaults = json!({"inj_launched": false, "inj_exit_vmcall_handler": false, "inj_vmxoff_done": false, "inj_cr4_restored": false, "inj_not_ready": false, "inj_vmxe_already_set": false, "inj_thread_failed": false, "inj_cleanup_ok": false, "inj_event_configured": false, "inj_event_injected": false, "inj_idt_configured": false, "inj_handler_match": false, "inj_handler_counter_match": false, "inj_handler_return_rip_match": false, "inj_handler_return_cs_match": false, "inj_counter_mismatch": false, "inj_frame_mismatch": false, "inj_fail_vmlaunch": false, "inj_fail_vmresume": false, "inj_timeout": false, "inj_entry_failure": false, "inj_unexpected_exit": false, "inj_vmcs_fault": false, "inj_idt_mismatch": false, "inj_event_info_mismatch": false, "inj_rsp_mismatch": false, "inj_policy_active": false, "inj_persistent_loop": false, "inj_auto_stopped": false, "inj_user_stopped": false, "inj_return_frame_ready": false, "inj_event_vector_match": false});
     let io_defaults_b = json!({"io_bitmap_byte_value": 0, "io_read_qualification": 0, "io_write_qualification": 0, "io_read_rax_before": 0, "io_read_rax_after": 0, "io_emulated_read": 0, "io_write_attempt_rax": 0, "io_observed_rax": 0, "io_observed_rbx": 0, "io_observed_rdx": 0, "io_write_blocked_count": 0, "io_gpr_checks": 0, "io_gpr_mismatches": 0, "io_first_exit_reason": 0, "io_last_exit_reason": 0, "io_reason_bitmap": 0, "io_last_guest_rip": 0, "io_last_qualification": 0, "io_vmxon_rc": 0, "io_vmclear_rc": 0, "io_vmptrld_rc": 0, "io_vm_launch_rc": 0, "io_vm_resume_rc": 0, "io_vm_instruction_error": 0, "io_fields_written": 0, "io_fields_verified": 0, "io_failed_field": 0, "io_cr4_before": 0, "io_cr4_after": 0, "io_start_tick": 0, "io_end_tick": 0, "io_last_step": 0, "io_flags": 0});
     if let Some(o) = out.as_object_mut() {
-        for defaults in [&persist_defaults_a, &persist_defaults_b, &protect_defaults_a, &protect_defaults_b, &guard_defaults_a, &guard_defaults_b, &msr_defaults_a, &msr_defaults_b, &io_defaults_a, &io_defaults_b, &cr_defaults_a, &cr_defaults_b, &cr_flags_defaults, &ex_defaults_a, &ex_defaults_b, &ex_flags_defaults] {
+        for defaults in [&persist_defaults_a, &persist_defaults_b, &protect_defaults_a, &protect_defaults_b, &guard_defaults_a, &guard_defaults_b, &msr_defaults_a, &msr_defaults_b, &io_defaults_a, &io_defaults_b, &cr_defaults_a, &cr_defaults_b, &cr_flags_defaults, &ex_defaults_a, &ex_defaults_b, &ex_flags_defaults, &inj_defaults_a, &inj_defaults_b, &inj_defaults_c, &inj_flags_defaults] {
             if let Some(d) = defaults.as_object() {
                 for (k, v) in d {
                     o.insert(k.clone(), v.clone());
@@ -2737,6 +2831,103 @@ pub fn kernel_status() -> Value {
                         }));
                     }
                 }
+                // 阶段十六：读取最近一次 VM-entry 事件注入自检结果。
+                if let Some(inj) = read_inj_raw() {
+                    let f = inj.flags;
+                    if let Some(o) = out.as_object_mut() {
+                        o.insert("stage".into(), json!(inj.stage));
+                        o.insert("mode".into(), json!("hvm-event-injection"));
+                        o.insert("inj_available".into(), json!(true));
+                        o.insert("inj_attempted".into(), json!(inj.attempted != 0));
+                        o.insert("inj_launched".into(), json!(inj.launched != 0));
+                        o.insert("inj_running".into(), json!(inj.running != 0));
+                        o.insert("inj_success".into(), json!(inj.success != 0));
+                        o.insert("inj_stop_requested".into(), json!(inj.stop_requested != 0));
+                        o.insert("inj_stop_reason".into(), json!(inj.stop_reason));
+                        o.insert("inj_iterations".into(), json!(inj.iterations));
+                        o.insert("inj_target_iterations".into(), json!(inj.target_iterations));
+                        o.insert("inj_vmcall_exits".into(), json!(inj.vmcall_exits));
+                        o.insert("inj_handler_deliveries".into(), json!(inj.handler_deliveries));
+                        o.insert("inj_exit_count".into(), json!(inj.exit_count));
+                        o.insert("inj_exits_handled".into(), json!(inj.exits_handled));
+                        o.insert("inj_event_injections".into(), json!(inj.event_injections));
+                        o.insert("inj_handler_counter".into(), json!(inj.handler_counter));
+                        o.insert("inj_handler_expected".into(), json!(inj.handler_expected));
+                        o.insert("inj_handler_last_rsp".into(), json!(inj.handler_last_rsp));
+                        o.insert("inj_handler_return_rip".into(), json!(inj.handler_return_rip));
+                        o.insert("inj_handler_return_cs".into(), json!(inj.handler_return_cs));
+                        o.insert("inj_handler_vmcall_rip".into(), json!(inj.handler_vmcall_rip));
+                        o.insert("inj_exception_bitmap".into(), json!(inj.exception_bitmap));
+                        o.insert("inj_event_vector".into(), json!(inj.event_vector));
+                        o.insert("inj_event_type".into(), json!(inj.event_type));
+                        o.insert("inj_event_intr_info".into(), json!(inj.event_intr_info));
+                        o.insert("inj_event_intr_info_readback".into(), json!(inj.event_intr_info_readback));
+                        o.insert("inj_idt_base".into(), json!(inj.idt_base));
+                        o.insert("inj_idt_base_readback".into(), json!(inj.idt_base_readback));
+                        o.insert("inj_idt_limit".into(), json!(inj.idt_limit));
+                        o.insert("inj_idt_limit_readback".into(), json!(inj.idt_limit_readback));
+                        o.insert("inj_guest_rip_set".into(), json!(inj.guest_rip_set));
+                        o.insert("inj_guest_rsp_set".into(), json!(inj.guest_rsp_set));
+                        o.insert("inj_handler_entry_rip".into(), json!(inj.handler_entry_rip));
+                        o.insert("inj_last_exit_reason".into(), json!(inj.last_exit_reason));
+                        o.insert("inj_first_exit_reason".into(), json!(inj.first_exit_reason));
+                        o.insert("inj_reason_bitmap".into(), json!(inj.reason_bitmap));
+                        o.insert("inj_vmxon_rc".into(), json!(inj.vmxon_rc));
+                        o.insert("inj_vmclear_rc".into(), json!(inj.vmclear_rc));
+                        o.insert("inj_vmptrld_rc".into(), json!(inj.vmptrld_rc));
+                        o.insert("inj_vm_launch_rc".into(), json!(inj.vm_launch_rc));
+                        o.insert("inj_vm_resume_rc".into(), json!(inj.vm_resume_rc));
+                        o.insert("inj_vm_instruction_error".into(), json!(inj.vm_instruction_error));
+                        o.insert("inj_fields_written".into(), json!(inj.fields_written));
+                        o.insert("inj_fields_verified".into(), json!(inj.fields_verified));
+                        o.insert("inj_failed_field".into(), json!(inj.failed_field));
+                        o.insert("inj_cr4_before".into(), json!(inj.cr4_before));
+                        o.insert("inj_cr4_after".into(), json!(inj.cr4_after));
+                        o.insert("inj_start_tick".into(), json!(inj.start_tick));
+                        o.insert("inj_end_tick".into(), json!(inj.end_tick));
+                        o.insert("inj_last_step".into(), json!(inj.last_step));
+                        o.insert("inj_flags".into(), json!(inj.flags));
+                        o.insert("inj_launched".into(), json!((f & (1 << 0)) != 0));
+                        o.insert("inj_exit_vmcall_handler".into(), json!((f & (1 << 1)) != 0));
+                        o.insert("inj_not_ready".into(), json!((f & (1 << 4)) != 0));
+                        o.insert("inj_vmxe_already_set".into(), json!((f & (1 << 5)) != 0));
+                        o.insert("inj_thread_failed".into(), json!((f & (1 << 6)) != 0));
+                        o.insert("inj_event_configured".into(), json!((f & (1 << 8)) != 0));
+                        o.insert("inj_event_injected".into(), json!((f & (1 << 9)) != 0));
+                        o.insert("inj_idt_configured".into(), json!((f & (1 << 10)) != 0));
+                        o.insert("inj_handler_match".into(), json!((f & (1 << 11)) != 0));
+                        o.insert("inj_handler_counter_match".into(), json!((f & (1 << 12)) != 0));
+                        o.insert("inj_handler_return_rip_match".into(), json!((f & (1 << 13)) != 0));
+                        o.insert("inj_handler_return_cs_match".into(), json!((f & (1 << 14)) != 0));
+                        o.insert("inj_counter_mismatch".into(), json!((f & (1 << 15)) != 0));
+                        o.insert("inj_frame_mismatch".into(), json!((f & (1 << 16)) != 0));
+                        o.insert("inj_fail_vmlaunch".into(), json!((f & (1 << 17)) != 0));
+                        o.insert("inj_fail_vmresume".into(), json!((f & (1 << 18)) != 0));
+                        o.insert("inj_timeout".into(), json!((f & (1 << 19)) != 0));
+                        o.insert("inj_entry_failure".into(), json!((f & (1 << 20)) != 0));
+                        o.insert("inj_unexpected_exit".into(), json!((f & (1 << 21)) != 0));
+                        o.insert("inj_vmcs_fault".into(), json!((f & (1 << 22)) != 0));
+                        o.insert("inj_idt_mismatch".into(), json!((f & (1 << 23)) != 0));
+                        o.insert("inj_event_info_mismatch".into(), json!((f & (1 << 24)) != 0));
+                        o.insert("inj_rsp_mismatch".into(), json!((f & (1 << 25)) != 0));
+                        o.insert("inj_policy_active".into(), json!((f & (1 << 26)) != 0));
+                        o.insert("inj_persistent_loop".into(), json!((f & (1 << 27)) != 0));
+                        o.insert("inj_auto_stopped".into(), json!((f & (1 << 28)) != 0));
+                        o.insert("inj_user_stopped".into(), json!((f & (1 << 29)) != 0));
+                        o.insert("inj_return_frame_ready".into(), json!((f & (1 << 30)) != 0));
+                        o.insert("inj_event_vector_match".into(), json!((f & (1 << 31)) != 0));
+                        o.insert("inj_vmxoff_done".into(), json!((f & (1 << 2)) != 0));
+                        o.insert("inj_cr4_restored".into(), json!((f & (1 << 3)) != 0));
+                        o.insert("inj_cleanup_ok".into(), json!((f & (1 << 7)) != 0));
+                        o.insert("note".into(), json!(if inj.success != 0 {
+                            "HVM 驱动在线（阶段十六：VM-entry 事件注入自检成功，经 VM-entry 中断信息向客户机注入 #BP（向量 3、硬件异常类型、有效位 1），客户机 IDT 处理桩命中并累加计数，返回栈帧 RIP=0x400000/CS=0x10 匹配，16 轮后清理并恢复 CR4；仅专用线程驻留，未拦截系统进程）"
+                        } else if inj.attempted != 0 {
+                            "HVM 驱动在线（阶段十六：VM-entry 事件注入自检未成功，请查看 IDT/事件字段回读、处理桩计数、返回栈帧与清理状态）"
+                        } else {
+                            "HVM 驱动在线（阶段十六：VM-entry 事件注入自检入口就绪，尚未在真机触发）"
+                        }));
+                    }
+                }
             }
         }
     }
@@ -2781,9 +2972,9 @@ pub fn kernel_driver(action: &str) -> Result<Value, String> {
                 "installed": true,
                 "started": started,
                 "driver_file": file,
-                "stage": 15,
+                "stage": 16,
                 "note": if started {
-                    "HVM 驱动已加载（阶段十五：支持管理员显式触发的异常位图 #UD 拦截自检；默认加载不执行 VMXON/VMLAUNCH）"
+                    "HVM 驱动已加载（阶段十六：支持管理员显式触发的 VM-entry 事件注入自检；默认加载不执行 VMXON/VMLAUNCH）"
                 } else {
                     "HVM 能力探测驱动已登记为按需服务，但未能立即启动；请确认管理员权限与测试签名后手动 sc start QWGuardHvm"
                 },
@@ -3823,6 +4014,152 @@ pub fn kernel_driver(action: &str) -> Result<Value, String> {
             out["cleanup_ok"] = json!((f & (1 << 7)) != 0);
             out["exception_mismatch"] = json!((f & (1 << 29)) != 0);
             out["rip_match"] = json!((f & (1 << 30)) != 0);
+            out["note"] = json!(note);
+            Ok(out)
+        } else if action == "inj" || action == "event" || action == "inject" {
+            crate::security::require_admin("运行 HVM VM-entry 事件注入自检")?;
+            let h = crate::kdrv::open_named("QWGuardHvm")?;
+            let mut magic: u64 = QW_HVM_INJ_MAGIC;
+            let r = unsafe {
+                crate::kdrv::ioctl(
+                    h,
+                    QW_HVM_IOCTL_RUN_INJ,
+                    &mut magic as *mut u64 as *mut core::ffi::c_void,
+                    8,
+                    std::ptr::null_mut(),
+                    0,
+                )
+            };
+            crate::kdrv::close(h);
+            r.map_err(|e| format!("运行 VM-entry 事件注入自检失败：{e}"))?;
+            let inj = read_inj_raw().unwrap_or_default();
+            let f = inj.flags;
+            let ok = inj.success != 0;
+            let note = if ok {
+                format!(
+                    "VM-entry 事件注入成功：{} 轮 #BP（向量 {}、类型 {}）注入，中断信息 0x{:x} 回读 0x{:x}，客户机 IDT 桩命中 {} 次、内存计数 {}，返回栈帧 RIP=0x{:x}/CS=0x{:x} 匹配，已清理并恢复 CR4（仅专用线程驻留，未拦截系统进程）",
+                    inj.iterations, inj.event_vector, inj.event_type, inj.event_intr_info,
+                    inj.event_intr_info_readback, inj.handler_deliveries, inj.handler_counter,
+                    inj.handler_return_rip, inj.handler_return_cs
+                )
+            } else if (f & (1 << 4)) != 0 {
+                "VM-entry 事件注入未执行：硬件/固件/客户机内存前提不满足".to_string()
+            } else if (f & (1 << 5)) != 0 {
+                "VM-entry 事件注入未执行：CR4.VMXE 已为 1，拒绝干扰现有 hypervisor".to_string()
+            } else if (f & (1 << 17)) != 0 {
+                format!(
+                    "VMLAUNCH 返回失败：VM_INSTRUCTION_ERROR=0x{:x}，CR4 恢复={}",
+                    inj.vm_instruction_error,
+                    if (f & (1 << 3)) != 0 { "是" } else { "否" }
+                )
+            } else if (f & (1 << 23)) != 0 {
+                format!(
+                    "客户机 IDT 配置不一致：base 目标 0x{:x} 回读 0x{:x}，limit 目标 0x{:x} 回读 0x{:x}，字段 0x{:x}",
+                    inj.idt_base, inj.idt_base_readback, inj.idt_limit, inj.idt_limit_readback,
+                    inj.failed_field
+                )
+            } else if (f & (1 << 24)) != 0 {
+                format!(
+                    "VM-entry 事件字段配置不一致：目标 0x{:x}、回读 0x{:x}，字段 0x{:x}",
+                    inj.event_intr_info, inj.event_intr_info_readback, inj.failed_field
+                )
+            } else if (f & (1 << 15)) != 0 {
+                format!(
+                    "事件注入自检失败：处理桩计数 {} 与期望 {} 不符（第 {} 轮）",
+                    inj.handler_counter, inj.handler_expected, inj.iterations
+                )
+            } else if (f & (1 << 25)) != 0 {
+                format!(
+                    "事件注入自检失败：返回栈帧 RSP=0x{:x} 不在客户机栈范围或未对齐",
+                    inj.handler_last_rsp
+                )
+            } else if (f & (1 << 16)) != 0 {
+                format!(
+                    "事件注入自检失败：返回栈帧 RIP=0x{:x}、CS=0x{:x} 与期望 0x400000/0x10 不符",
+                    inj.handler_return_rip, inj.handler_return_cs
+                )
+            } else if (f & (1 << 18)) != 0 {
+                format!(
+                    "事件注入循环中 VMRESUME 返回失败：RFLAGS=0x{:x}，VM_INSTRUCTION_ERROR=0x{:x}，已完成 {} 轮",
+                    inj.vm_resume_rc, inj.vm_instruction_error, inj.iterations
+                )
+            } else if (f & (1 << 19)) != 0 {
+                format!(
+                    "事件注入自检等待超时：当前 {} 轮、VMCALL {} 次，清理={}",
+                    inj.iterations, inj.vmcall_exits,
+                    if (f & (1 << 7)) != 0 { "成功" } else { "未完成" }
+                )
+            } else {
+                format!(
+                    "VM-entry 事件注入未成功：步骤 {}，flags=0x{:x}，轮次 {}/{}，VMCALL {}，处理桩命中 {}，退出原因 {}，清理={}",
+                    inj.last_step, f, inj.iterations, inj.target_iterations, inj.vmcall_exits,
+                    inj.handler_deliveries, inj.last_exit_reason,
+                    if (f & (1 << 7)) != 0 { "成功" } else { "未完成" }
+                )
+            };
+            let mut out = json!({
+                "stage": inj.stage,
+                "attempted": inj.attempted != 0,
+                "running": inj.running != 0,
+                "success": ok,
+                "iterations": inj.iterations,
+                "target_iterations": inj.target_iterations,
+                "vmcall_exits": inj.vmcall_exits,
+                "handler_deliveries": inj.handler_deliveries,
+                "exit_count": inj.exit_count,
+                "exits_handled": inj.exits_handled,
+                "event_injections": inj.event_injections
+            });
+            out["handler_counter"] = json!(inj.handler_counter);
+            out["handler_expected"] = json!(inj.handler_expected);
+            out["handler_last_rsp"] = json!(inj.handler_last_rsp);
+            out["handler_return_rip"] = json!(inj.handler_return_rip);
+            out["handler_return_cs"] = json!(inj.handler_return_cs);
+            out["handler_vmcall_rip"] = json!(inj.handler_vmcall_rip);
+            out["exception_bitmap"] = json!(inj.exception_bitmap);
+            out["event_vector"] = json!(inj.event_vector);
+            out["event_type"] = json!(inj.event_type);
+            out["event_intr_info"] = json!(inj.event_intr_info);
+            out["event_intr_info_readback"] = json!(inj.event_intr_info_readback);
+            out["idt_base"] = json!(inj.idt_base);
+            out["idt_base_readback"] = json!(inj.idt_base_readback);
+            out["idt_limit"] = json!(inj.idt_limit);
+            out["idt_limit_readback"] = json!(inj.idt_limit_readback);
+            out["guest_rip_set"] = json!(inj.guest_rip_set);
+            out["guest_rsp_set"] = json!(inj.guest_rsp_set);
+            out["handler_entry_rip"] = json!(inj.handler_entry_rip);
+            out["last_exit_reason"] = json!(inj.last_exit_reason);
+            out["first_exit_reason"] = json!(inj.first_exit_reason);
+            out["reason_bitmap"] = json!(inj.reason_bitmap);
+            out["vmxon_rc"] = json!(inj.vmxon_rc);
+            out["vmclear_rc"] = json!(inj.vmclear_rc);
+            out["vmptrld_rc"] = json!(inj.vmptrld_rc);
+            out["vm_launch_rc"] = json!(inj.vm_launch_rc);
+            out["vm_resume_rc"] = json!(inj.vm_resume_rc);
+            out["vm_instruction_error"] = json!(inj.vm_instruction_error);
+            out["fields_written"] = json!(inj.fields_written);
+            out["fields_verified"] = json!(inj.fields_verified);
+            out["failed_field"] = json!(inj.failed_field);
+            out["cr4_before"] = json!(inj.cr4_before);
+            out["cr4_after"] = json!(inj.cr4_after);
+            out["last_step"] = json!(inj.last_step);
+            out["flags"] = json!(f);
+            out["event_configured"] = json!((f & (1 << 8)) != 0);
+            out["event_injected"] = json!((f & (1 << 9)) != 0);
+            out["idt_configured"] = json!((f & (1 << 10)) != 0);
+            out["handler_match"] = json!((f & (1 << 11)) != 0);
+            out["handler_counter_match"] = json!((f & (1 << 12)) != 0);
+            out["handler_return_rip_match"] = json!((f & (1 << 13)) != 0);
+            out["handler_return_cs_match"] = json!((f & (1 << 14)) != 0);
+            out["counter_mismatch"] = json!((f & (1 << 15)) != 0);
+            out["frame_mismatch"] = json!((f & (1 << 16)) != 0);
+            out["policy_active"] = json!((f & (1 << 26)) != 0);
+            out["persistent_loop"] = json!((f & (1 << 27)) != 0);
+            out["auto_stopped"] = json!((f & (1 << 28)) != 0);
+            out["user_stopped"] = json!((f & (1 << 29)) != 0);
+            out["cleanup_ok"] = json!((f & (1 << 7)) != 0);
+            out["return_frame_ready"] = json!((f & (1 << 30)) != 0);
+            out["event_vector_match"] = json!((f & (1 << 31)) != 0);
             out["note"] = json!(note);
             Ok(out)
         } else if action == "status" {
