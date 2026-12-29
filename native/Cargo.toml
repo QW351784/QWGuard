@@ -53,3 +53,8 @@ lto = "fat"
 codegen-units = 1
 panic = "unwind"
 strip = "symbols"
+
+# 最新 nightly 修紧了 if/else 分支的 deref 强制转换，asn1-rs 0.7.2 的 OID
+# 迭代分支需显式标注 &[u8]；该依赖经 yara-x -> x509-parser 引入，仅打此路径补丁。
+[patch.crates-io]
+asn1-rs = { path = "vendor/asn1-rs" }
