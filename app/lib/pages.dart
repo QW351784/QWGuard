@@ -4007,7 +4007,7 @@ class _ToolsPageState extends State<ToolsPage> {
     (I18n.t('文件保护（内核 HIPS）'), Icons.folder_special_rounded, I18n.t('Minifilter 驱动拦截文档目录的写入/删除/重命名'), I18n.t('网络与安全')),
     (I18n.t('内核 WFP 拦截驱动'), Icons.lan_rounded, I18n.t('内核 WFP 呼出驱动按 IPv4 黑名单拦截出站连接'), I18n.t('网络与安全')),
     (I18n.t('ELAM 早期启动防护'), Icons.verified_user_rounded, I18n.t('boot 阶段回调分类启动驱动，标记临时目录镜像'), I18n.t('网络与安全')),
-    (I18n.t('HVM 内核能力探测（阶段十三）'), Icons.memory_rounded, I18n.t('预构建 VMXON/VMCS 与 EPT 恒等映射；支持单核 VMCS 状态自检、受控 VMLAUNCH、VM-exit 分发、持久根模式循环、GPR 保存/恢复、CPUID 仿真、EPT 4KB 写保护守卫与 MSR 位图拦截，并新增 I/O 端口位图拦截（拦截端口 0x80 的 IN/OUT，仿真 IN 返回值、跳过 OUT 写指令，16 轮自动清理）'), I18n.t('网络与安全')),
+    (I18n.t('HVM 内核能力探测（阶段十四）'), Icons.memory_rounded, I18n.t('预构建 VMXON/VMCS 与 EPT 恒等映射；支持单核 VMCS 状态自检、受控 VMLAUNCH、VM-exit 分发、持久根模式循环、GPR 保存/恢复、CPUID 仿真、EPT 4KB 写保护守卫与 MSR/I/O 位图拦截，并新增 CR0/CR4 guest/host mask 写保护拦截（阻止客户机清除 CR0.WP 与 CR4.PGE，16 轮自动清理）'), I18n.t('网络与安全')),
     (I18n.t('注册表清理'), Icons.settings_rounded, I18n.t('清无效项，动手前先备份'), I18n.t('磁盘与文件')),
     (I18n.t('网络连接详情'), Icons.lan_rounded, I18n.t('查看本机 TCP/UDP 端口占用与对应进程'), I18n.t('网络与安全')),
     (I18n.t('网络诊断'), Icons.wifi_rounded, I18n.t('测连通性、看端口占用'), I18n.t('网络与安全')),
@@ -4148,7 +4148,7 @@ class _ToolsPageState extends State<ToolsPage> {
       case final _c when _c == I18n.t('ELAM 早期启动防护'):
         await _elamPanel(context);
         break;
-      case final _c when _c == I18n.t('HVM 内核能力探测（阶段十三）'):
+      case final _c when _c == I18n.t('HVM 内核能力探测（阶段十四）'):
         await _hvmProbePanel(context);
         break;
       case final _c when _c == I18n.t('环境自检'):
@@ -6142,10 +6142,27 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
             'cleanup': d['io_cleanup_ok'] == true ? I18n.t('是') : I18n.t('否'),
           })
         : '';
+    final crAvailable = d['cr_available'] == true;
+    final crAttempted = d['cr_attempted'] == true;
+    final crOk = d['cr_success'] == true;
+    final crState = crOk ? I18n.t('成功') : (crAttempted ? I18n.t('失败') : I18n.t('尚未运行'));
+    final crLine = crAvailable
+        ? I18n.ts('CR 拦截自检：{state}｜轮次 {iter}/{target}｜CR0 {cr0}｜CR4 {cr4}｜VMCALL {vmcall}｜CR 保持 {unchanged}｜GPR 保持 {gpr}｜清理 {cleanup}', {
+            'state': crState,
+            'iter': '${(d['cr_iterations'] as num?)?.toInt() ?? 0}',
+            'target': '${(d['cr_target_iterations'] as num?)?.toInt() ?? 0}',
+            'cr0': '${(d['cr_cr0_exits'] as num?)?.toInt() ?? 0}',
+            'cr4': '${(d['cr_cr4_exits'] as num?)?.toInt() ?? 0}',
+            'vmcall': '${(d['cr_vmcall_exits'] as num?)?.toInt() ?? 0}',
+            'unchanged': d['cr_cr_unchanged'] == true ? I18n.t('是') : I18n.t('否'),
+            'gpr': d['cr_gpr_preserved'] == true ? I18n.t('是') : I18n.t('否'),
+            'cleanup': d['cr_cleanup_ok'] == true ? I18n.t('是') : I18n.t('否'),
+          })
+        : '';
     final act = await showDialog<String>(
       context: context,
       builder: (ctx) => SimpleDialog(
-        title: Text(I18n.t('HVM 内核能力探测（阶段十三）'), style: TextStyle(fontSize: 16)),
+        title: Text(I18n.t('HVM 内核能力探测（阶段十四）'), style: TextStyle(fontSize: 16)),
         children: [
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
@@ -6164,7 +6181,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
                       'vpid': '${d['vpid_allowed'] == true ? I18n.t('支持') : I18n.t('不支持')}',
                       'mb': '${d['ept_2mb'] == true ? I18n.t('支持') : I18n.t('不支持')}',
                       'gb': '${d['ept_1gb'] == true ? I18n.t('支持') : I18n.t('不支持')}',
-                    }) + (planLine.isEmpty ? '' : '\n$planLine') + (stLine.isEmpty ? '' : '\n$stLine') + (lnLine.isEmpty ? '' : '\n$lnLine') + (dpLine.isEmpty ? '' : '\n$dpLine') + (psLine.isEmpty ? '' : '\n$psLine') + (prLine.isEmpty ? '' : '\n$prLine') + (gdLine.isEmpty ? '' : '\n$gdLine') + (msrLine.isEmpty ? '' : '\n$msrLine') + (ioLine.isEmpty ? '' : '\n$ioLine')
+                    }) + (planLine.isEmpty ? '' : '\n$planLine') + (stLine.isEmpty ? '' : '\n$stLine') + (lnLine.isEmpty ? '' : '\n$lnLine') + (dpLine.isEmpty ? '' : '\n$dpLine') + (psLine.isEmpty ? '' : '\n$psLine') + (prLine.isEmpty ? '' : '\n$prLine') + (gdLine.isEmpty ? '' : '\n$gdLine') + (msrLine.isEmpty ? '' : '\n$msrLine') + (ioLine.isEmpty ? '' : '\n$ioLine') + (crLine.isEmpty ? '' : '\n$crLine')
                   : '${installed ? I18n.t('HVM 能力探测驱动文件已安装，等待加载。') : I18n.t('HVM 能力探测驱动未安装。')}\n${d['note'] ?? ''}',
               style: TextStyle(fontSize: 12, color: Theme.of(ctx).hintColor),
             ),
@@ -6185,6 +6202,8 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
             SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'msr'), child: Text(I18n.t('运行 MSR 位图拦截自检（拦截 IA32_FEATURE_CONTROL 的 RDMSR/WRMSR，仿真隐藏 VMX 能力并阻断写入）'))),
           if (ioAvailable)
             SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'io'), child: Text(I18n.t('运行 I/O 位图拦截自检（拦截端口 0x80 的 IN/OUT，仿真 IN 返回值、跳过 OUT 写入）'))),
+          if (crAvailable)
+            SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'cr'), child: Text(I18n.t('运行 CR0/CR4 写保护拦截自检（通过 guest/host mask 阻止清除 CR0.WP 与 CR4.PGE）'))),
           SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'install'), child: Text(I18n.t('安装/加载 HVM 能力探测驱动'))),
           SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'uninstall'), child: Text(I18n.t('卸载 HVM 能力探测驱动'))),
           SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'cancel'), child: Text(I18n.t('取消'))),
@@ -6304,9 +6323,23 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       );
       if (confirm != true || !context.mounted) return;
     }
+    if (act == 'cr') {
+      final confirm = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(I18n.t('确认运行 CR0/CR4 写保护拦截自检'), style: TextStyle(fontSize: 16)),
+          content: Text(I18n.t('将在当前 CPU 真实执行 VMXON/VMPTRLD/VMLAUNCH，并在 VMCS 中配置 CR0/CR4 guest/host mask 与 read shadow，把 CR0.WP 与 CR4.PGE 交由宿主机所有；客户机每轮尝试清除 CR0.WP 与 CR4.PGE 触发 CR access 退出（原因 28），处理函数校验退出资格并阻止修改、推进 RIP，随后 VMCALL 校验全部 15 个客户机 GPR 与 CR0/CR4 未变，完成 16 轮后 VMCLEAR/VMXOFF、恢复 CR4；仅在该专用线程内短暂驻留根模式，不拦截系统进程，仅建议在支持 VT-x 且在 BIOS 开启 VT-x 的真机由管理员执行。'), style: TextStyle(fontSize: 12)),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(I18n.t('取消'))),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(I18n.t('确定'))),
+          ],
+        ),
+      );
+      if (confirm != true || !context.mounted) return;
+    }
     final r = await Native.hvmDriverAsync(act);
     if (!context.mounted) return;
-    _toolsAlert(context, Icons.memory_rounded, I18n.t('HVM 内核能力探测（阶段十三）'), r['message']?.toString() ?? I18n.t('操作完成'));
+    _toolsAlert(context, Icons.memory_rounded, I18n.t('HVM 内核能力探测（阶段十四）'), r['message']?.toString() ?? I18n.t('操作完成'));
   }
 
   Future<void> _netBlock(BuildContext context) async {

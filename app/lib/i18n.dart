@@ -4751,6 +4751,12 @@ class I18n {
     '卸载 HVM 能力探测驱动': '卸载 HVM 能力探测驱动',
     '未检测到 VT-x/AMD-V，当前不可配置硬件虚拟化加固': '未检测到 VT-x/AMD-V，当前不可配置硬件虚拟化加固',
     '系统内核隔离操作失败': '系统内核隔离操作失败',
+    'HVM 内核能力探测（阶段十四）': 'HVM 内核能力探测（阶段十四）',
+    '预构建 VMXON/VMCS 与 EPT 恒等映射；支持单核 VMCS 状态自检、受控 VMLAUNCH、VM-exit 分发、持久根模式循环、GPR 保存/恢复、CPUID 仿真、EPT 4KB 写保护守卫与 MSR/I/O 位图拦截，并新增 CR0/CR4 guest/host mask 写保护拦截（阻止客户机清除 CR0.WP 与 CR4.PGE，16 轮自动清理）': '预构建 VMXON/VMCS 与 EPT 恒等映射；支持单核 VMCS 状态自检、受控 VMLAUNCH、VM-exit 分发、持久根模式循环、GPR 保存/恢复、CPUID 仿真、EPT 4KB 写保护守卫与 MSR/I/O 位图拦截，并新增 CR0/CR4 guest/host mask 写保护拦截（阻止客户机清除 CR0.WP 与 CR4.PGE，16 轮自动清理）',
+    'CR 拦截自检：{state}｜轮次 {iter}/{target}｜CR0 {cr0}｜CR4 {cr4}｜VMCALL {vmcall}｜CR 保持 {unchanged}｜GPR 保持 {gpr}｜清理 {cleanup}': 'CR 拦截自检：{state}｜轮次 {iter}/{target}｜CR0 {cr0}｜CR4 {cr4}｜VMCALL {vmcall}｜CR 保持 {unchanged}｜GPR 保持 {gpr}｜清理 {cleanup}',
+    '运行 CR0/CR4 写保护拦截自检（通过 guest/host mask 阻止清除 CR0.WP 与 CR4.PGE）': '运行 CR0/CR4 写保护拦截自检（通过 guest/host mask 阻止清除 CR0.WP 与 CR4.PGE）',
+    '确认运行 CR0/CR4 写保护拦截自检': '确认运行 CR0/CR4 写保护拦截自检',
+    '将在当前 CPU 真实执行 VMXON/VMPTRLD/VMLAUNCH，并在 VMCS 中配置 CR0/CR4 guest/host mask 与 read shadow，把 CR0.WP 与 CR4.PGE 交由宿主机所有；客户机每轮尝试清除 CR0.WP 与 CR4.PGE 触发 CR access 退出（原因 28），处理函数校验退出资格并阻止修改、推进 RIP，随后 VMCALL 校验全部 15 个客户机 GPR 与 CR0/CR4 未变，完成 16 轮后 VMCLEAR/VMXOFF、恢复 CR4；仅在该专用线程内短暂驻留根模式，不拦截系统进程，仅建议在支持 VT-x 且在 BIOS 开启 VT-x 的真机由管理员执行。': '将在当前 CPU 真实执行 VMXON/VMPTRLD/VMLAUNCH，并在 VMCS 中配置 CR0/CR4 guest/host mask 与 read shadow，把 CR0.WP 与 CR4.PGE 交由宿主机所有；客户机每轮尝试清除 CR0.WP 与 CR4.PGE 触发 CR access 退出（原因 28），处理函数校验退出资格并阻止修改、推进 RIP，随后 VMCALL 校验全部 15 个客户机 GPR 与 CR0/CR4 未变，完成 16 轮后 VMCLEAR/VMXOFF、恢复 CR4；仅在该专用线程内短暂驻留根模式，不拦截系统进程，仅建议在支持 VT-x 且在 BIOS 开启 VT-x 的真机由管理员执行。',
 
   };
   static const Map<String, String> _moreEn = {
@@ -6004,6 +6010,12 @@ class I18n {
     '卸载 HVM 能力探测驱动': 'Uninstall HVM capability probe driver',
     '未检测到 VT-x/AMD-V，当前不可配置硬件虚拟化加固': 'VT-x/AMD-V not detected; hardware virtualization hardening cannot be configured',
     '系统内核隔离操作失败': 'System kernel isolation operation failed',
+    'HVM 内核能力探测（阶段十四）': 'HVM kernel capability probe (stage 14)',
+    '预构建 VMXON/VMCS 与 EPT 恒等映射；支持单核 VMCS 状态自检、受控 VMLAUNCH、VM-exit 分发、持久根模式循环、GPR 保存/恢复、CPUID 仿真、EPT 4KB 写保护守卫与 MSR/I/O 位图拦截，并新增 CR0/CR4 guest/host mask 写保护拦截（阻止客户机清除 CR0.WP 与 CR4.PGE，16 轮自动清理）': 'Pre-builds VMXON/VMCS and an EPT identity map; supports single-core VMCS state self-test, controlled VMLAUNCH, VM-exit dispatch, persistent root-mode loop, GPR save/restore, CPUID emulation, EPT 4KB write-protection guard and MSR/I/O bitmap interception, and adds CR0/CR4 guest/host mask write-protection interception (blocks guest attempts to clear CR0.WP and CR4.PGE, automatically cleans up after 16 rounds)',
+    'CR 拦截自检：{state}｜轮次 {iter}/{target}｜CR0 {cr0}｜CR4 {cr4}｜VMCALL {vmcall}｜CR 保持 {unchanged}｜GPR 保持 {gpr}｜清理 {cleanup}': 'CR interception self-test: {state} | rounds {iter}/{target} | CR0 {cr0} | CR4 {cr4} | VMCALL {vmcall} | CR unchanged {unchanged} | GPR preserved {gpr} | cleanup {cleanup}',
+    '运行 CR0/CR4 写保护拦截自检（通过 guest/host mask 阻止清除 CR0.WP 与 CR4.PGE）': 'Run CR0/CR4 write-protection interception self-test (block clearing CR0.WP and CR4.PGE via guest/host mask)',
+    '确认运行 CR0/CR4 写保护拦截自检': 'Confirm CR0/CR4 write-protection interception self-test',
+    '将在当前 CPU 真实执行 VMXON/VMPTRLD/VMLAUNCH，并在 VMCS 中配置 CR0/CR4 guest/host mask 与 read shadow，把 CR0.WP 与 CR4.PGE 交由宿主机所有；客户机每轮尝试清除 CR0.WP 与 CR4.PGE 触发 CR access 退出（原因 28），处理函数校验退出资格并阻止修改、推进 RIP，随后 VMCALL 校验全部 15 个客户机 GPR 与 CR0/CR4 未变，完成 16 轮后 VMCLEAR/VMXOFF、恢复 CR4；仅在该专用线程内短暂驻留根模式，不拦截系统进程，仅建议在支持 VT-x 且在 BIOS 开启 VT-x 的真机由管理员执行。': 'Will really execute VMXON/VMPTRLD/VMLAUNCH on the current CPU and configure the CR0/CR4 guest/host mask and read shadows in the VMCS so CR0.WP and CR4.PGE are host-owned. Each guest round attempts to clear CR0.WP and CR4.PGE, causing CR access VM exits (reason 28); the handler validates exit qualifications, blocks the changes and advances RIP. VMCALL then verifies all 15 guest GPRs and that CR0/CR4 are unchanged. After 16 rounds VMCLEAR/VMXOFF and CR4 restore run. Root mode is held only briefly in this dedicated thread and does not intercept system processes; run as administrator only on a real VT-x machine with VT-x enabled in BIOS.',
 
   };
   static const Map<String, String> _moreJa = {
@@ -7257,6 +7269,12 @@ class I18n {
     '卸载 HVM 能力探测驱动': 'HVM 機能検出ドライバーをアンインストール',
     '未检测到 VT-x/AMD-V，当前不可配置硬件虚拟化加固': 'VT-x/AMD-V が検出されないため、ハードウェア仮想化の強化を設定できません',
     '系统内核隔离操作失败': 'システム カーネル分離の操作に失敗しました',
+    'HVM 内核能力探测（阶段十四）': 'HVM カーネル機能検出（ステージ 14）',
+    '预构建 VMXON/VMCS 与 EPT 恒等映射；支持单核 VMCS 状态自检、受控 VMLAUNCH、VM-exit 分发、持久根模式循环、GPR 保存/恢复、CPUID 仿真、EPT 4KB 写保护守卫与 MSR/I/O 位图拦截，并新增 CR0/CR4 guest/host mask 写保护拦截（阻止客户机清除 CR0.WP 与 CR4.PGE，16 轮自动清理）': 'VMXON/VMCS と EPT 恒等マップを事前構築；単核 VMCS 状態セルフテスト、制御された VMLAUNCH、VM-exit ディスパッチ、永続ルートモードループ、GPR 保存/復元、CPUID エミュレーション、EPT 4KB 書き込み保護ガード、MSR/I/O ビットマップ傍受に対応し、CR0/CR4 guest/host mask 書き込み保護傍受を追加（ゲストによる CR0.WP と CR4.PGE のクリアを阻止し、16 ラウンド後に自動クリーンアップ）',
+    'CR 拦截自检：{state}｜轮次 {iter}/{target}｜CR0 {cr0}｜CR4 {cr4}｜VMCALL {vmcall}｜CR 保持 {unchanged}｜GPR 保持 {gpr}｜清理 {cleanup}': 'CR 傍受セルフテスト：{state}｜ラウンド {iter}/{target}｜CR0 {cr0}｜CR4 {cr4}｜VMCALL {vmcall}｜CR 保持 {unchanged}｜GPR 保持 {gpr}｜クリーンアップ {cleanup}',
+    '运行 CR0/CR4 写保护拦截自检（通过 guest/host mask 阻止清除 CR0.WP 与 CR4.PGE）': 'CR0/CR4 書き込み保護傍受セルフテストを実行（guest/host mask で CR0.WP と CR4.PGE のクリアを阻止）',
+    '确认运行 CR0/CR4 写保护拦截自检': 'CR0/CR4 書き込み保護傍受セルフテストを確認',
+    '将在当前 CPU 真实执行 VMXON/VMPTRLD/VMLAUNCH，并在 VMCS 中配置 CR0/CR4 guest/host mask 与 read shadow，把 CR0.WP 与 CR4.PGE 交由宿主机所有；客户机每轮尝试清除 CR0.WP 与 CR4.PGE 触发 CR access 退出（原因 28），处理函数校验退出资格并阻止修改、推进 RIP，随后 VMCALL 校验全部 15 个客户机 GPR 与 CR0/CR4 未变，完成 16 轮后 VMCLEAR/VMXOFF、恢复 CR4；仅在该专用线程内短暂驻留根模式，不拦截系统进程，仅建议在支持 VT-x 且在 BIOS 开启 VT-x 的真机由管理员执行。': '現在の CPU で VMXON/VMPTRLD/VMLAUNCH を実際に実行し、VMCS に CR0/CR4 の guest/host mask と read shadow を設定して CR0.WP と CR4.PGE をホスト所有にします。ゲストは毎ラウンド CR0.WP と CR4.PGE をクリアしようとして CR アクセス VM-exit（理由 28）を発生させ、ハンドラーは終了資格を検証して変更を阻止し RIP を進めます。続いて VMCALL で 15 個のゲスト GPR と CR0/CR4 が不変であることを検証します。16 ラウンド後に VMCLEAR/VMXOFF と CR4 復元を行います。この専用スレッド内でのみ一時的にルートモードに留まり、システムプロセスは傍受しません。VT-x 対応で BIOS の VT-x を有効にした実機で管理者のみ実行してください。',
 
   };
   static const Map<String, String> _moreKo = {
@@ -8510,6 +8528,12 @@ class I18n {
     '卸载 HVM 能力探测驱动': 'HVM 기능 탐지 드라이버 제거',
     '未检测到 VT-x/AMD-V，当前不可配置硬件虚拟化加固': 'VT-x/AMD-V가 감지되지 않아 하드웨어 가상화 강화를 구성할 수 없습니다',
     '系统内核隔离操作失败': '시스템 커널 격리 작업에 실패했습니다',
+    'HVM 内核能力探测（阶段十四）': 'HVM 커널 기능 탐지(14단계)',
+    '预构建 VMXON/VMCS 与 EPT 恒等映射；支持单核 VMCS 状态自检、受控 VMLAUNCH、VM-exit 分发、持久根模式循环、GPR 保存/恢复、CPUID 仿真、EPT 4KB 写保护守卫与 MSR/I/O 位图拦截，并新增 CR0/CR4 guest/host mask 写保护拦截（阻止客户机清除 CR0.WP 与 CR4.PGE，16 轮自动清理）': 'VMXON/VMCS 및 EPT 항등 매핑을 미리 구성하고 단일 코어 VMCS 상태 자가 점검, 제어된 VMLAUNCH, VM-exit 디스패치, 영구 루트 모드 루프, GPR 저장/복원, CPUID 에뮬레이션, EPT 4KB 쓰기 보호 가드, MSR/I/O 비트맵 가로채기를 지원하며 CR0/CR4 guest/host mask 쓰기 보호 가로채기를 추가합니다(게스트가 CR0.WP 및 CR4.PGE를 지우려는 시도를 차단하고 16회 후 자동 정리).',
+    'CR 拦截自检：{state}｜轮次 {iter}/{target}｜CR0 {cr0}｜CR4 {cr4}｜VMCALL {vmcall}｜CR 保持 {unchanged}｜GPR 保持 {gpr}｜清理 {cleanup}': 'CR 가로채기 자가 점검: {state}｜회차 {iter}/{target}｜CR0 {cr0}｜CR4 {cr4}｜VMCALL {vmcall}｜CR 유지 {unchanged}｜GPR 유지 {gpr}｜정리 {cleanup}',
+    '运行 CR0/CR4 写保护拦截自检（通过 guest/host mask 阻止清除 CR0.WP 与 CR4.PGE）': 'CR0/CR4 쓰기 보호 가로채기 자가 점검 실행(guest/host mask로 CR0.WP 및 CR4.PGE 지우기 차단)',
+    '确认运行 CR0/CR4 写保护拦截自检': 'CR0/CR4 쓰기 보호 가로채기 자가 점검 확인',
+    '将在当前 CPU 真实执行 VMXON/VMPTRLD/VMLAUNCH，并在 VMCS 中配置 CR0/CR4 guest/host mask 与 read shadow，把 CR0.WP 与 CR4.PGE 交由宿主机所有；客户机每轮尝试清除 CR0.WP 与 CR4.PGE 触发 CR access 退出（原因 28），处理函数校验退出资格并阻止修改、推进 RIP，随后 VMCALL 校验全部 15 个客户机 GPR 与 CR0/CR4 未变，完成 16 轮后 VMCLEAR/VMXOFF、恢复 CR4；仅在该专用线程内短暂驻留根模式，不拦截系统进程，仅建议在支持 VT-x 且在 BIOS 开启 VT-x 的真机由管理员执行。': '현재 CPU에서 VMXON/VMPTRLD/VMLAUNCH를 실제로 실행하고 VMCS에 CR0/CR4 guest/host mask와 read shadow를 설정하여 CR0.WP와 CR4.PGE를 호스트 소유로 만듭니다. 게스트는 매 회차 CR0.WP와 CR4.PGE를 지우려 하여 CR 액세스 VM-exit(이유 28)를 발생시키고, 핸들러는 종료 자격을 검증하여 변경을 차단하고 RIP를 진행합니다. 이어서 VMCALL로 15개 게스트 GPR과 CR0/CR4가 변하지 않았음을 검증합니다. 16회 후 VMCLEAR/VMXOFF와 CR4 복원을 수행합니다. 이 전용 스레드에서만 잠시 루트 모드에 머물며 시스템 프로세스를 가로채지 않습니다. VT-x를 지원하고 BIOS에서 VT-x를 켠 실제 PC에서 관리자만 실행하십시오.',
 
   };
   // <<< MORE_I18N_END

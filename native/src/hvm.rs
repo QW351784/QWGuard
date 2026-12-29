@@ -201,7 +201,7 @@ pub fn configure(_req: &str) -> Result<Value, String> {
     Err("硬件虚拟化加固（VBS/HVCI）仅支持 Windows".to_string())
 }
 
-// ================= 自研 HVM 驱动（\.\QWGuardHvm，阶段十） =================
+// ================= 自研 HVM 驱动（\.\QWGuardHvm，阶段十四） =================
 // 与 kernel/qwguard_hvm.c 配套：能力探测 + VMX 启动规划 + 阶段六 VMCS 全量预置自检
 // + 阶段七管理员显式触发的受控 VMLAUNCH + 阶段八受控 VM-exit 分发 + 阶段九专用线程
 // 持久 VMX 根模式循环分发 + 阶段十完整客户机 GPR 保存/恢复、CPUID 仿真（隐藏
@@ -210,9 +210,11 @@ pub fn configure(_req: &str) -> Result<Value, String> {
 // 跳过写指令、GPR 与哨兵数据校验、恢复 EPT 大页）+ 阶段十二 MSR 位图拦截与
 // RDMSR/WRMSR 仿真（拦截 IA32_FEATURE_CONTROL，屏蔽 VMX 能力并阻断写入）+
 // 阶段十三 I/O 端口位图拦截与 IN/OUT 指令仿真（拦截端口 0x80，仿真 IN 返回值、
-// 跳过 OUT 写指令并校验全部 GPR）。默认加载不执行 VMXON/VMLAUNCH，不全局驻留根模式；
-// 结构体必须与内核一致：CAPS=64B，DETAILS=192B，PLAN=200B，SELFTEST=240B，
-// LAUNCH=208B，DISPATCH=256B，PERSIST=320B，PROTECT=384B，GUARD=432B，MSR=432B，IO=432B。
+// 跳过 OUT 写指令并校验全部 GPR）+ 阶段十四 CR0/CR4 guest/host mask 写保护拦截
+// （屏蔽 CR0.WP/CR4.PGE，阻止客户机清除尝试并校验 CR 与 GPR 未变）。默认加载不执行
+// VMXON/VMLAUNCH，不全局驻留根模式；结构体必须与内核一致：CAPS=64B，DETAILS=192B，
+// PLAN=200B，SELFTEST=240B，LAUNCH=208B，DISPATCH=256B，PERSIST=320B，PROTECT=384B，
+// GUARD=432B，MSR=432B，IO=432B，CR=432B。
 #[cfg(windows)]
 const QW_HVM_IOCTL_GET_CAPS: u32 = 0x0022_6140;
 #[cfg(windows)]
@@ -277,6 +279,14 @@ const QW_HVM_IOCTL_RUN_IO: u32 = 0x0022_A198;
 const QW_HVM_IOCTL_STOP_IO: u32 = 0x0022_A19C;
 #[cfg(windows)]
 const QW_HVM_IO_MAGIC: u64 = 0x5157_494F_424D_5031;
+#[cfg(windows)]
+const QW_HVM_IOCTL_GET_CR: u32 = 0x0022_61A0;
+#[cfg(windows)]
+const QW_HVM_IOCTL_RUN_CR: u32 = 0x0022_A1A4;
+#[cfg(windows)]
+const QW_HVM_IOCTL_STOP_CR: u32 = 0x0022_A1A8;
+#[cfg(windows)]
+const QW_HVM_CR_MAGIC: u64 = 0x5157_4352_484D_3031;
 
 #[cfg(windows)]
 const QW_HVM_F_VMX_MSR_VALID: u64 = 1 << 0;
@@ -975,6 +985,66 @@ struct QwHvmIo {
 #[cfg(windows)]
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
+struct QwHvmCr {
+    version: u64,
+    stage: u64,
+    attempted: u64,
+    launched: u64,
+    running: u64,
+    success: u64,
+    stop_requested: u64,
+    stop_reason: u64,
+    iterations: u64,
+    target_iterations: u64,
+    cr0_exits: u64,
+    cr4_exits: u64,
+    vmcall_exits: u64,
+    exit_count: u64,
+    exits_handled: u64,
+    cr0_mask: u64,
+    cr0_shadow: u64,
+    cr4_mask: u64,
+    cr4_shadow: u64,
+    guest_cr0_before: u64,
+    guest_cr0_after: u64,
+    guest_cr4_before: u64,
+    guest_cr4_after: u64,
+    cr0_attempt_value: u64,
+    cr4_attempt_value: u64,
+    cr0_readback: u64,
+    cr4_readback: u64,
+    cr0_qualification: u64,
+    cr4_qualification: u64,
+    cr0_blocked_count: u64,
+    cr4_blocked_count: u64,
+    gpr_checks: u64,
+    gpr_mismatches: u64,
+    first_exit_reason: u64,
+    last_exit_reason: u64,
+    reason_bitmap: u64,
+    last_guest_rip: u64,
+    last_qualification: u64,
+    vmxon_rc: u64,
+    vmclear_rc: u64,
+    vmptrld_rc: u64,
+    vm_launch_rc: u64,
+    vm_resume_rc: u64,
+    vm_instruction_error: u64,
+    fields_written: u64,
+    fields_verified: u64,
+    failed_field: u64,
+    cr4_before: u64,
+    cr4_after: u64,
+    start_tick: u64,
+    end_tick: u64,
+    last_step: u64,
+    flags: u64,
+    reserved0: u64,
+}
+
+#[cfg(windows)]
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
 struct QwHvmPersist {
     version: u64,
     stage: u64,
@@ -1372,6 +1442,28 @@ fn read_io_raw() -> Option<QwHvmIo> {
     None
 }
 
+#[cfg(windows)]
+fn read_cr_raw() -> Option<QwHvmCr> {
+    if let Ok(h) = crate::kdrv::open_named("QWGuardHvm") {
+        let mut cr = QwHvmCr::default();
+        let r = unsafe {
+            crate::kdrv::ioctl(
+                h,
+                QW_HVM_IOCTL_GET_CR,
+                std::ptr::null_mut(),
+                0,
+                &mut cr as *mut QwHvmCr as *mut core::ffi::c_void,
+                std::mem::size_of::<QwHvmCr>() as u32,
+            )
+        };
+        crate::kdrv::close(h);
+        if r.is_ok() {
+            return Some(cr);
+        }
+    }
+    None
+}
+
 pub fn kernel_status() -> Value {
     let file = kernel_driver_path();
     let installed = std::path::Path::new(&file).exists();
@@ -1379,8 +1471,8 @@ pub fn kernel_status() -> Value {
         "available": false,
         "file_installed": installed,
         "driver_file": file,
-        "stage": 13,
-        "mode": "hvm-io-bitmap",
+        "stage": 14,
+        "mode": "hvm-cr-mask",
         "vendor": 0,
         "vendor_name": "",
         "hypervisor_present": false,
@@ -1411,9 +1503,9 @@ pub fn kernel_status() -> Value {
         "ept_invvpid": false,
         "ept_wb": false,
         "note": if installed {
-            "HVM 驱动文件已安装；阶段九支持管理员显式触发的单核持久 VMX 根模式循环分发（专用线程内 CPUID/VMCALL/HLT 退出并 VMRESUME，64 轮后清理），默认加载不执行 VMXON/VMLAUNCH"
+            "HVM 驱动文件已安装；阶段十四支持管理员显式触发的 CR0/CR4 写保护拦截自检，默认加载不执行 VMXON/VMLAUNCH"
         } else {
-            "HVM 驱动未安装（阶段九：专用线程持久根模式循环分发入口，仍非全系统核晶 HVM 替代）"
+            "HVM 驱动未安装（阶段十四：CR0/CR4 guest/host mask 写保护拦截自检入口，仍非全系统核晶 HVM 替代）"
         },
     });
     let plan_defaults = json!({
@@ -1692,9 +1784,12 @@ pub fn kernel_status() -> Value {
     let msr_defaults_a = json!({"msr_available": false, "msr_attempted": false, "msr_launched": false, "msr_running": false, "msr_success": false, "msr_stop_requested": false, "msr_stop_reason": 0, "msr_iterations": 0, "msr_target_iterations": 0, "msr_read_exits": 0, "msr_write_exits": 0, "msr_vmcall_exits": 0, "msr_exit_count": 0, "msr_exits_handled": 0, "msr_read_intercepted": false, "msr_write_intercepted": false, "msr_read_emulated": false, "msr_write_blocked": false, "msr_msr_unchanged": false, "msr_gpr_preserved": false, "msr_gpr_mismatch": false, "msr_policy_active": false, "msr_cleanup_ok": false, "msr_persistent_loop": false, "msr_auto_stopped": false, "msr_user_stopped": false, "msr_bitmap_ready": false, "msr_bitmap_unavailable": false, "msr_msr_mismatch": false, "msr_bitmap_pa": 0, "msr_index": 0, "msr_read_bitmap_byte": 0});
     let msr_defaults_b = json!({"msr_read_bitmap_mask": 0, "msr_write_bitmap_byte": 0, "msr_write_bitmap_mask": 0, "msr_feature_control_before": 0, "msr_feature_control_after": 0, "msr_emulated_value": 0, "msr_observed_rax": 0, "msr_observed_rdx": 0, "msr_write_attempt_eax": 0, "msr_write_attempt_edx": 0, "msr_gpr_checks": 0, "msr_gpr_mismatches": 0, "msr_first_exit_reason": 0, "msr_last_exit_reason": 0, "msr_reason_bitmap": 0, "msr_last_guest_rip": 0, "msr_last_qualification": 0, "msr_last_guest_linear": 0, "msr_last_guest_phys": 0, "msr_vmxon_rc": 0, "msr_vmclear_rc": 0, "msr_vmptrld_rc": 0, "msr_vm_launch_rc": 0, "msr_vm_resume_rc": 0, "msr_vm_instruction_error": 0, "msr_fields_written": 0, "msr_fields_verified": 0, "msr_failed_field": 0, "msr_cr4_before": 0, "msr_cr4_after": 0, "msr_start_tick": 0, "msr_end_tick": 0, "msr_last_step": 0, "msr_flags": 0});
     let io_defaults_a = json!({"io_available": false, "io_attempted": false, "io_launched": false, "io_running": false, "io_success": false, "io_stop_requested": false, "io_stop_reason": 0, "io_iterations": 0, "io_target_iterations": 0, "io_read_exits": 0, "io_write_exits": 0, "io_vmcall_exits": 0, "io_exit_count": 0, "io_exits_handled": 0, "io_read_intercepted": false, "io_write_intercepted": false, "io_read_emulated": false, "io_write_blocked": false, "io_write_skipped": false, "io_port_match": false, "io_gpr_preserved": false, "io_gpr_mismatch": false, "io_policy_active": false, "io_cleanup_ok": false, "io_persistent_loop": false, "io_auto_stopped": false, "io_user_stopped": false, "io_bitmap_ready": false, "io_bitmap_unavailable": false, "io_io_mismatch": false, "io_bitmap_a_pa": 0, "io_bitmap_b_pa": 0, "io_port": 0, "io_bitmap_byte": 0, "io_bitmap_mask": 0});
+    let cr_defaults_a = json!({"cr_available": false, "cr_attempted": false, "cr_launched": false, "cr_running": false, "cr_success": false, "cr_stop_requested": false, "cr_stop_reason": 0, "cr_iterations": 0, "cr_target_iterations": 0, "cr_cr0_exits": 0, "cr_cr4_exits": 0, "cr_vmcall_exits": 0, "cr_exit_count": 0, "cr_exits_handled": 0, "cr_cr0_mask": 0, "cr_cr0_shadow": 0, "cr_cr4_mask": 0, "cr_cr4_shadow": 0, "cr_guest_cr0_before": 0, "cr_guest_cr0_after": 0, "cr_guest_cr4_before": 0, "cr_guest_cr4_after": 0, "cr_cr0_attempt_value": 0, "cr_cr4_attempt_value": 0, "cr_cr0_readback": 0, "cr_cr4_readback": 0});
+    let cr_defaults_b = json!({"cr_cr0_qualification": 0, "cr_cr4_qualification": 0, "cr_cr0_blocked_count": 0, "cr_cr4_blocked_count": 0, "cr_gpr_checks": 0, "cr_gpr_mismatches": 0, "cr_first_exit_reason": 0, "cr_last_exit_reason": 0, "cr_reason_bitmap": 0, "cr_last_guest_rip": 0, "cr_last_qualification": 0, "cr_vmxon_rc": 0, "cr_vmclear_rc": 0, "cr_vmptrld_rc": 0, "cr_vm_launch_rc": 0, "cr_vm_resume_rc": 0, "cr_vm_instruction_error": 0, "cr_fields_written": 0, "cr_fields_verified": 0, "cr_failed_field": 0, "cr_cr4_before": 0, "cr_cr4_after": 0, "cr_start_tick": 0, "cr_end_tick": 0, "cr_last_step": 0, "cr_flags": 0});
+    let cr_flags_defaults = json!({"cr_exit_cr0_write": false, "cr_exit_cr4_write": false, "cr_exit_vmcall": false, "cr_mask_ready": false, "cr_mask_unavailable": false, "cr_cr0_intercepted": false, "cr_cr4_intercepted": false, "cr_cr0_blocked": false, "cr_cr4_blocked": false, "cr_cr_unchanged": false, "cr_gpr_preserved": false, "cr_gpr_mismatch": false, "cr_policy_active": false, "cr_persistent_loop": false, "cr_auto_stopped": false, "cr_user_stopped": false, "cr_cleanup_ok": false, "cr_cr_mismatch": false, "cr_qual_match": false});
     let io_defaults_b = json!({"io_bitmap_byte_value": 0, "io_read_qualification": 0, "io_write_qualification": 0, "io_read_rax_before": 0, "io_read_rax_after": 0, "io_emulated_read": 0, "io_write_attempt_rax": 0, "io_observed_rax": 0, "io_observed_rbx": 0, "io_observed_rdx": 0, "io_write_blocked_count": 0, "io_gpr_checks": 0, "io_gpr_mismatches": 0, "io_first_exit_reason": 0, "io_last_exit_reason": 0, "io_reason_bitmap": 0, "io_last_guest_rip": 0, "io_last_qualification": 0, "io_vmxon_rc": 0, "io_vmclear_rc": 0, "io_vmptrld_rc": 0, "io_vm_launch_rc": 0, "io_vm_resume_rc": 0, "io_vm_instruction_error": 0, "io_fields_written": 0, "io_fields_verified": 0, "io_failed_field": 0, "io_cr4_before": 0, "io_cr4_after": 0, "io_start_tick": 0, "io_end_tick": 0, "io_last_step": 0, "io_flags": 0});
     if let Some(o) = out.as_object_mut() {
-        for defaults in [&persist_defaults_a, &persist_defaults_b, &protect_defaults_a, &protect_defaults_b, &guard_defaults_a, &guard_defaults_b, &msr_defaults_a, &msr_defaults_b, &io_defaults_a, &io_defaults_b] {
+        for defaults in [&persist_defaults_a, &persist_defaults_b, &protect_defaults_a, &protect_defaults_b, &guard_defaults_a, &guard_defaults_b, &msr_defaults_a, &msr_defaults_b, &io_defaults_a, &io_defaults_b, &cr_defaults_a, &cr_defaults_b, &cr_flags_defaults] {
             if let Some(d) = defaults.as_object() {
                 for (k, v) in d {
                     o.insert(k.clone(), v.clone());
@@ -2379,6 +2474,94 @@ pub fn kernel_status() -> Value {
                         }));
                     }
                 }
+                // 阶段十四：读取最近一次 CR0/CR4 guest/host mask 写保护拦截自检结果。
+                if let Some(cr) = read_cr_raw() {
+                    let f = cr.flags;
+                    if let Some(o) = out.as_object_mut() {
+                        o.insert("stage".into(), json!(cr.stage));
+                        o.insert("mode".into(), json!("hvm-cr-mask"));
+                        o.insert("cr_available".into(), json!(true));
+                        o.insert("cr_version".into(), json!(cr.version));
+                        o.insert("cr_stage".into(), json!(cr.stage));
+                        o.insert("cr_attempted".into(), json!(cr.attempted != 0));
+                        o.insert("cr_launched".into(), json!(cr.launched != 0));
+                        o.insert("cr_running".into(), json!(cr.running != 0));
+                        o.insert("cr_success".into(), json!(cr.success != 0));
+                        o.insert("cr_stop_requested".into(), json!(cr.stop_requested != 0));
+                        o.insert("cr_stop_reason".into(), json!(cr.stop_reason));
+                        o.insert("cr_iterations".into(), json!(cr.iterations));
+                        o.insert("cr_target_iterations".into(), json!(cr.target_iterations));
+                        o.insert("cr_cr0_exits".into(), json!(cr.cr0_exits));
+                        o.insert("cr_cr4_exits".into(), json!(cr.cr4_exits));
+                        o.insert("cr_vmcall_exits".into(), json!(cr.vmcall_exits));
+                        o.insert("cr_exit_count".into(), json!(cr.exit_count));
+                        o.insert("cr_exits_handled".into(), json!(cr.exits_handled));
+                        o.insert("cr_cr0_mask".into(), json!(cr.cr0_mask));
+                        o.insert("cr_cr0_shadow".into(), json!(cr.cr0_shadow));
+                        o.insert("cr_cr4_mask".into(), json!(cr.cr4_mask));
+                        o.insert("cr_cr4_shadow".into(), json!(cr.cr4_shadow));
+                        o.insert("cr_guest_cr0_before".into(), json!(cr.guest_cr0_before));
+                        o.insert("cr_guest_cr0_after".into(), json!(cr.guest_cr0_after));
+                        o.insert("cr_guest_cr4_before".into(), json!(cr.guest_cr4_before));
+                        o.insert("cr_guest_cr4_after".into(), json!(cr.guest_cr4_after));
+                        o.insert("cr_cr0_attempt_value".into(), json!(cr.cr0_attempt_value));
+                        o.insert("cr_cr4_attempt_value".into(), json!(cr.cr4_attempt_value));
+                        o.insert("cr_cr0_readback".into(), json!(cr.cr0_readback));
+                        o.insert("cr_cr4_readback".into(), json!(cr.cr4_readback));
+                        o.insert("cr_cr0_qualification".into(), json!(cr.cr0_qualification));
+                        o.insert("cr_cr4_qualification".into(), json!(cr.cr4_qualification));
+                        o.insert("cr_cr0_blocked_count".into(), json!(cr.cr0_blocked_count));
+                        o.insert("cr_cr4_blocked_count".into(), json!(cr.cr4_blocked_count));
+                        o.insert("cr_gpr_checks".into(), json!(cr.gpr_checks));
+                        o.insert("cr_gpr_mismatches".into(), json!(cr.gpr_mismatches));
+                        o.insert("cr_first_exit_reason".into(), json!(cr.first_exit_reason));
+                        o.insert("cr_last_exit_reason".into(), json!(cr.last_exit_reason));
+                        o.insert("cr_reason_bitmap".into(), json!(cr.reason_bitmap));
+                        o.insert("cr_last_guest_rip".into(), json!(cr.last_guest_rip));
+                        o.insert("cr_last_qualification".into(), json!(cr.last_qualification));
+                        o.insert("cr_vmxon_rc".into(), json!(cr.vmxon_rc));
+                        o.insert("cr_vmclear_rc".into(), json!(cr.vmclear_rc));
+                        o.insert("cr_vmptrld_rc".into(), json!(cr.vmptrld_rc));
+                        o.insert("cr_vm_launch_rc".into(), json!(cr.vm_launch_rc));
+                        o.insert("cr_vm_resume_rc".into(), json!(cr.vm_resume_rc));
+                        o.insert("cr_vm_instruction_error".into(), json!(cr.vm_instruction_error));
+                        o.insert("cr_fields_written".into(), json!(cr.fields_written));
+                        o.insert("cr_fields_verified".into(), json!(cr.fields_verified));
+                        o.insert("cr_failed_field".into(), json!(cr.failed_field));
+                        o.insert("cr_cr4_before".into(), json!(cr.cr4_before));
+                        o.insert("cr_cr4_after".into(), json!(cr.cr4_after));
+                        o.insert("cr_start_tick".into(), json!(cr.start_tick));
+                        o.insert("cr_end_tick".into(), json!(cr.end_tick));
+                        o.insert("cr_last_step".into(), json!(cr.last_step));
+                        o.insert("cr_flags".into(), json!(cr.flags));
+                        o.insert("cr_exit_cr0_write".into(), json!((f & (1 << 1)) != 0));
+                        o.insert("cr_exit_cr4_write".into(), json!((f & (1 << 8)) != 0));
+                        o.insert("cr_exit_vmcall".into(), json!((f & (1 << 9)) != 0));
+                        o.insert("cr_mask_ready".into(), json!((f & (1 << 17)) != 0));
+                        o.insert("cr_mask_unavailable".into(), json!((f & (1 << 18)) != 0));
+                        o.insert("cr_cr0_intercepted".into(), json!((f & (1 << 19)) != 0));
+                        o.insert("cr_cr4_intercepted".into(), json!((f & (1 << 20)) != 0));
+                        o.insert("cr_cr0_blocked".into(), json!((f & (1 << 21)) != 0));
+                        o.insert("cr_cr4_blocked".into(), json!((f & (1 << 22)) != 0));
+                        o.insert("cr_cr_unchanged".into(), json!((f & (1 << 23)) != 0));
+                        o.insert("cr_gpr_preserved".into(), json!((f & (1 << 24)) != 0));
+                        o.insert("cr_gpr_mismatch".into(), json!((f & (1 << 25)) != 0));
+                        o.insert("cr_policy_active".into(), json!((f & (1 << 26)) != 0));
+                        o.insert("cr_persistent_loop".into(), json!((f & (1 << 27)) != 0));
+                        o.insert("cr_auto_stopped".into(), json!((f & (1 << 28)) != 0));
+                        o.insert("cr_user_stopped".into(), json!((f & (1 << 29)) != 0));
+                        o.insert("cr_cleanup_ok".into(), json!((f & (1 << 7)) != 0));
+                        o.insert("cr_cr_mismatch".into(), json!((f & (1 << 30)) != 0));
+                        o.insert("cr_qual_match".into(), json!((f & (1 << 31)) != 0));
+                        o.insert("note".into(), json!(if cr.success != 0 {
+                            "HVM 驱动在线（阶段十四：CR0/CR4 guest/host mask 写保护拦截自检成功，客户机清除 CR0.WP/CR4.PGE 的写尝试均被拦截并阻止，回读与 15 个 GPR 保持，已 VMXOFF/恢复 CR4；仅专用线程驻留，未拦截系统进程）"
+                        } else if cr.attempted != 0 {
+                            "HVM 驱动在线（阶段十四：CR0/CR4 写保护拦截自检未成功，请查看 CR 退出资格、尝试值、CR 是否保持与清理状态）"
+                        } else {
+                            "HVM 驱动在线（阶段十四：CR0/CR4 写保护拦截自检入口就绪，尚未在真机触发）"
+                        }));
+                    }
+                }
             }
         }
     }
@@ -2423,9 +2606,9 @@ pub fn kernel_driver(action: &str) -> Result<Value, String> {
                 "installed": true,
                 "started": started,
                 "driver_file": file,
-                "stage": 13,
+                "stage": 14,
                 "note": if started {
-                    "HVM 驱动已加载（阶段十三：支持管理员显式触发的 I/O 端口位图拦截与 IN/OUT 仿真自检；默认加载不执行 VMXON/VMLAUNCH）"
+                    "HVM 驱动已加载（阶段十四：支持管理员显式触发的 CR0/CR4 guest/host mask 写保护拦截自检；默认加载不执行 VMXON/VMLAUNCH）"
                 } else {
                     "HVM 能力探测驱动已登记为按需服务，但未能立即启动；请确认管理员权限与测试签名后手动 sc start QWGuardHvm"
                 },
@@ -3203,6 +3386,132 @@ pub fn kernel_driver(action: &str) -> Result<Value, String> {
             out["gpr_preserved"] = json!((f & QW_HVM_IO_F_GPR_PRESERVED) != 0);
             out["cleanup_ok"] = json!((f & QW_HVM_IO_F_CLEANUP_OK) != 0);
             out["io_mismatch"] = json!((f & QW_HVM_IO_F_IO_MISMATCH) != 0);
+            out["note"] = json!(note);
+            Ok(out)
+        } else if action == "cr" || action == "crmask" {
+            crate::security::require_admin("运行 HVM CR0/CR4 写保护拦截自检")?;
+            let h = crate::kdrv::open_named("QWGuardHvm")?;
+            let mut magic: u64 = QW_HVM_CR_MAGIC;
+            let r = unsafe {
+                crate::kdrv::ioctl(
+                    h,
+                    QW_HVM_IOCTL_RUN_CR,
+                    &mut magic as *mut u64 as *mut core::ffi::c_void,
+                    8,
+                    std::ptr::null_mut(),
+                    0,
+                )
+            };
+            crate::kdrv::close(h);
+            r.map_err(|e| format!("运行 CR0/CR4 写保护拦截自检失败：{e}"))?;
+            let cr = read_cr_raw().unwrap_or_default();
+            let f = cr.flags;
+            let ok = cr.success != 0;
+            let note = if ok {
+                format!(
+                    "CR0/CR4 写保护拦截成功：{} 轮、CR0 写退出 {} 次、CR4 写退出 {} 次、VMCALL {} 次；清除 CR0.WP(0x{:x}) 与 CR4.PGE(0x{:x}) 的写尝试均被阻止，CR0/CR4 保持、15 个 GPR 保持并清理（仅专用线程驻留，未拦截系统进程）",
+                    cr.iterations, cr.cr0_exits, cr.cr4_exits, cr.vmcall_exits,
+                    cr.cr0_mask, cr.cr4_mask
+                )
+            } else if (f & (1 << 4)) != 0 {
+                "CR0/CR4 写保护拦截未执行：硬件/固件/客户机内存前提不满足".to_string()
+            } else if (f & (1 << 18)) != 0 {
+                "CR0/CR4 写保护拦截未执行：CPU 固定位不允许 CR0.WP 或 CR4.PGE 屏蔽".to_string()
+            } else if (f & (1 << 5)) != 0 {
+                "CR0/CR4 写保护拦截未执行：CR4.VMXE 已为 1，拒绝干扰现有 hypervisor".to_string()
+            } else if (f & (1 << 11)) != 0 {
+                format!(
+                    "VMLAUNCH 返回失败：VM_INSTRUCTION_ERROR=0x{:x}，CR4 恢复={}",
+                    cr.vm_instruction_error,
+                    if (f & (1 << 3)) != 0 { "是" } else { "否" }
+                )
+            } else if (f & (1 << 30)) != 0 {
+                format!(
+                    "CR 拦截校验失败：退出资格/CR 状态/尝试值不符（CR0 {} 次、CR4 {} 次、VMCALL {} 次）",
+                    cr.cr0_exits, cr.cr4_exits, cr.vmcall_exits
+                )
+            } else if (f & (1 << 25)) != 0 {
+                format!(
+                    "CR 拦截自检失败：VMCALL 退出时客户机 GPR 校验不匹配 {} 次，已完成 {} 轮",
+                    cr.gpr_mismatches, cr.iterations
+                )
+            } else if (f & (1 << 12)) != 0 {
+                format!(
+                    "CR 拦截循环中 VMRESUME 返回失败：RFLAGS=0x{:x}，VM_INSTRUCTION_ERROR=0x{:x}，已完成 {} 轮",
+                    cr.vm_resume_rc, cr.vm_instruction_error, cr.iterations
+                )
+            } else if (f & (1 << 13)) != 0 {
+                format!(
+                    "CR0/CR4 写保护拦截等待超时：当前 {} 轮、CR0 {} 次、CR4 {} 次，清理={}",
+                    cr.iterations, cr.cr0_exits, cr.cr4_exits,
+                    if (f & (1 << 7)) != 0 { "成功" } else { "未完成" }
+                )
+            } else {
+                format!(
+                    "CR0/CR4 写保护拦截未成功：步骤 {}，flags=0x{:x}，轮次 {}/{}，CR0 {}，CR4 {}，VMCALL {}，mask 就绪={}，CR 保持={}，清理={}",
+                    cr.last_step, f, cr.iterations, cr.target_iterations,
+                    cr.cr0_exits, cr.cr4_exits, cr.vmcall_exits,
+                    if (f & (1 << 17)) != 0 { "是" } else { "否" },
+                    if (f & (1 << 23)) != 0 { "是" } else { "否" },
+                    if (f & (1 << 7)) != 0 { "成功" } else { "未完成" }
+                )
+            };
+            let mut out = json!({
+                "stage": cr.stage,
+                "attempted": cr.attempted != 0,
+                "running": cr.running != 0,
+                "success": ok,
+                "stop_requested": cr.stop_requested != 0,
+                "stop_reason": cr.stop_reason,
+                "iterations": cr.iterations,
+                "target_iterations": cr.target_iterations,
+                "cr0_exits": cr.cr0_exits,
+                "cr4_exits": cr.cr4_exits,
+                "vmcall_exits": cr.vmcall_exits,
+                "exit_count": cr.exit_count,
+                "exits_handled": cr.exits_handled,
+                "cr0_mask": cr.cr0_mask,
+                "cr0_shadow": cr.cr0_shadow,
+                "cr4_mask": cr.cr4_mask,
+                "cr4_shadow": cr.cr4_shadow
+            });
+            out["guest_cr0_before"] = json!(cr.guest_cr0_before);
+            out["guest_cr0_after"] = json!(cr.guest_cr0_after);
+            out["guest_cr4_before"] = json!(cr.guest_cr4_before);
+            out["guest_cr4_after"] = json!(cr.guest_cr4_after);
+            out["cr0_attempt_value"] = json!(cr.cr0_attempt_value);
+            out["cr4_attempt_value"] = json!(cr.cr4_attempt_value);
+            out["cr0_readback"] = json!(cr.cr0_readback);
+            out["cr4_readback"] = json!(cr.cr4_readback);
+            out["cr0_qualification"] = json!(cr.cr0_qualification);
+            out["cr4_qualification"] = json!(cr.cr4_qualification);
+            out["cr0_blocked_count"] = json!(cr.cr0_blocked_count);
+            out["cr4_blocked_count"] = json!(cr.cr4_blocked_count);
+            out["gpr_checks"] = json!(cr.gpr_checks);
+            out["gpr_mismatches"] = json!(cr.gpr_mismatches);
+            out["cr4_before"] = json!(cr.cr4_before);
+            out["cr4_after"] = json!(cr.cr4_after);
+            out["vmxon_rc"] = json!(cr.vmxon_rc);
+            out["vmclear_rc"] = json!(cr.vmclear_rc);
+            out["vmptrld_rc"] = json!(cr.vmptrld_rc);
+            out["vm_launch_rc"] = json!(cr.vm_launch_rc);
+            out["vm_resume_rc"] = json!(cr.vm_resume_rc);
+            out["vm_instruction_error"] = json!(cr.vm_instruction_error);
+            out["fields_written"] = json!(cr.fields_written);
+            out["fields_verified"] = json!(cr.fields_verified);
+            out["failed_field"] = json!(cr.failed_field);
+            out["last_step"] = json!(cr.last_step);
+            out["flags"] = json!(f);
+            out["mask_ready"] = json!((f & (1 << 17)) != 0);
+            out["cr0_intercepted"] = json!((f & (1 << 19)) != 0);
+            out["cr4_intercepted"] = json!((f & (1 << 20)) != 0);
+            out["cr0_blocked"] = json!((f & (1 << 21)) != 0);
+            out["cr4_blocked"] = json!((f & (1 << 22)) != 0);
+            out["cr_unchanged"] = json!((f & (1 << 23)) != 0);
+            out["gpr_preserved"] = json!((f & (1 << 24)) != 0);
+            out["qual_match"] = json!((f & (1 << 31)) != 0);
+            out["cleanup_ok"] = json!((f & (1 << 7)) != 0);
+            out["cr_mismatch"] = json!((f & (1 << 30)) != 0);
             out["note"] = json!(note);
             Ok(out)
         } else if action == "status" {
