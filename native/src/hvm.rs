@@ -287,6 +287,14 @@ const QW_HVM_IOCTL_RUN_CR: u32 = 0x0022_A1A4;
 const QW_HVM_IOCTL_STOP_CR: u32 = 0x0022_A1A8;
 #[cfg(windows)]
 const QW_HVM_CR_MAGIC: u64 = 0x5157_4352_484D_3031;
+#[cfg(windows)]
+const QW_HVM_IOCTL_GET_EX: u32 = 0x0022_61AC;
+#[cfg(windows)]
+const QW_HVM_IOCTL_RUN_EX: u32 = 0x0022_A1B0;
+#[cfg(windows)]
+const QW_HVM_IOCTL_STOP_EX: u32 = 0x0022_A1B4;
+#[cfg(windows)]
+const QW_HVM_EX_MAGIC: u64 = 0x5157_4558_4350_5431;
 
 #[cfg(windows)]
 const QW_HVM_F_VMX_MSR_VALID: u64 = 1 << 0;
@@ -1045,6 +1053,63 @@ struct QwHvmCr {
 #[cfg(windows)]
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
+struct QwHvmEx {
+    version: u64,
+    stage: u64,
+    attempted: u64,
+    launched: u64,
+    running: u64,
+    success: u64,
+    stop_requested: u64,
+    stop_reason: u64,
+    iterations: u64,
+    target_iterations: u64,
+    exception_exits: u64,
+    ud2_first_exits: u64,
+    ud2_second_exits: u64,
+    vmcall_exits: u64,
+    exit_count: u64,
+    exits_handled: u64,
+    gpr_checks: u64,
+    gpr_mismatches: u64,
+    exception_bitmap: u64,
+    bitmap_readback: u64,
+    default_bitmap: u64,
+    ud2_first_qualification: u64,
+    ud2_second_qualification: u64,
+    ud2_first_intr_info: u64,
+    ud2_second_intr_info: u64,
+    ud2_first_vector: u64,
+    ud2_second_vector: u64,
+    last_qualification: u64,
+    last_guest_rip: u64,
+    ud2_first_rip: u64,
+    ud2_second_rip: u64,
+    vmcall_rip: u64,
+    first_exit_reason: u64,
+    last_exit_reason: u64,
+    reason_bitmap: u64,
+    vmxon_rc: u64,
+    vmclear_rc: u64,
+    vmptrld_rc: u64,
+    vm_launch_rc: u64,
+    vm_resume_rc: u64,
+    vm_instruction_error: u64,
+    fields_written: u64,
+    fields_verified: u64,
+    failed_field: u64,
+    cr4_before: u64,
+    cr4_after: u64,
+    start_tick: u64,
+    end_tick: u64,
+    last_step: u64,
+    flags: u64,
+    reserved0: u64,
+}
+
+#[cfg(windows)]
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
 struct QwHvmPersist {
     version: u64,
     stage: u64,
@@ -1464,6 +1529,28 @@ fn read_cr_raw() -> Option<QwHvmCr> {
     None
 }
 
+#[cfg(windows)]
+fn read_ex_raw() -> Option<QwHvmEx> {
+    if let Ok(h) = crate::kdrv::open_named("QWGuardHvm") {
+        let mut ex = QwHvmEx::default();
+        let r = unsafe {
+            crate::kdrv::ioctl(
+                h,
+                QW_HVM_IOCTL_GET_EX,
+                std::ptr::null_mut(),
+                0,
+                &mut ex as *mut QwHvmEx as *mut core::ffi::c_void,
+                std::mem::size_of::<QwHvmEx>() as u32,
+            )
+        };
+        crate::kdrv::close(h);
+        if r.is_ok() {
+            return Some(ex);
+        }
+    }
+    None
+}
+
 pub fn kernel_status() -> Value {
     let file = kernel_driver_path();
     let installed = std::path::Path::new(&file).exists();
@@ -1471,8 +1558,8 @@ pub fn kernel_status() -> Value {
         "available": false,
         "file_installed": installed,
         "driver_file": file,
-        "stage": 14,
-        "mode": "hvm-cr-mask",
+        "stage": 15,
+        "mode": "hvm-exception-bitmap",
         "vendor": 0,
         "vendor_name": "",
         "hypervisor_present": false,
@@ -1787,9 +1874,12 @@ pub fn kernel_status() -> Value {
     let cr_defaults_a = json!({"cr_available": false, "cr_attempted": false, "cr_launched": false, "cr_running": false, "cr_success": false, "cr_stop_requested": false, "cr_stop_reason": 0, "cr_iterations": 0, "cr_target_iterations": 0, "cr_cr0_exits": 0, "cr_cr4_exits": 0, "cr_vmcall_exits": 0, "cr_exit_count": 0, "cr_exits_handled": 0, "cr_cr0_mask": 0, "cr_cr0_shadow": 0, "cr_cr4_mask": 0, "cr_cr4_shadow": 0, "cr_guest_cr0_before": 0, "cr_guest_cr0_after": 0, "cr_guest_cr4_before": 0, "cr_guest_cr4_after": 0, "cr_cr0_attempt_value": 0, "cr_cr4_attempt_value": 0, "cr_cr0_readback": 0, "cr_cr4_readback": 0});
     let cr_defaults_b = json!({"cr_cr0_qualification": 0, "cr_cr4_qualification": 0, "cr_cr0_blocked_count": 0, "cr_cr4_blocked_count": 0, "cr_gpr_checks": 0, "cr_gpr_mismatches": 0, "cr_first_exit_reason": 0, "cr_last_exit_reason": 0, "cr_reason_bitmap": 0, "cr_last_guest_rip": 0, "cr_last_qualification": 0, "cr_vmxon_rc": 0, "cr_vmclear_rc": 0, "cr_vmptrld_rc": 0, "cr_vm_launch_rc": 0, "cr_vm_resume_rc": 0, "cr_vm_instruction_error": 0, "cr_fields_written": 0, "cr_fields_verified": 0, "cr_failed_field": 0, "cr_cr4_before": 0, "cr_cr4_after": 0, "cr_start_tick": 0, "cr_end_tick": 0, "cr_last_step": 0, "cr_flags": 0});
     let cr_flags_defaults = json!({"cr_exit_cr0_write": false, "cr_exit_cr4_write": false, "cr_exit_vmcall": false, "cr_mask_ready": false, "cr_mask_unavailable": false, "cr_cr0_intercepted": false, "cr_cr4_intercepted": false, "cr_cr0_blocked": false, "cr_cr4_blocked": false, "cr_cr_unchanged": false, "cr_gpr_preserved": false, "cr_gpr_mismatch": false, "cr_policy_active": false, "cr_persistent_loop": false, "cr_auto_stopped": false, "cr_user_stopped": false, "cr_cleanup_ok": false, "cr_cr_mismatch": false, "cr_qual_match": false});
+    let ex_defaults_a = json!({"ex_available": false, "ex_attempted": false, "ex_launched": false, "ex_running": false, "ex_success": false, "ex_stop_requested": false, "ex_stop_reason": 0, "ex_iterations": 0, "ex_target_iterations": 0, "ex_exception_exits": 0, "ex_ud2_first_exits": 0, "ex_ud2_second_exits": 0, "ex_vmcall_exits": 0, "ex_exit_count": 0, "ex_exits_handled": 0, "ex_gpr_checks": 0, "ex_gpr_mismatches": 0, "ex_exception_bitmap": 0, "ex_bitmap_readback": 0, "ex_default_bitmap": 0});
+    let ex_defaults_b = json!({"ex_ud2_first_qualification": 0, "ex_ud2_second_qualification": 0, "ex_ud2_first_intr_info": 0, "ex_ud2_second_intr_info": 0, "ex_ud2_first_vector": 0, "ex_ud2_second_vector": 0, "ex_last_qualification": 0, "ex_last_guest_rip": 0, "ex_ud2_first_rip": 0, "ex_ud2_second_rip": 0, "ex_vmcall_rip": 0, "ex_first_exit_reason": 0, "ex_last_exit_reason": 0, "ex_reason_bitmap": 0, "ex_vmxon_rc": 0, "ex_vmclear_rc": 0, "ex_vmptrld_rc": 0, "ex_vm_launch_rc": 0, "ex_vm_resume_rc": 0, "ex_vm_instruction_error": 0, "ex_fields_written": 0, "ex_fields_verified": 0, "ex_failed_field": 0, "ex_cr4_before": 0, "ex_cr4_after": 0, "ex_start_tick": 0, "ex_end_tick": 0, "ex_last_step": 0, "ex_flags": 0});
+    let ex_flags_defaults = json!({"ex_exit_ud2_first": false, "ex_exit_ud2_second": false, "ex_exit_vmcall": false, "ex_bitmap_ready": false, "ex_bitmap_mismatch": false, "ex_ud2_first_intercepted": false, "ex_ud2_second_intercepted": false, "ex_vector_match": false, "ex_intr_info_match": false, "ex_gpr_preserved": false, "ex_gpr_mismatch": false, "ex_policy_active": false, "ex_persistent_loop": false, "ex_auto_stopped": false, "ex_user_stopped": false, "ex_cleanup_ok": false, "ex_exception_mismatch": false, "ex_rip_match": false, "ex_bitmap_active": false});
     let io_defaults_b = json!({"io_bitmap_byte_value": 0, "io_read_qualification": 0, "io_write_qualification": 0, "io_read_rax_before": 0, "io_read_rax_after": 0, "io_emulated_read": 0, "io_write_attempt_rax": 0, "io_observed_rax": 0, "io_observed_rbx": 0, "io_observed_rdx": 0, "io_write_blocked_count": 0, "io_gpr_checks": 0, "io_gpr_mismatches": 0, "io_first_exit_reason": 0, "io_last_exit_reason": 0, "io_reason_bitmap": 0, "io_last_guest_rip": 0, "io_last_qualification": 0, "io_vmxon_rc": 0, "io_vmclear_rc": 0, "io_vmptrld_rc": 0, "io_vm_launch_rc": 0, "io_vm_resume_rc": 0, "io_vm_instruction_error": 0, "io_fields_written": 0, "io_fields_verified": 0, "io_failed_field": 0, "io_cr4_before": 0, "io_cr4_after": 0, "io_start_tick": 0, "io_end_tick": 0, "io_last_step": 0, "io_flags": 0});
     if let Some(o) = out.as_object_mut() {
-        for defaults in [&persist_defaults_a, &persist_defaults_b, &protect_defaults_a, &protect_defaults_b, &guard_defaults_a, &guard_defaults_b, &msr_defaults_a, &msr_defaults_b, &io_defaults_a, &io_defaults_b, &cr_defaults_a, &cr_defaults_b, &cr_flags_defaults] {
+        for defaults in [&persist_defaults_a, &persist_defaults_b, &protect_defaults_a, &protect_defaults_b, &guard_defaults_a, &guard_defaults_b, &msr_defaults_a, &msr_defaults_b, &io_defaults_a, &io_defaults_b, &cr_defaults_a, &cr_defaults_b, &cr_flags_defaults, &ex_defaults_a, &ex_defaults_b, &ex_flags_defaults] {
             if let Some(d) = defaults.as_object() {
                 for (k, v) in d {
                     o.insert(k.clone(), v.clone());
@@ -2562,6 +2652,91 @@ pub fn kernel_status() -> Value {
                         }));
                     }
                 }
+                // 阶段十五：读取最近一次异常位图 #UD 拦截自检结果。
+                if let Some(ex) = read_ex_raw() {
+                    let f = ex.flags;
+                    if let Some(o) = out.as_object_mut() {
+                        o.insert("stage".into(), json!(ex.stage));
+                        o.insert("mode".into(), json!("hvm-exception-bitmap"));
+                        o.insert("ex_available".into(), json!(true));
+                        o.insert("ex_version".into(), json!(ex.version));
+                        o.insert("ex_stage".into(), json!(ex.stage));
+                        o.insert("ex_attempted".into(), json!(ex.attempted != 0));
+                        o.insert("ex_launched".into(), json!(ex.launched != 0));
+                        o.insert("ex_running".into(), json!(ex.running != 0));
+                        o.insert("ex_success".into(), json!(ex.success != 0));
+                        o.insert("ex_stop_requested".into(), json!(ex.stop_requested != 0));
+                        o.insert("ex_stop_reason".into(), json!(ex.stop_reason));
+                        o.insert("ex_iterations".into(), json!(ex.iterations));
+                        o.insert("ex_target_iterations".into(), json!(ex.target_iterations));
+                        o.insert("ex_exception_exits".into(), json!(ex.exception_exits));
+                        o.insert("ex_ud2_first_exits".into(), json!(ex.ud2_first_exits));
+                        o.insert("ex_ud2_second_exits".into(), json!(ex.ud2_second_exits));
+                        o.insert("ex_vmcall_exits".into(), json!(ex.vmcall_exits));
+                        o.insert("ex_exit_count".into(), json!(ex.exit_count));
+                        o.insert("ex_exits_handled".into(), json!(ex.exits_handled));
+                        o.insert("ex_gpr_checks".into(), json!(ex.gpr_checks));
+                        o.insert("ex_gpr_mismatches".into(), json!(ex.gpr_mismatches));
+                        o.insert("ex_exception_bitmap".into(), json!(ex.exception_bitmap));
+                        o.insert("ex_bitmap_readback".into(), json!(ex.bitmap_readback));
+                        o.insert("ex_default_bitmap".into(), json!(ex.default_bitmap));
+                        o.insert("ex_ud2_first_qualification".into(), json!(ex.ud2_first_qualification));
+                        o.insert("ex_ud2_second_qualification".into(), json!(ex.ud2_second_qualification));
+                        o.insert("ex_ud2_first_intr_info".into(), json!(ex.ud2_first_intr_info));
+                        o.insert("ex_ud2_second_intr_info".into(), json!(ex.ud2_second_intr_info));
+                        o.insert("ex_ud2_first_vector".into(), json!(ex.ud2_first_vector));
+                        o.insert("ex_ud2_second_vector".into(), json!(ex.ud2_second_vector));
+                        o.insert("ex_last_qualification".into(), json!(ex.last_qualification));
+                        o.insert("ex_last_guest_rip".into(), json!(ex.last_guest_rip));
+                        o.insert("ex_ud2_first_rip".into(), json!(ex.ud2_first_rip));
+                        o.insert("ex_ud2_second_rip".into(), json!(ex.ud2_second_rip));
+                        o.insert("ex_vmcall_rip".into(), json!(ex.vmcall_rip));
+                        o.insert("ex_first_exit_reason".into(), json!(ex.first_exit_reason));
+                        o.insert("ex_last_exit_reason".into(), json!(ex.last_exit_reason));
+                        o.insert("ex_reason_bitmap".into(), json!(ex.reason_bitmap));
+                        o.insert("ex_vmxon_rc".into(), json!(ex.vmxon_rc));
+                        o.insert("ex_vmclear_rc".into(), json!(ex.vmclear_rc));
+                        o.insert("ex_vmptrld_rc".into(), json!(ex.vmptrld_rc));
+                        o.insert("ex_vm_launch_rc".into(), json!(ex.vm_launch_rc));
+                        o.insert("ex_vm_resume_rc".into(), json!(ex.vm_resume_rc));
+                        o.insert("ex_vm_instruction_error".into(), json!(ex.vm_instruction_error));
+                        o.insert("ex_fields_written".into(), json!(ex.fields_written));
+                        o.insert("ex_fields_verified".into(), json!(ex.fields_verified));
+                        o.insert("ex_failed_field".into(), json!(ex.failed_field));
+                        o.insert("ex_cr4_before".into(), json!(ex.cr4_before));
+                        o.insert("ex_cr4_after".into(), json!(ex.cr4_after));
+                        o.insert("ex_start_tick".into(), json!(ex.start_tick));
+                        o.insert("ex_end_tick".into(), json!(ex.end_tick));
+                        o.insert("ex_last_step".into(), json!(ex.last_step));
+                        o.insert("ex_flags".into(), json!(ex.flags));
+                        o.insert("ex_exit_ud2_first".into(), json!((f & (1 << 1)) != 0));
+                        o.insert("ex_exit_ud2_second".into(), json!((f & (1 << 8)) != 0));
+                        o.insert("ex_exit_vmcall".into(), json!((f & (1 << 9)) != 0));
+                        o.insert("ex_bitmap_ready".into(), json!((f & (1 << 17)) != 0));
+                        o.insert("ex_bitmap_mismatch".into(), json!((f & (1 << 18)) != 0));
+                        o.insert("ex_ud2_first_intercepted".into(), json!((f & (1 << 19)) != 0));
+                        o.insert("ex_ud2_second_intercepted".into(), json!((f & (1 << 20)) != 0));
+                        o.insert("ex_vector_match".into(), json!((f & (1 << 21)) != 0));
+                        o.insert("ex_intr_info_match".into(), json!((f & (1 << 22)) != 0));
+                        o.insert("ex_gpr_preserved".into(), json!((f & (1 << 23)) != 0));
+                        o.insert("ex_gpr_mismatch".into(), json!((f & (1 << 24)) != 0));
+                        o.insert("ex_policy_active".into(), json!((f & (1 << 25)) != 0));
+                        o.insert("ex_persistent_loop".into(), json!((f & (1 << 26)) != 0));
+                        o.insert("ex_auto_stopped".into(), json!((f & (1 << 27)) != 0));
+                        o.insert("ex_user_stopped".into(), json!((f & (1 << 28)) != 0));
+                        o.insert("ex_cleanup_ok".into(), json!((f & (1 << 7)) != 0));
+                        o.insert("ex_exception_mismatch".into(), json!((f & (1 << 29)) != 0));
+                        o.insert("ex_rip_match".into(), json!((f & (1 << 30)) != 0));
+                        o.insert("ex_bitmap_active".into(), json!((f & (1 << 31)) != 0));
+                        o.insert("note".into(), json!(if ex.success != 0 {
+                            "HVM 驱动在线（阶段十五：异常位图 #UD 拦截自检成功，客户机两条 UD2 均触发异常退出（原因 0、向量 6）并被跳过，VMCALL 校验 15 个 GPR 保持，已 VMXOFF/恢复 CR4；仅专用线程驻留，未拦截系统进程）"
+                        } else if ex.attempted != 0 {
+                            "HVM 驱动在线（阶段十五：异常位图 #UD 拦截自检未成功，请查看异常位图、向量/中断信息、U/D2 退出与清理状态）"
+                        } else {
+                            "HVM 驱动在线（阶段十五：异常位图 #UD 拦截自检入口就绪，尚未在真机触发）"
+                        }));
+                    }
+                }
             }
         }
     }
@@ -2606,9 +2781,9 @@ pub fn kernel_driver(action: &str) -> Result<Value, String> {
                 "installed": true,
                 "started": started,
                 "driver_file": file,
-                "stage": 14,
+                "stage": 15,
                 "note": if started {
-                    "HVM 驱动已加载（阶段十四：支持管理员显式触发的 CR0/CR4 guest/host mask 写保护拦截自检；默认加载不执行 VMXON/VMLAUNCH）"
+                    "HVM 驱动已加载（阶段十五：支持管理员显式触发的异常位图 #UD 拦截自检；默认加载不执行 VMXON/VMLAUNCH）"
                 } else {
                     "HVM 能力探测驱动已登记为按需服务，但未能立即启动；请确认管理员权限与测试签名后手动 sc start QWGuardHvm"
                 },
@@ -3512,6 +3687,142 @@ pub fn kernel_driver(action: &str) -> Result<Value, String> {
             out["qual_match"] = json!((f & (1 << 31)) != 0);
             out["cleanup_ok"] = json!((f & (1 << 7)) != 0);
             out["cr_mismatch"] = json!((f & (1 << 30)) != 0);
+            out["note"] = json!(note);
+            Ok(out)
+        } else if action == "ex" || action == "exception" || action == "excp" {
+            crate::security::require_admin("运行 HVM 异常位图 #UD 拦截自检")?;
+            let h = crate::kdrv::open_named("QWGuardHvm")?;
+            let mut magic: u64 = QW_HVM_EX_MAGIC;
+            let r = unsafe {
+                crate::kdrv::ioctl(
+                    h,
+                    QW_HVM_IOCTL_RUN_EX,
+                    &mut magic as *mut u64 as *mut core::ffi::c_void,
+                    8,
+                    std::ptr::null_mut(),
+                    0,
+                )
+            };
+            crate::kdrv::close(h);
+            r.map_err(|e| format!("运行异常位图 #UD 拦截自检失败：{e}"))?;
+            let ex = read_ex_raw().unwrap_or_default();
+            let f = ex.flags;
+            let ok = ex.success != 0;
+            let note = if ok {
+                format!(
+                    "异常位图 #UD 拦截成功：{} 轮、异常退出 {} 次（首 UD2 {} 次、次 UD2 {} 次）、VMCALL {} 次；异常位图 0x{:x} 回读 0x{:x}，向量 {} 与中断信息 0x{:x} 匹配，15 个 GPR 保持并清理（仅专用线程驻留，未拦截系统进程）",
+                    ex.iterations, ex.exception_exits, ex.ud2_first_exits, ex.ud2_second_exits,
+                    ex.vmcall_exits, ex.exception_bitmap, ex.bitmap_readback,
+                    ex.ud2_first_vector, ex.ud2_first_intr_info
+                )
+            } else if (f & (1 << 4)) != 0 {
+                "异常位图 #UD 拦截未执行：硬件/固件/客户机内存前提不满足".to_string()
+            } else if (f & (1 << 5)) != 0 {
+                "异常位图 #UD 拦截未执行：CR4.VMXE 已为 1，拒绝干扰现有 hypervisor".to_string()
+            } else if (f & (1 << 11)) != 0 {
+                format!(
+                    "VMLAUNCH 返回失败：VM_INSTRUCTION_ERROR=0x{:x}，CR4 恢复={}",
+                    ex.vm_instruction_error,
+                    if (f & (1 << 3)) != 0 { "是" } else { "否" }
+                )
+            } else if (f & (1 << 18)) != 0 {
+                format!(
+                    "异常位图写入/回读不一致：目标 0x{:x}，回读 0x{:x}，字段 0x{:x}",
+                    ex.exception_bitmap, ex.bitmap_readback, ex.failed_field
+                )
+            } else if (f & (1 << 29)) != 0 {
+                format!(
+                    "异常拦截校验失败：退出中断信息 0x{:x}、向量 {} 不符 #UD 期望，异常退出 {} 次",
+                    ex.ud2_first_intr_info, ex.ud2_first_vector, ex.exception_exits
+                )
+            } else if (f & (1 << 24)) != 0 {
+                format!(
+                    "异常拦截自检失败：GPR 校验不匹配 {} 次，已完成 {} 轮",
+                    ex.gpr_mismatches, ex.iterations
+                )
+            } else if (f & (1 << 12)) != 0 {
+                format!(
+                    "异常拦截循环中 VMRESUME 返回失败：RFLAGS=0x{:x}，VM_INSTRUCTION_ERROR=0x{:x}，已完成 {} 轮",
+                    ex.vm_resume_rc, ex.vm_instruction_error, ex.iterations
+                )
+            } else if (f & (1 << 13)) != 0 {
+                format!(
+                    "异常位图 #UD 拦截等待超时：当前 {} 轮、异常退出 {} 次，清理={}",
+                    ex.iterations, ex.exception_exits,
+                    if (f & (1 << 7)) != 0 { "成功" } else { "未完成" }
+                )
+            } else {
+                format!(
+                    "异常位图 #UD 拦截未成功：步骤 {}，flags=0x{:x}，轮次 {}/{}，异常 {}，首 UD2 {}，次 UD2 {}，VMCALL {}，位图就绪={}，清理={}",
+                    ex.last_step, f, ex.iterations, ex.target_iterations,
+                    ex.exception_exits, ex.ud2_first_exits, ex.ud2_second_exits, ex.vmcall_exits,
+                    if (f & (1 << 17)) != 0 { "是" } else { "否" },
+                    if (f & (1 << 7)) != 0 { "成功" } else { "未完成" }
+                )
+            };
+            let mut out = json!({
+                "stage": ex.stage,
+                "attempted": ex.attempted != 0,
+                "running": ex.running != 0,
+                "success": ok,
+                "stop_requested": ex.stop_requested != 0,
+                "stop_reason": ex.stop_reason,
+                "iterations": ex.iterations,
+                "target_iterations": ex.target_iterations,
+                "exception_exits": ex.exception_exits,
+                "ud2_first_exits": ex.ud2_first_exits,
+                "ud2_second_exits": ex.ud2_second_exits,
+                "vmcall_exits": ex.vmcall_exits,
+                "exit_count": ex.exit_count,
+                "exits_handled": ex.exits_handled,
+                "gpr_checks": ex.gpr_checks,
+                "gpr_mismatches": ex.gpr_mismatches,
+                "exception_bitmap": ex.exception_bitmap,
+                "bitmap_readback": ex.bitmap_readback,
+                "default_bitmap": ex.default_bitmap
+            });
+            out["ud2_first_qualification"] = json!(ex.ud2_first_qualification);
+            out["ud2_second_qualification"] = json!(ex.ud2_second_qualification);
+            out["ud2_first_intr_info"] = json!(ex.ud2_first_intr_info);
+            out["ud2_second_intr_info"] = json!(ex.ud2_second_intr_info);
+            out["ud2_first_vector"] = json!(ex.ud2_first_vector);
+            out["ud2_second_vector"] = json!(ex.ud2_second_vector);
+            out["last_qualification"] = json!(ex.last_qualification);
+            out["last_guest_rip"] = json!(ex.last_guest_rip);
+            out["ud2_first_rip"] = json!(ex.ud2_first_rip);
+            out["ud2_second_rip"] = json!(ex.ud2_second_rip);
+            out["vmcall_rip"] = json!(ex.vmcall_rip);
+            out["first_exit_reason"] = json!(ex.first_exit_reason);
+            out["last_exit_reason"] = json!(ex.last_exit_reason);
+            out["reason_bitmap"] = json!(ex.reason_bitmap);
+            out["vmxon_rc"] = json!(ex.vmxon_rc);
+            out["vmclear_rc"] = json!(ex.vmclear_rc);
+            out["vmptrld_rc"] = json!(ex.vmptrld_rc);
+            out["vm_launch_rc"] = json!(ex.vm_launch_rc);
+            out["vm_resume_rc"] = json!(ex.vm_resume_rc);
+            out["vm_instruction_error"] = json!(ex.vm_instruction_error);
+            out["fields_written"] = json!(ex.fields_written);
+            out["fields_verified"] = json!(ex.fields_verified);
+            out["failed_field"] = json!(ex.failed_field);
+            out["cr4_before"] = json!(ex.cr4_before);
+            out["cr4_after"] = json!(ex.cr4_after);
+            out["last_step"] = json!(ex.last_step);
+            out["flags"] = json!(f);
+            out["bitmap_ready"] = json!((f & (1 << 17)) != 0);
+            out["bitmap_mismatch"] = json!((f & (1 << 18)) != 0);
+            out["ud2_first_intercepted"] = json!((f & (1 << 19)) != 0);
+            out["ud2_second_intercepted"] = json!((f & (1 << 20)) != 0);
+            out["vector_match"] = json!((f & (1 << 21)) != 0);
+            out["intr_info_match"] = json!((f & (1 << 22)) != 0);
+            out["gpr_preserved"] = json!((f & (1 << 23)) != 0);
+            out["gpr_mismatch"] = json!((f & (1 << 24)) != 0);
+            out["policy_active"] = json!((f & (1 << 25)) != 0);
+            out["persistent_loop"] = json!((f & (1 << 26)) != 0);
+            out["auto_stopped"] = json!((f & (1 << 27)) != 0);
+            out["user_stopped"] = json!((f & (1 << 28)) != 0);
+            out["cleanup_ok"] = json!((f & (1 << 7)) != 0);
+            out["exception_mismatch"] = json!((f & (1 << 29)) != 0);
+            out["rip_match"] = json!((f & (1 << 30)) != 0);
             out["note"] = json!(note);
             Ok(out)
         } else if action == "status" {
