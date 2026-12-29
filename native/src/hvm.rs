@@ -303,6 +303,14 @@ const QW_HVM_IOCTL_RUN_INJ: u32 = 0x0022_A1BC;
 const QW_HVM_IOCTL_STOP_INJ: u32 = 0x0022_A1C0;
 #[cfg(windows)]
 const QW_HVM_INJ_MAGIC: u64 = 0x5157_494E_4A43_5431;
+#[cfg(windows)]
+const QW_HVM_IOCTL_GET_MTF: u32 = 0x0022_61C4;
+#[cfg(windows)]
+const QW_HVM_IOCTL_RUN_MTF: u32 = 0x0022_A1C8;
+#[cfg(windows)]
+const QW_HVM_IOCTL_STOP_MTF: u32 = 0x0022_A1CC;
+#[cfg(windows)]
+const QW_HVM_MTF_MAGIC: u64 = 0x5157_4D54_4653_5431;
 
 #[cfg(windows)]
 const QW_HVM_F_VMX_MSR_VALID: u64 = 1 << 0;
@@ -1178,6 +1186,70 @@ struct QwHvmInj {
 #[cfg(windows)]
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
+struct QwHvmMtf {
+    version: u64,
+    stage: u64,
+    attempted: u64,
+    launched: u64,
+    running: u64,
+    success: u64,
+    stop_requested: u64,
+    stop_reason: u64,
+    iterations: u64,
+    target_iterations: u64,
+    mtf_exits: u64,
+    vmcall_exits: u64,
+    exit_count: u64,
+    exits_handled: u64,
+    entries: u64,
+    control_sets: u64,
+    control_clears: u64,
+    control_base: u64,
+    control_mtf: u64,
+    control_readback: u64,
+    post_exit_control: u64,
+    post_exit_readback: u64,
+    last_exit_reason: u64,
+    first_exit_reason: u64,
+    reason_bitmap: u64,
+    step_in_round: u64,
+    first_mtf_rip: u64,
+    last_mtf_rip: u64,
+    expected_mtf_rip: u64,
+    rip_after_nop1: u64,
+    rip_after_inc: u64,
+    rip_after_nop2: u64,
+    rip_after_nop3: u64,
+    vmcall_rip: u64,
+    counter_last: u64,
+    counter_expected: u64,
+    counter_checks: u64,
+    counter_mismatches: u64,
+    rip_mismatches: u64,
+    guest_rip_set: u64,
+    guest_rsp_set: u64,
+    vmxon_rc: u64,
+    vmclear_rc: u64,
+    vmptrld_rc: u64,
+    vm_launch_rc: u64,
+    vm_resume_rc: u64,
+    vm_instruction_error: u64,
+    fields_written: u64,
+    fields_verified: u64,
+    failed_field: u64,
+    cr4_before: u64,
+    cr4_after: u64,
+    start_tick: u64,
+    end_tick: u64,
+    last_step: u64,
+    flags: u64,
+    reserved0: u64,
+    reserved1: u64,
+}
+
+#[cfg(windows)]
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
 struct QwHvmPersist {
     version: u64,
     stage: u64,
@@ -1641,6 +1713,28 @@ fn read_inj_raw() -> Option<QwHvmInj> {
     None
 }
 
+#[cfg(windows)]
+fn read_mtf_raw() -> Option<QwHvmMtf> {
+    if let Ok(h) = crate::kdrv::open_named("QWGuardHvm") {
+        let mut mtf = QwHvmMtf::default();
+        let r = unsafe {
+            crate::kdrv::ioctl(
+                h,
+                QW_HVM_IOCTL_GET_MTF,
+                std::ptr::null_mut(),
+                0,
+                &mut mtf as *mut QwHvmMtf as *mut core::ffi::c_void,
+                std::mem::size_of::<QwHvmMtf>() as u32,
+            )
+        };
+        crate::kdrv::close(h);
+        if r.is_ok() {
+            return Some(mtf);
+        }
+    }
+    None
+}
+
 pub fn kernel_status() -> Value {
     let file = kernel_driver_path();
     let installed = std::path::Path::new(&file).exists();
@@ -1648,8 +1742,8 @@ pub fn kernel_status() -> Value {
         "available": false,
         "file_installed": installed,
         "driver_file": file,
-        "stage": 16,
-        "mode": "hvm-event-injection",
+        "stage": 17,
+        "mode": "hvm-mtf-single-step",
         "vendor": 0,
         "vendor_name": "",
         "hypervisor_present": false,
@@ -1971,9 +2065,12 @@ pub fn kernel_status() -> Value {
     let inj_defaults_b = json!({"inj_handler_return_rip": 0, "inj_handler_return_cs": 0, "inj_handler_vmcall_rip": 0, "inj_exception_bitmap": 0, "inj_event_vector": 0, "inj_event_type": 0, "inj_event_intr_info": 0, "inj_event_intr_info_readback": 0, "inj_idt_base": 0, "inj_idt_base_readback": 0, "inj_idt_limit": 0, "inj_idt_limit_readback": 0, "inj_guest_rip_set": 0, "inj_guest_rsp_set": 0, "inj_handler_entry_rip": 0, "inj_last_exit_reason": 0, "inj_first_exit_reason": 0, "inj_reason_bitmap": 0});
     let inj_defaults_c = json!({"inj_vmxon_rc": 0, "inj_vmclear_rc": 0, "inj_vmptrld_rc": 0, "inj_vm_launch_rc": 0, "inj_vm_resume_rc": 0, "inj_vm_instruction_error": 0, "inj_fields_written": 0, "inj_fields_verified": 0, "inj_failed_field": 0, "inj_cr4_before": 0, "inj_cr4_after": 0, "inj_start_tick": 0, "inj_end_tick": 0, "inj_last_step": 0, "inj_flags": 0});
     let inj_flags_defaults = json!({"inj_launched": false, "inj_exit_vmcall_handler": false, "inj_vmxoff_done": false, "inj_cr4_restored": false, "inj_not_ready": false, "inj_vmxe_already_set": false, "inj_thread_failed": false, "inj_cleanup_ok": false, "inj_event_configured": false, "inj_event_injected": false, "inj_idt_configured": false, "inj_handler_match": false, "inj_handler_counter_match": false, "inj_handler_return_rip_match": false, "inj_handler_return_cs_match": false, "inj_counter_mismatch": false, "inj_frame_mismatch": false, "inj_fail_vmlaunch": false, "inj_fail_vmresume": false, "inj_timeout": false, "inj_entry_failure": false, "inj_unexpected_exit": false, "inj_vmcs_fault": false, "inj_idt_mismatch": false, "inj_event_info_mismatch": false, "inj_rsp_mismatch": false, "inj_policy_active": false, "inj_persistent_loop": false, "inj_auto_stopped": false, "inj_user_stopped": false, "inj_return_frame_ready": false, "inj_event_vector_match": false});
+    let mtf_defaults_a = json!({"mtf_available": false, "mtf_version": 0, "mtf_stage": 0, "mtf_attempted": false, "mtf_launched": false, "mtf_running": false, "mtf_success": false, "mtf_stop_requested": false, "mtf_stop_reason": 0, "mtf_iterations": 0, "mtf_target_iterations": 0, "mtf_exits": 0, "mtf_vmcall_exits": 0, "mtf_exit_count": 0, "mtf_exits_handled": 0, "mtf_entries": 0, "mtf_control_sets": 0, "mtf_control_clears": 0, "mtf_control_base": 0, "mtf_control_mtf": 0, "mtf_control_readback": 0, "mtf_post_exit_control": 0, "mtf_post_exit_readback": 0, "mtf_last_exit_reason": 0, "mtf_first_exit_reason": 0, "mtf_reason_bitmap": 0, "mtf_step_in_round": 0, "mtf_first_mtf_rip": 0, "mtf_last_mtf_rip": 0, "mtf_expected_mtf_rip": 0, "mtf_rip_after_nop1": 0, "mtf_rip_after_inc": 0, "mtf_rip_after_nop2": 0, "mtf_rip_after_nop3": 0, "mtf_vmcall_rip": 0});
+    let mtf_defaults_b = json!({"mtf_counter_last": 0, "mtf_counter_expected": 0, "mtf_counter_checks": 0, "mtf_counter_mismatches": 0, "mtf_rip_mismatches": 0, "mtf_guest_rip_set": 0, "mtf_guest_rsp_set": 0, "mtf_vmxon_rc": 0, "mtf_vmclear_rc": 0, "mtf_vmptrld_rc": 0, "mtf_vm_launch_rc": 0, "mtf_vm_resume_rc": 0, "mtf_vm_instruction_error": 0, "mtf_fields_written": 0, "mtf_fields_verified": 0, "mtf_failed_field": 0, "mtf_cr4_before": 0, "mtf_cr4_after": 0, "mtf_start_tick": 0, "mtf_end_tick": 0, "mtf_last_step": 0, "mtf_flags": 0});
+    let mtf_flags_defaults = json!({"mtf_launched": false, "mtf_exit_mtf": false, "mtf_vmxoff_done": false, "mtf_cr4_restored": false, "mtf_not_ready": false, "mtf_vmxe_already_set": false, "mtf_thread_failed": false, "mtf_cleanup_ok": false, "mtf_control_configured": false, "mtf_exit_vmcall": false, "mtf_control_cleared": false, "mtf_control_reenabled": false, "mtf_unsupported": false, "mtf_fail_vmlaunch": false, "mtf_fail_vmresume": false, "mtf_timeout": false, "mtf_entry_failure": false, "mtf_unexpected_exit": false, "mtf_vmcs_fault": false, "mtf_control_mismatch": false, "mtf_rip_mismatch": false, "mtf_counter_mismatch": false, "mtf_policy_active": false, "mtf_persistent_loop": false, "mtf_auto_stopped": false, "mtf_user_stopped": false, "mtf_vmcall_rip_match": false, "mtf_round_complete": false, "mtf_mtf_count_match": false, "mtf_step_match": false, "mtf_final_counter_match": false, "mtf_control_path_ok": false});
     let io_defaults_b = json!({"io_bitmap_byte_value": 0, "io_read_qualification": 0, "io_write_qualification": 0, "io_read_rax_before": 0, "io_read_rax_after": 0, "io_emulated_read": 0, "io_write_attempt_rax": 0, "io_observed_rax": 0, "io_observed_rbx": 0, "io_observed_rdx": 0, "io_write_blocked_count": 0, "io_gpr_checks": 0, "io_gpr_mismatches": 0, "io_first_exit_reason": 0, "io_last_exit_reason": 0, "io_reason_bitmap": 0, "io_last_guest_rip": 0, "io_last_qualification": 0, "io_vmxon_rc": 0, "io_vmclear_rc": 0, "io_vmptrld_rc": 0, "io_vm_launch_rc": 0, "io_vm_resume_rc": 0, "io_vm_instruction_error": 0, "io_fields_written": 0, "io_fields_verified": 0, "io_failed_field": 0, "io_cr4_before": 0, "io_cr4_after": 0, "io_start_tick": 0, "io_end_tick": 0, "io_last_step": 0, "io_flags": 0});
     if let Some(o) = out.as_object_mut() {
-        for defaults in [&persist_defaults_a, &persist_defaults_b, &protect_defaults_a, &protect_defaults_b, &guard_defaults_a, &guard_defaults_b, &msr_defaults_a, &msr_defaults_b, &io_defaults_a, &io_defaults_b, &cr_defaults_a, &cr_defaults_b, &cr_flags_defaults, &ex_defaults_a, &ex_defaults_b, &ex_flags_defaults, &inj_defaults_a, &inj_defaults_b, &inj_defaults_c, &inj_flags_defaults] {
+        for defaults in [&persist_defaults_a, &persist_defaults_b, &protect_defaults_a, &protect_defaults_b, &guard_defaults_a, &guard_defaults_b, &msr_defaults_a, &msr_defaults_b, &io_defaults_a, &io_defaults_b, &cr_defaults_a, &cr_defaults_b, &cr_flags_defaults, &ex_defaults_a, &ex_defaults_b, &ex_flags_defaults, &inj_defaults_a, &inj_defaults_b, &inj_defaults_c, &inj_flags_defaults, &mtf_defaults_a, &mtf_defaults_b, &mtf_flags_defaults] {
             if let Some(d) = defaults.as_object() {
                 for (k, v) in d {
                     o.insert(k.clone(), v.clone());
@@ -2928,6 +3025,109 @@ pub fn kernel_status() -> Value {
                         }));
                     }
                 }
+                // 阶段十七：读取最近一次 MTF 单步执行自检结果。
+                if let Some(mtf) = read_mtf_raw() {
+                    let f = mtf.flags;
+                    if let Some(o) = out.as_object_mut() {
+                        o.insert("stage".into(), json!(mtf.stage));
+                        o.insert("mode".into(), json!("hvm-mtf-single-step"));
+                        o.insert("mtf_available".into(), json!(true));
+                        o.insert("mtf_version".into(), json!(mtf.version));
+                        o.insert("mtf_stage".into(), json!(mtf.stage));
+                        o.insert("mtf_attempted".into(), json!(mtf.attempted != 0));
+                        o.insert("mtf_launched".into(), json!(mtf.launched != 0));
+                        o.insert("mtf_running".into(), json!(mtf.running != 0));
+                        o.insert("mtf_success".into(), json!(mtf.success != 0));
+                        o.insert("mtf_stop_requested".into(), json!(mtf.stop_requested != 0));
+                        o.insert("mtf_stop_reason".into(), json!(mtf.stop_reason));
+                        o.insert("mtf_iterations".into(), json!(mtf.iterations));
+                        o.insert("mtf_target_iterations".into(), json!(mtf.target_iterations));
+                        o.insert("mtf_exits".into(), json!(mtf.mtf_exits));
+                        o.insert("mtf_vmcall_exits".into(), json!(mtf.vmcall_exits));
+                        o.insert("mtf_exit_count".into(), json!(mtf.exit_count));
+                        o.insert("mtf_exits_handled".into(), json!(mtf.exits_handled));
+                        o.insert("mtf_entries".into(), json!(mtf.entries));
+                        o.insert("mtf_control_sets".into(), json!(mtf.control_sets));
+                        o.insert("mtf_control_clears".into(), json!(mtf.control_clears));
+                        o.insert("mtf_control_base".into(), json!(mtf.control_base));
+                        o.insert("mtf_control_mtf".into(), json!(mtf.control_mtf));
+                        o.insert("mtf_control_readback".into(), json!(mtf.control_readback));
+                        o.insert("mtf_post_exit_control".into(), json!(mtf.post_exit_control));
+                        o.insert("mtf_post_exit_readback".into(), json!(mtf.post_exit_readback));
+                        o.insert("mtf_last_exit_reason".into(), json!(mtf.last_exit_reason));
+                        o.insert("mtf_first_exit_reason".into(), json!(mtf.first_exit_reason));
+                        o.insert("mtf_reason_bitmap".into(), json!(mtf.reason_bitmap));
+                        o.insert("mtf_step_in_round".into(), json!(mtf.step_in_round));
+                        o.insert("mtf_first_mtf_rip".into(), json!(mtf.first_mtf_rip));
+                        o.insert("mtf_last_mtf_rip".into(), json!(mtf.last_mtf_rip));
+                        o.insert("mtf_expected_mtf_rip".into(), json!(mtf.expected_mtf_rip));
+                        o.insert("mtf_rip_after_nop1".into(), json!(mtf.rip_after_nop1));
+                        o.insert("mtf_rip_after_inc".into(), json!(mtf.rip_after_inc));
+                        o.insert("mtf_rip_after_nop2".into(), json!(mtf.rip_after_nop2));
+                        o.insert("mtf_rip_after_nop3".into(), json!(mtf.rip_after_nop3));
+                        o.insert("mtf_vmcall_rip".into(), json!(mtf.vmcall_rip));
+                        o.insert("mtf_counter_last".into(), json!(mtf.counter_last));
+                        o.insert("mtf_counter_expected".into(), json!(mtf.counter_expected));
+                        o.insert("mtf_counter_checks".into(), json!(mtf.counter_checks));
+                        o.insert("mtf_counter_mismatches".into(), json!(mtf.counter_mismatches));
+                        o.insert("mtf_rip_mismatches".into(), json!(mtf.rip_mismatches));
+                        o.insert("mtf_guest_rip_set".into(), json!(mtf.guest_rip_set));
+                        o.insert("mtf_guest_rsp_set".into(), json!(mtf.guest_rsp_set));
+                        o.insert("mtf_vmxon_rc".into(), json!(mtf.vmxon_rc));
+                        o.insert("mtf_vmclear_rc".into(), json!(mtf.vmclear_rc));
+                        o.insert("mtf_vmptrld_rc".into(), json!(mtf.vmptrld_rc));
+                        o.insert("mtf_vm_launch_rc".into(), json!(mtf.vm_launch_rc));
+                        o.insert("mtf_vm_resume_rc".into(), json!(mtf.vm_resume_rc));
+                        o.insert("mtf_vm_instruction_error".into(), json!(mtf.vm_instruction_error));
+                        o.insert("mtf_fields_written".into(), json!(mtf.fields_written));
+                        o.insert("mtf_fields_verified".into(), json!(mtf.fields_verified));
+                        o.insert("mtf_failed_field".into(), json!(mtf.failed_field));
+                        o.insert("mtf_cr4_before".into(), json!(mtf.cr4_before));
+                        o.insert("mtf_cr4_after".into(), json!(mtf.cr4_after));
+                        o.insert("mtf_start_tick".into(), json!(mtf.start_tick));
+                        o.insert("mtf_end_tick".into(), json!(mtf.end_tick));
+                        o.insert("mtf_last_step".into(), json!(mtf.last_step));
+                        o.insert("mtf_flags".into(), json!(f));
+                        o.insert("mtf_exit_mtf".into(), json!((f & (1 << 1)) != 0));
+                        o.insert("mtf_vmxoff_done".into(), json!((f & (1 << 2)) != 0));
+                        o.insert("mtf_cr4_restored".into(), json!((f & (1 << 3)) != 0));
+                        o.insert("mtf_not_ready".into(), json!((f & (1 << 4)) != 0));
+                        o.insert("mtf_vmxe_already_set".into(), json!((f & (1 << 5)) != 0));
+                        o.insert("mtf_thread_failed".into(), json!((f & (1 << 6)) != 0));
+                        o.insert("mtf_cleanup_ok".into(), json!((f & (1 << 7)) != 0));
+                        o.insert("mtf_control_configured".into(), json!((f & (1 << 8)) != 0));
+                        o.insert("mtf_exit_vmcall".into(), json!((f & (1 << 9)) != 0));
+                        o.insert("mtf_control_cleared".into(), json!((f & (1 << 10)) != 0));
+                        o.insert("mtf_control_reenabled".into(), json!((f & (1 << 11)) != 0));
+                        o.insert("mtf_unsupported".into(), json!((f & (1 << 12)) != 0));
+                        o.insert("mtf_fail_vmlaunch".into(), json!((f & (1 << 13)) != 0));
+                        o.insert("mtf_fail_vmresume".into(), json!((f & (1 << 14)) != 0));
+                        o.insert("mtf_timeout".into(), json!((f & (1 << 15)) != 0));
+                        o.insert("mtf_entry_failure".into(), json!((f & (1 << 16)) != 0));
+                        o.insert("mtf_unexpected_exit".into(), json!((f & (1 << 17)) != 0));
+                        o.insert("mtf_vmcs_fault".into(), json!((f & (1 << 18)) != 0));
+                        o.insert("mtf_control_mismatch".into(), json!((f & (1 << 19)) != 0));
+                        o.insert("mtf_rip_mismatch".into(), json!((f & (1 << 20)) != 0));
+                        o.insert("mtf_counter_mismatch".into(), json!((f & (1 << 21)) != 0));
+                        o.insert("mtf_policy_active".into(), json!((f & (1 << 22)) != 0));
+                        o.insert("mtf_persistent_loop".into(), json!((f & (1 << 23)) != 0));
+                        o.insert("mtf_auto_stopped".into(), json!((f & (1 << 24)) != 0));
+                        o.insert("mtf_user_stopped".into(), json!((f & (1 << 25)) != 0));
+                        o.insert("mtf_vmcall_rip_match".into(), json!((f & (1 << 26)) != 0));
+                        o.insert("mtf_round_complete".into(), json!((f & (1 << 27)) != 0));
+                        o.insert("mtf_mtf_count_match".into(), json!((f & (1 << 28)) != 0));
+                        o.insert("mtf_step_match".into(), json!((f & (1 << 29)) != 0));
+                        o.insert("mtf_final_counter_match".into(), json!((f & (1 << 30)) != 0));
+                        o.insert("mtf_control_path_ok".into(), json!((f & (1 << 31)) != 0));
+                        o.insert("note".into(), json!(if mtf.success != 0 {
+                            "HVM 驱动在线（阶段十七：MTF 单步执行自检成功，主控 bit27 生效，客户机每轮 NOP/INC/NOP/NOP/VMCALL 逐条触发 MTF 退出（原因 37）并校验 RIP 与内存计数，VMCALL（原因 18）后重置，16 轮共 64 次 MTF 退出，已清理并恢复 CR4；仅专用线程驻留，未拦截系统进程）"
+                        } else if mtf.attempted != 0 {
+                            "HVM 驱动在线（阶段十七：MTF 单步执行自检未成功，请查看主控回读、单步 RIP、内存计数与清理状态）"
+                        } else {
+                            "HVM 驱动在线（阶段十七：MTF 单步执行自检入口就绪，尚未在真机触发）"
+                        }));
+                    }
+                }
             }
         }
     }
@@ -2972,9 +3172,9 @@ pub fn kernel_driver(action: &str) -> Result<Value, String> {
                 "installed": true,
                 "started": started,
                 "driver_file": file,
-                "stage": 16,
+                "stage": 17,
                 "note": if started {
-                    "HVM 驱动已加载（阶段十六：支持管理员显式触发的 VM-entry 事件注入自检；默认加载不执行 VMXON/VMLAUNCH）"
+                    "HVM 驱动已加载（阶段十七：支持管理员显式触发的 MTF 单步执行自检；默认加载不执行 VMXON/VMLAUNCH）"
                 } else {
                     "HVM 能力探测驱动已登记为按需服务，但未能立即启动；请确认管理员权限与测试签名后手动 sc start QWGuardHvm"
                 },
@@ -4160,6 +4360,161 @@ pub fn kernel_driver(action: &str) -> Result<Value, String> {
             out["cleanup_ok"] = json!((f & (1 << 7)) != 0);
             out["return_frame_ready"] = json!((f & (1 << 30)) != 0);
             out["event_vector_match"] = json!((f & (1 << 31)) != 0);
+            out["note"] = json!(note);
+            Ok(out)
+        } else if action == "mtf" || action == "step" || action == "single" {
+            crate::security::require_admin("运行 HVM MTF 单步执行自检")?;
+            let h = crate::kdrv::open_named("QWGuardHvm")?;
+            let mut magic: u64 = QW_HVM_MTF_MAGIC;
+            let r = unsafe {
+                crate::kdrv::ioctl(
+                    h,
+                    QW_HVM_IOCTL_RUN_MTF,
+                    &mut magic as *mut u64 as *mut core::ffi::c_void,
+                    8,
+                    std::ptr::null_mut(),
+                    0,
+                )
+            };
+            crate::kdrv::close(h);
+            r.map_err(|e| format!("运行 MTF 单步执行自检失败：{e}"))?;
+            let mtf = read_mtf_raw().unwrap_or_default();
+            let f = mtf.flags;
+            let ok = mtf.success != 0;
+            let note = if ok {
+                format!(
+                    "MTF 单步执行成功：{} 轮共 {} 次 MTF 退出（原因 37）与 {} 次 VMCALL（原因 18），内存计数 {}，主控 0x{:x} 回读 0x{:x}，单步 RIP 0x{:x}→0x{:x}→0x{:x}→0x{:x} 全部匹配，已清理并恢复 CR4（仅专用线程驻留，未拦截系统进程）",
+                    mtf.iterations, mtf.mtf_exits, mtf.vmcall_exits, mtf.counter_last,
+                    mtf.control_mtf, mtf.control_readback,
+                    mtf.rip_after_nop1, mtf.rip_after_inc, mtf.rip_after_nop2, mtf.rip_after_nop3
+                )
+            } else if (f & (1 << 4)) != 0 {
+                "MTF 单步自检未执行：硬件/固件/客户机内存前提不满足".to_string()
+            } else if (f & (1 << 5)) != 0 {
+                "MTF 单步自检未执行：CR4.VMXE 已为 1，拒绝干扰现有 hypervisor".to_string()
+            } else if (f & (1 << 12)) != 0 {
+                "MTF 单步自检未执行：当前 CPU 主控不允许监控陷阱标志（bit27）".to_string()
+            } else if (f & (1 << 13)) != 0 {
+                format!(
+                    "VMLAUNCH 返回失败：VM_INSTRUCTION_ERROR=0x{:x}，CR4 恢复={}",
+                    mtf.vm_instruction_error,
+                    if (f & (1 << 3)) != 0 { "是" } else { "否" }
+                )
+            } else if (f & (1 << 19)) != 0 {
+                format!(
+                    "MTF 主控位回读不一致：原始 0x{:x}、启用目标 0x{:x}、回读 0x{:x}、退出后回读 0x{:x}，字段 0x{:x}",
+                    mtf.control_base, mtf.control_mtf, mtf.control_readback,
+                    mtf.post_exit_readback, mtf.failed_field
+                )
+            } else if (f & (1 << 20)) != 0 {
+                format!(
+                    "MTF 单步 RIP 不符：观测 0x{:x}、期望 0x{:x}，本轮步进 {}，不匹配 {} 次",
+                    mtf.last_mtf_rip, mtf.expected_mtf_rip, mtf.step_in_round, mtf.rip_mismatches
+                )
+            } else if (f & (1 << 21)) != 0 {
+                format!(
+                    "MTF 单步内存计数不符：观测 {}、期望 {}，不匹配 {} 次",
+                    mtf.counter_last, mtf.counter_expected, mtf.counter_mismatches
+                )
+            } else if (f & (1 << 16)) != 0 {
+                format!(
+                    "MTF 入口失败：首退出原因原始值 0x{:x}，步骤 {}",
+                    mtf.last_exit_reason, mtf.last_step
+                )
+            } else if (f & (1 << 17)) != 0 {
+                format!(
+                    "MTF 循环中出现意外退出：原因 {}（位图 0x{:x}），RIP=0x{:x}，已完成 {} 轮",
+                    mtf.last_exit_reason, mtf.reason_bitmap, mtf.last_mtf_rip, mtf.iterations
+                )
+            } else if (f & (1 << 14)) != 0 {
+                format!(
+                    "MTF 单步循环中 VMRESUME 返回失败：RFLAGS=0x{:x}，VM_INSTRUCTION_ERROR=0x{:x}，已完成 {} 轮",
+                    mtf.vm_resume_rc, mtf.vm_instruction_error, mtf.iterations
+                )
+            } else if (f & (1 << 15)) != 0 {
+                format!(
+                    "MTF 单步自检等待超时：当前 {} 轮、MTF 退出 {} 次，清理={}",
+                    mtf.iterations, mtf.mtf_exits,
+                    if (f & (1 << 7)) != 0 { "成功" } else { "未完成" }
+                )
+            } else {
+                format!(
+                    "MTF 单步自检未成功：步骤 {}，flags=0x{:x}，轮次 {}/{}，MTF 退出 {}，VMCALL {}，步进 {}，计数 {}，清理={}",
+                    mtf.last_step, f, mtf.iterations, mtf.target_iterations,
+                    mtf.mtf_exits, mtf.vmcall_exits, mtf.step_in_round, mtf.counter_last,
+                    if (f & (1 << 7)) != 0 { "成功" } else { "未完成" }
+                )
+            };
+            let mut out = json!({
+                "stage": mtf.stage,
+                "attempted": mtf.attempted != 0,
+                "running": mtf.running != 0,
+                "success": ok,
+                "iterations": mtf.iterations,
+                "target_iterations": mtf.target_iterations,
+                "mtf_exits": mtf.mtf_exits,
+                "vmcall_exits": mtf.vmcall_exits,
+                "exit_count": mtf.exit_count,
+                "exits_handled": mtf.exits_handled,
+                "entries": mtf.entries,
+                "step_in_round": mtf.step_in_round,
+                "counter_last": mtf.counter_last,
+                "counter_expected": mtf.counter_expected
+            });
+            out["control_sets"] = json!(mtf.control_sets);
+            out["control_clears"] = json!(mtf.control_clears);
+            out["control_base"] = json!(mtf.control_base);
+            out["control_mtf"] = json!(mtf.control_mtf);
+            out["control_readback"] = json!(mtf.control_readback);
+            out["post_exit_control"] = json!(mtf.post_exit_control);
+            out["post_exit_readback"] = json!(mtf.post_exit_readback);
+            out["first_exit_reason"] = json!(mtf.first_exit_reason);
+            out["last_exit_reason"] = json!(mtf.last_exit_reason);
+            out["reason_bitmap"] = json!(mtf.reason_bitmap);
+            out["first_mtf_rip"] = json!(mtf.first_mtf_rip);
+            out["last_mtf_rip"] = json!(mtf.last_mtf_rip);
+            out["expected_mtf_rip"] = json!(mtf.expected_mtf_rip);
+            out["rip_after_nop1"] = json!(mtf.rip_after_nop1);
+            out["rip_after_inc"] = json!(mtf.rip_after_inc);
+            out["rip_after_nop2"] = json!(mtf.rip_after_nop2);
+            out["rip_after_nop3"] = json!(mtf.rip_after_nop3);
+            out["vmcall_rip"] = json!(mtf.vmcall_rip);
+            out["counter_checks"] = json!(mtf.counter_checks);
+            out["counter_mismatches"] = json!(mtf.counter_mismatches);
+            out["rip_mismatches"] = json!(mtf.rip_mismatches);
+            out["vmxon_rc"] = json!(mtf.vmxon_rc);
+            out["vmclear_rc"] = json!(mtf.vmclear_rc);
+            out["vmptrld_rc"] = json!(mtf.vmptrld_rc);
+            out["vm_launch_rc"] = json!(mtf.vm_launch_rc);
+            out["vm_resume_rc"] = json!(mtf.vm_resume_rc);
+            out["vm_instruction_error"] = json!(mtf.vm_instruction_error);
+            out["fields_written"] = json!(mtf.fields_written);
+            out["fields_verified"] = json!(mtf.fields_verified);
+            out["failed_field"] = json!(mtf.failed_field);
+            out["cr4_before"] = json!(mtf.cr4_before);
+            out["cr4_after"] = json!(mtf.cr4_after);
+            out["last_step"] = json!(mtf.last_step);
+            out["flags"] = json!(f);
+            out["exit_mtf"] = json!((f & (1 << 1)) != 0);
+            out["exit_vmcall"] = json!((f & (1 << 9)) != 0);
+            out["control_configured"] = json!((f & (1 << 8)) != 0);
+            out["control_cleared"] = json!((f & (1 << 10)) != 0);
+            out["control_reenabled"] = json!((f & (1 << 11)) != 0);
+            out["unsupported"] = json!((f & (1 << 12)) != 0);
+            out["control_mismatch"] = json!((f & (1 << 19)) != 0);
+            out["rip_mismatch"] = json!((f & (1 << 20)) != 0);
+            out["counter_mismatch"] = json!((f & (1 << 21)) != 0);
+            out["policy_active"] = json!((f & (1 << 22)) != 0);
+            out["persistent_loop"] = json!((f & (1 << 23)) != 0);
+            out["auto_stopped"] = json!((f & (1 << 24)) != 0);
+            out["user_stopped"] = json!((f & (1 << 25)) != 0);
+            out["vmcall_rip_match"] = json!((f & (1 << 26)) != 0);
+            out["round_complete"] = json!((f & (1 << 27)) != 0);
+            out["mtf_count_match"] = json!((f & (1 << 28)) != 0);
+            out["step_match"] = json!((f & (1 << 29)) != 0);
+            out["final_counter_match"] = json!((f & (1 << 30)) != 0);
+            out["control_path_ok"] = json!((f & (1 << 31)) != 0);
+            out["cleanup_ok"] = json!((f & (1 << 7)) != 0);
             out["note"] = json!(note);
             Ok(out)
         } else if action == "status" {

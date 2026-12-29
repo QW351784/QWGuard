@@ -1,4 +1,4 @@
-// QWGuard HVM 硬件虚拟化驱动（阶段十六：VM-entry 事件注入自检，Windows x64）
+// QWGuard HVM 硬件虚拟化驱动（阶段十七：监控陷阱标志 MTF 单步执行自检，Windows x64）
 //
 // 说明：本文件是自研核晶式 HVM 驱动的基础层。阶段一/二完成供应商、VMX/SVM、
 // EPT/NPT、VMCS 版本/大小、VMX 控制位、CR0/CR4 固定位等硬件虚拟化能力探测；
@@ -44,6 +44,12 @@
 // 校验返回值计数、栈帧 RIP=0x400000/CS=0x10，并重置 GuestRIP/RSP 与事件字段后
 // VMRESUME 进行 16 轮，结束后 VMCLEAR/VMXOFF 并恢复 CR4。
 //
+// 阶段十七新增监控陷阱标志（MTF）单步执行自检：启用主控 bit27（监控陷阱标志），
+// 客户机每轮按序执行 NOP、inc qword ptr [0x402800]、NOP、NOP、VMCALL；前四条
+// 指令每条执行后触发 MTF VM-exit（原因 37），处理函数校验客户机 RIP 与内存计数，
+// 清除并回读 MTF 位后重新启用 VMRESUME 单步，VMCALL（原因 18）时复核计数并重置
+// GuestRIP/RSP 进入下一轮，完成 16 轮后恢复主控位、VMCLEAR/VMXOFF 并恢复 CR4。
+//
 // 安全约束：仅在确认 CPUID 支持 VMX/SVM 后才读取对应 MSR；驱动不写 MSR、
 // 不修改 CR4，也不拦截系统进程。测试环境需要管理员 + 测试签名加载。
 
@@ -52,7 +58,7 @@
 
 #define QW_HVM_DEVICE_NAME L"\\Device\\QWGuardHvm"
 #define QW_HVM_DOS_NAME    L"\\DosDevices\\QWGuardHvm"
-#define QW_HVM_VERSION       0x00011000UL
+#define QW_HVM_VERSION       0x00012000UL
 #define QW_HVM_STAGE_CAPS    2UL
 #define QW_HVM_STAGE_PLAN    3UL
 #define QW_HVM_STAGE_VMCS    5UL
@@ -67,6 +73,7 @@
 #define QW_HVM_STAGE_CR      14UL
 #define QW_HVM_STAGE_EX      15UL
 #define QW_HVM_STAGE_INJ     16UL
+#define QW_HVM_STAGE_MTF     17UL
 #define QW_HVM_DETAILS_VER   0x00020000ULL
 #define QW_HVM_PLAN_VER      0x00030000ULL
 #define QW_HVM_SELFTEST_VER  0x00060000ULL
@@ -80,6 +87,7 @@
 #define QW_HVM_CR_VER        0x000E0000ULL
 #define QW_HVM_EX_VER        0x000F0000ULL
 #define QW_HVM_INJ_VER       0x00100000ULL
+#define QW_HVM_MTF_VER       0x00110000ULL
 #define QW_HVM_SELFTEST_MAGIC 0x51574D5854455354ULL
 #define QW_HVM_LAUNCH_MAGIC   0x51574C41554E4348ULL
 #define QW_HVM_DISPATCH_MAGIC 0x5157444953504154ULL
@@ -91,6 +99,7 @@
 #define QW_HVM_CR_MAGIC       0x51574352484D3031ULL
 #define QW_HVM_EX_MAGIC       0x5157455843505431ULL
 #define QW_HVM_INJ_MAGIC      0x5157494E4A435431ULL
+#define QW_HVM_MTF_MAGIC      0x51574D5446535431ULL
 #define QW_HVM_PERSIST_DEFAULT_ITERS 64ULL
 #define QW_HVM_PROTECT_DEFAULT_ITERS 16ULL
 #define QW_HVM_GUARD_DEFAULT_ITERS 16ULL
@@ -202,6 +211,21 @@
 #define QW_HVM_INJ_GATE_SELECTOR 0x10ULL
 #define QW_HVM_INJ_GATE_TYPE 0x8EULL
 #define QW_HVM_INJ_CS_SELECTOR 0x10ULL
+#define QW_HVM_MTF_DEFAULT_ITERS 16ULL
+#define QW_HVM_MTF_BIT (1ULL << 27)
+#define QW_HVM_MTF_STEPS_PER_ROUND 4ULL
+#define QW_HVM_MTF_ENTRIES_PER_ROUND 5ULL
+#define QW_HVM_MTF_GUEST_RIP 0x400000ULL
+#define QW_HVM_MTF_GUEST_RSP 0x401F00ULL
+#define QW_HVM_MTF_AFTER_NOP1 0x400001ULL
+#define QW_HVM_MTF_AFTER_INC 0x400009ULL
+#define QW_HVM_MTF_AFTER_NOP2 0x40000AULL
+#define QW_HVM_MTF_AFTER_NOP3 0x40000BULL
+#define QW_HVM_MTF_VMCALL_RIP 0x40000BULL
+#define QW_HVM_MTF_VMCALL_NEXT 0x40000EULL
+#define QW_HVM_MTF_COUNTER_GVA 0x402800ULL
+#define QW_HVM_MTF_COUNTER_BASE 0x402000ULL
+#define QW_HVM_MTF_COUNTER_OFF (QW_HVM_MTF_COUNTER_GVA - QW_HVM_MTF_COUNTER_BASE)
 
 // 必须与用户态 hvm.rs 约定保持一致，总计 64 字节。
 typedef struct _QW_HVM_CAPS {
@@ -1058,6 +1082,102 @@ typedef struct _QW_HVM_INJ {
 #define QW_HVM_INJ_F_RETURN_FRAME_READY        (1ULL << 30)
 #define QW_HVM_INJ_F_EVENT_VECTOR_MATCH        (1ULL << 31)
 
+// 阶段十七监控陷阱标志（MTF）单步执行结果：58 x 8 = 464 字节，全部 ULONGLONG。
+typedef struct _QW_HVM_MTF {
+    ULONGLONG Version;              // 0x00110000
+    ULONGLONG Stage;                // 17
+    ULONGLONG Attempted;
+    ULONGLONG Launched;
+    ULONGLONG Running;
+    ULONGLONG Success;
+    ULONGLONG StopRequested;
+    ULONGLONG StopReason;           // 0 未停止，1 用户停止，2 完成轮次
+    ULONGLONG Iterations;
+    ULONGLONG TargetIterations;
+    ULONGLONG MtfExits;
+    ULONGLONG VmcallExits;
+    ULONGLONG ExitCount;
+    ULONGLONG ExitsHandled;
+    ULONGLONG Entries;
+    ULONGLONG ControlSets;
+    ULONGLONG ControlClears;
+    ULONGLONG ControlBase;          // 原始主控（未置 MTF）
+    ULONGLONG ControlMtf;           // 主控 | MTF bit27
+    ULONGLONG ControlReadback;      // 初始启用 MTF 后回读
+    ULONGLONG PostExitControl;      // 首次退出后读取的主控
+    ULONGLONG PostExitReadback;     // 清除 MTF 后回读
+    ULONGLONG LastExitReason;
+    ULONGLONG FirstExitReason;
+    ULONGLONG ReasonBitmap;
+    ULONGLONG StepInRound;          // 本轮已完成的 MTF 单步数 0..4
+    ULONGLONG FirstMtfRip;
+    ULONGLONG LastMtfRip;
+    ULONGLONG ExpectedMtfRip;
+    ULONGLONG RipAfterNop1;
+    ULONGLONG RipAfterInc;
+    ULONGLONG RipAfterNop2;
+    ULONGLONG RipAfterNop3;
+    ULONGLONG VmcallRip;
+    ULONGLONG CounterLast;
+    ULONGLONG CounterExpected;
+    ULONGLONG CounterChecks;
+    ULONGLONG CounterMismatches;
+    ULONGLONG RipMismatches;
+    ULONGLONG GuestRipSet;
+    ULONGLONG GuestRspSet;
+    ULONGLONG VmxOnRc;
+    ULONGLONG VmClearRc;
+    ULONGLONG VmPtrLdRc;
+    ULONGLONG VmLaunchRc;
+    ULONGLONG VmResumeRc;
+    ULONGLONG VmInstructionError;
+    ULONGLONG FieldsWritten;
+    ULONGLONG FieldsVerified;
+    ULONGLONG FailedField;
+    ULONGLONG Cr4Before;
+    ULONGLONG Cr4After;
+    ULONGLONG StartTick;
+    ULONGLONG EndTick;
+    ULONGLONG LastStep;
+    ULONGLONG Flags;
+    ULONGLONG Reserved0;
+    ULONGLONG Reserved1;
+} QW_HVM_MTF;
+
+// 阶段十七 flags 位定义：复用清理位（2 VMXOFF_DONE / 3 CR4_RESTORED / 7 CLEANUP_OK）。
+#define QW_HVM_MTF_F_LAUNCHED            (1ULL << 0)
+#define QW_HVM_MTF_F_EXIT_MTF            (1ULL << 1)
+#define QW_HVM_MTF_F_VMXOFF_DONE         (1ULL << 2)
+#define QW_HVM_MTF_F_CR4_RESTORED        (1ULL << 3)
+#define QW_HVM_MTF_F_NOT_READY           (1ULL << 4)
+#define QW_HVM_MTF_F_VMXE_ALREADY_SET    (1ULL << 5)
+#define QW_HVM_MTF_F_THREAD_FAILED       (1ULL << 6)
+#define QW_HVM_MTF_F_CLEANUP_OK          (1ULL << 7)
+#define QW_HVM_MTF_F_CONTROL_CONFIGURED  (1ULL << 8)
+#define QW_HVM_MTF_F_EXIT_VMCALL         (1ULL << 9)
+#define QW_HVM_MTF_F_CONTROL_CLEARED     (1ULL << 10)
+#define QW_HVM_MTF_F_CONTROL_REENABLED   (1ULL << 11)
+#define QW_HVM_MTF_F_UNSUPPORTED         (1ULL << 12)
+#define QW_HVM_MTF_F_FAIL_VMLAUNCH       (1ULL << 13)
+#define QW_HVM_MTF_F_FAIL_VMRESUME       (1ULL << 14)
+#define QW_HVM_MTF_F_TIMEOUT             (1ULL << 15)
+#define QW_HVM_MTF_F_ENTRY_FAILURE       (1ULL << 16)
+#define QW_HVM_MTF_F_UNEXPECTED_EXIT     (1ULL << 17)
+#define QW_HVM_MTF_F_VMCS_FAULT          (1ULL << 18)
+#define QW_HVM_MTF_F_CONTROL_MISMATCH    (1ULL << 19)
+#define QW_HVM_MTF_F_RIP_MISMATCH        (1ULL << 20)
+#define QW_HVM_MTF_F_COUNTER_MISMATCH    (1ULL << 21)
+#define QW_HVM_MTF_F_POLICY_ACTIVE       (1ULL << 22)
+#define QW_HVM_MTF_F_PERSISTENT_LOOP     (1ULL << 23)
+#define QW_HVM_MTF_F_AUTO_STOPPED        (1ULL << 24)
+#define QW_HVM_MTF_F_USER_STOPPED        (1ULL << 25)
+#define QW_HVM_MTF_F_VMCALL_RIP_MATCH    (1ULL << 26)
+#define QW_HVM_MTF_F_ROUND_COMPLETE      (1ULL << 27)
+#define QW_HVM_MTF_F_MTF_COUNT_MATCH     (1ULL << 28)
+#define QW_HVM_MTF_F_STEP_MATCH          (1ULL << 29)
+#define QW_HVM_MTF_F_FINAL_COUNTER_MATCH (1ULL << 30)
+#define QW_HVM_MTF_F_CONTROL_PATH_OK     (1ULL << 31)
+
 // 阶段十三 flags 位定义：复用清理位（2 VMXOFF_DONE / 3 CR4_RESTORED / 7 CLEANUP_OK）。
 #define QW_HVM_IO_F_LAUNCHED                (1ULL << 0)
 #define QW_HVM_IO_F_EXIT_IO_READ            (1ULL << 1)
@@ -1210,6 +1330,9 @@ typedef struct _QW_HVM_INJ {
 #define QW_HVM_IOCTL_GET_INJ      CTL_CODE(FILE_DEVICE_UNKNOWN, 0x86E, METHOD_BUFFERED, FILE_READ_DATA)
 #define QW_HVM_IOCTL_RUN_INJ      CTL_CODE(FILE_DEVICE_UNKNOWN, 0x86F, METHOD_BUFFERED, FILE_WRITE_DATA)
 #define QW_HVM_IOCTL_STOP_INJ     CTL_CODE(FILE_DEVICE_UNKNOWN, 0x870, METHOD_BUFFERED, FILE_WRITE_DATA)
+#define QW_HVM_IOCTL_GET_MTF      CTL_CODE(FILE_DEVICE_UNKNOWN, 0x871, METHOD_BUFFERED, FILE_READ_DATA)
+#define QW_HVM_IOCTL_RUN_MTF      CTL_CODE(FILE_DEVICE_UNKNOWN, 0x872, METHOD_BUFFERED, FILE_WRITE_DATA)
+#define QW_HVM_IOCTL_STOP_MTF     CTL_CODE(FILE_DEVICE_UNKNOWN, 0x873, METHOD_BUFFERED, FILE_WRITE_DATA)
 
 static PDEVICE_OBJECT g_device;
 static QW_HVM_CAPS g_caps;
@@ -1239,6 +1362,7 @@ static QW_HVM_IO g_io;
 static QW_HVM_CR g_cr;
 static QW_HVM_EX g_ex;
 static QW_HVM_INJ g_inj;
+static QW_HVM_MTF g_mtf;
 typedef struct _QW_INVEPT_DESCRIPTOR {
     ULONGLONG Eptp;
     ULONGLONG Reserved;
@@ -1328,6 +1452,7 @@ static VOID QwIoExitHandler(VOID);
 static VOID QwCrExitHandler(VOID);
 static VOID QwExExitHandler(VOID);
 static VOID QwInjExitHandler(VOID);
+static VOID QwMtfExitHandler(VOID);
 static VOID QwVmentryThread(PVOID StartContext);
 static VOID QwDispatchThread(PVOID StartContext);
 static VOID QwPersistThread(PVOID StartContext);
@@ -1338,6 +1463,7 @@ static VOID QwIoThread(PVOID StartContext);
 static VOID QwCrThread(PVOID StartContext);
 static VOID QwExThread(PVOID StartContext);
 static VOID QwInjThread(PVOID StartContext);
+static VOID QwMtfThread(PVOID StartContext);
 static VOID QwVmxCleanup(VOID);
 
 static VOID QwCollectCaps(VOID)
@@ -1352,7 +1478,7 @@ static VOID QwCollectCaps(VOID)
     RtlZeroMemory(&g_caps, sizeof(g_caps));
     RtlZeroMemory(&g_details, sizeof(g_details));
     g_caps.Version = QW_HVM_VERSION;
-    g_caps.Stage = QW_HVM_STAGE_INJ;
+    g_caps.Stage = QW_HVM_STAGE_MTF;
     g_details.Version = QW_HVM_DETAILS_VER;
     g_details.Stage = QW_HVM_STAGE_CAPS;
 
@@ -6053,6 +6179,478 @@ early_done:
     PsTerminateSystemThread(STATUS_SUCCESS);
 }
 
+static VOID QwMtfComplete(VOID)
+{
+    ULONGLONG failure_mask;
+    ULONGLONG need_mask;
+
+    QwVmxCleanupCore(&g_mtf.Flags, &g_mtf.Cr4After);
+    g_mtf.Running = 0;
+    g_mtf.EndTick = __rdtsc();
+    failure_mask = QW_HVM_MTF_F_UNSUPPORTED | QW_HVM_MTF_F_FAIL_VMLAUNCH |
+                   QW_HVM_MTF_F_FAIL_VMRESUME | QW_HVM_MTF_F_TIMEOUT |
+                   QW_HVM_MTF_F_ENTRY_FAILURE | QW_HVM_MTF_F_UNEXPECTED_EXIT |
+                   QW_HVM_MTF_F_VMCS_FAULT | QW_HVM_MTF_F_CONTROL_MISMATCH |
+                   QW_HVM_MTF_F_RIP_MISMATCH | QW_HVM_MTF_F_COUNTER_MISMATCH;
+    need_mask = QW_HVM_MTF_F_LAUNCHED | QW_HVM_MTF_F_EXIT_MTF |
+                QW_HVM_MTF_F_CLEANUP_OK | QW_HVM_MTF_F_CONTROL_CONFIGURED |
+                QW_HVM_MTF_F_EXIT_VMCALL | QW_HVM_MTF_F_CONTROL_CLEARED |
+                QW_HVM_MTF_F_CONTROL_REENABLED | QW_HVM_MTF_F_POLICY_ACTIVE |
+                QW_HVM_MTF_F_PERSISTENT_LOOP | QW_HVM_MTF_F_AUTO_STOPPED |
+                QW_HVM_MTF_F_VMCALL_RIP_MATCH | QW_HVM_MTF_F_ROUND_COMPLETE |
+                QW_HVM_MTF_F_MTF_COUNT_MATCH | QW_HVM_MTF_F_STEP_MATCH |
+                QW_HVM_MTF_F_FINAL_COUNTER_MATCH | QW_HVM_MTF_F_CONTROL_PATH_OK;
+    if ((g_mtf.Flags & need_mask) == need_mask &&
+        (g_mtf.Flags & failure_mask) == 0 &&
+        g_mtf.TargetIterations > 0 &&
+        g_mtf.Iterations == g_mtf.TargetIterations &&
+        g_mtf.MtfExits == g_mtf.TargetIterations * QW_HVM_MTF_STEPS_PER_ROUND &&
+        g_mtf.VmcallExits == g_mtf.TargetIterations &&
+        g_mtf.ExitCount == g_mtf.MtfExits + g_mtf.VmcallExits &&
+        g_mtf.ExitsHandled == g_mtf.ExitCount &&
+        g_mtf.Entries == g_mtf.TargetIterations * QW_HVM_MTF_ENTRIES_PER_ROUND &&
+        g_mtf.ControlSets == g_mtf.Entries &&
+        g_mtf.ControlClears == g_mtf.ExitCount &&
+        (g_mtf.ControlBase & QW_HVM_MTF_BIT) == 0 &&
+        (g_mtf.ControlMtf & QW_HVM_MTF_BIT) != 0 &&
+        g_mtf.ControlMtf == (g_mtf.ControlBase | QW_HVM_MTF_BIT) &&
+        g_mtf.ControlReadback == g_mtf.ControlMtf &&
+        (g_mtf.PostExitReadback & QW_HVM_MTF_BIT) == 0 &&
+        g_mtf.StepInRound == 0 &&
+        g_mtf.FirstExitReason == 37ULL &&
+        g_mtf.LastExitReason == 18ULL &&
+        (g_mtf.ReasonBitmap & (1ULL << 37)) != 0 &&
+        (g_mtf.ReasonBitmap & (1ULL << 18)) != 0 &&
+        g_mtf.CounterChecks == g_mtf.TargetIterations * 5ULL &&
+        g_mtf.CounterMismatches == 0 &&
+        g_mtf.RipMismatches == 0 &&
+        g_mtf.CounterLast == g_mtf.TargetIterations &&
+        g_mtf.CounterExpected == g_mtf.TargetIterations &&
+        g_mtf.GuestRipSet == QW_HVM_MTF_GUEST_RIP &&
+        g_mtf.GuestRspSet == QW_HVM_MTF_GUEST_RSP &&
+        g_mtf.FirstMtfRip == QW_HVM_MTF_AFTER_NOP1 &&
+        g_mtf.RipAfterNop1 == QW_HVM_MTF_AFTER_NOP1 &&
+        g_mtf.RipAfterInc == QW_HVM_MTF_AFTER_INC &&
+        g_mtf.RipAfterNop2 == QW_HVM_MTF_AFTER_NOP2 &&
+        g_mtf.RipAfterNop3 == QW_HVM_MTF_AFTER_NOP3 &&
+        g_mtf.LastMtfRip == QW_HVM_MTF_AFTER_NOP3 &&
+        g_mtf.ExpectedMtfRip == QW_HVM_MTF_AFTER_NOP3 &&
+        (g_mtf.VmcallRip == QW_HVM_MTF_VMCALL_RIP ||
+         g_mtf.VmcallRip == QW_HVM_MTF_VMCALL_NEXT)) {
+        g_mtf.Success = 1;
+    }
+    if (g_exec_stubs) {
+        *(volatile ULONGLONG *)((PUCHAR)g_exec_stubs + QW_HVM_HANDLER_PTR_OFF) =
+            (ULONGLONG)(ULONG_PTR)&QwProtectExitHandler;
+    }
+    g_mtf.LastStep = 8;
+    InterlockedExchange(&g_selftest_busy, 0);
+    PsTerminateSystemThread(STATUS_SUCCESS);
+}
+
+static VOID QwMtfExitHandler(VOID)
+{
+    size_t v;
+    size_t err;
+    ULONGLONG raw_reason = 0;
+    ULONGLONG reason = 0;
+    ULONGLONG grip = 0;
+    ULONGLONG ctl = 0;
+    ULONGLONG cleared = 0;
+    ULONGLONG reenabled = 0;
+    ULONGLONG counter = 0;
+    ULONGLONG expected_counter = 0;
+    ULONGLONG expected_rip = 0;
+    ULONGLONG rflags = 0;
+    BOOLEAN keep_going = FALSE;
+
+    g_mtf.Launched = 1;
+    g_mtf.Flags |= QW_HVM_MTF_F_LAUNCHED;
+    g_mtf.ExitCount++;
+
+    if (__vmx_vmread((size_t)0x4402, &v) == 0) raw_reason = (ULONGLONG)v;
+    reason = raw_reason & 0xFFFFULL;
+    if (__vmx_vmread((size_t)0x681E, &v) == 0) grip = (ULONGLONG)v;
+    g_mtf.LastExitReason = reason;
+    if (g_mtf.ExitCount == 1) g_mtf.FirstExitReason = reason;
+    if (reason < 64) g_mtf.ReasonBitmap |= (1ULL << reason);
+    g_mtf.LastStep = 6;
+
+    if ((raw_reason & 0x80000000ULL) != 0) {
+        g_mtf.Flags |= QW_HVM_MTF_F_ENTRY_FAILURE;
+        goto done;
+    }
+    if (reason != 37ULL && reason != 18ULL) {
+        g_mtf.Flags |= QW_HVM_MTF_F_UNEXPECTED_EXIT;
+        goto done;
+    }
+
+    // 每次退出后显式清除主控 MTF 位（bit27）并回读，确保下一次 VMRESUME 前状态可控。
+    if (__vmx_vmread((size_t)0x4002, &v) != 0) {
+        g_mtf.FailedField = 0x4002ULL;
+        g_mtf.Flags |= QW_HVM_MTF_F_VMCS_FAULT;
+        goto done;
+    }
+    ctl = (ULONGLONG)v;
+    if (g_mtf.ExitCount == 1) g_mtf.PostExitControl = ctl;
+    cleared = ctl & ~QW_HVM_MTF_BIT;
+    if (__vmx_vmwrite((size_t)0x4002, (size_t)cleared) != 0) {
+        g_mtf.FailedField = 0x4002ULL;
+        g_mtf.Flags |= QW_HVM_MTF_F_VMCS_FAULT;
+        goto done;
+    }
+    g_mtf.FieldsWritten++;
+    v = 0;
+    if (__vmx_vmread((size_t)0x4002, &v) != 0 ||
+        ((ULONGLONG)v & QW_HVM_MTF_BIT) != 0) {
+        g_mtf.FailedField = 0x4002ULL;
+        g_mtf.Flags |= QW_HVM_MTF_F_CONTROL_MISMATCH;
+        goto done;
+    }
+    g_mtf.PostExitReadback = (ULONGLONG)v;
+    g_mtf.FieldsVerified++;
+    g_mtf.ControlClears++;
+    g_mtf.Flags |= QW_HVM_MTF_F_CONTROL_CLEARED;
+
+    if (reason == 37ULL) {
+        g_mtf.Flags |= QW_HVM_MTF_F_EXIT_MTF;
+        g_mtf.MtfExits++;
+        g_mtf.StepInRound++;
+        if (g_mtf.FirstMtfRip == 0) g_mtf.FirstMtfRip = grip;
+        g_mtf.LastMtfRip = grip;
+        if (g_mtf.StepInRound == 1) {
+            expected_rip = QW_HVM_MTF_AFTER_NOP1;
+            g_mtf.RipAfterNop1 = grip;
+            expected_counter = g_mtf.Iterations;
+        } else if (g_mtf.StepInRound == 2) {
+            expected_rip = QW_HVM_MTF_AFTER_INC;
+            g_mtf.RipAfterInc = grip;
+            expected_counter = g_mtf.Iterations + 1ULL;
+        } else if (g_mtf.StepInRound == 3) {
+            expected_rip = QW_HVM_MTF_AFTER_NOP2;
+            g_mtf.RipAfterNop2 = grip;
+            expected_counter = g_mtf.Iterations + 1ULL;
+        } else if (g_mtf.StepInRound == 4) {
+            expected_rip = QW_HVM_MTF_AFTER_NOP3;
+            g_mtf.RipAfterNop3 = grip;
+            expected_counter = g_mtf.Iterations + 1ULL;
+        } else {
+            g_mtf.RipMismatches++;
+            g_mtf.Flags |= QW_HVM_MTF_F_RIP_MISMATCH;
+            goto done;
+        }
+        g_mtf.ExpectedMtfRip = expected_rip;
+        if (grip != expected_rip) {
+            g_mtf.RipMismatches++;
+            g_mtf.Flags |= QW_HVM_MTF_F_RIP_MISMATCH;
+            goto done;
+        }
+        g_mtf.Flags |= QW_HVM_MTF_F_STEP_MATCH;
+
+        counter = *(volatile ULONGLONG *)((PUCHAR)g_guest_block + 6ULL * PAGE_SIZE +
+                                          QW_HVM_MTF_COUNTER_OFF);
+        g_mtf.CounterLast = counter;
+        g_mtf.CounterExpected = expected_counter;
+        g_mtf.CounterChecks++;
+        if (counter != expected_counter) {
+            g_mtf.CounterMismatches++;
+            g_mtf.Flags |= QW_HVM_MTF_F_COUNTER_MISMATCH;
+            goto done;
+        }
+        g_mtf.ExitsHandled++;
+        g_mtf.Flags |= QW_HVM_MTF_F_POLICY_ACTIVE;
+
+        reenabled = cleared | QW_HVM_MTF_BIT;
+        if (__vmx_vmwrite((size_t)0x4002, (size_t)reenabled) != 0) {
+            g_mtf.FailedField = 0x4002ULL;
+            g_mtf.Flags |= QW_HVM_MTF_F_VMCS_FAULT;
+            goto done;
+        }
+        g_mtf.FieldsWritten++;
+        v = 0;
+        if (__vmx_vmread((size_t)0x4002, &v) != 0 ||
+            ((ULONGLONG)v & QW_HVM_MTF_BIT) == 0) {
+            g_mtf.FailedField = 0x4002ULL;
+            g_mtf.Flags |= QW_HVM_MTF_F_CONTROL_MISMATCH;
+            goto done;
+        }
+        g_mtf.FieldsVerified++;
+        g_mtf.ControlSets++;
+        g_mtf.Flags |= QW_HVM_MTF_F_CONTROL_REENABLED;
+        g_mtf.Entries++;
+        keep_going = TRUE;
+    } else {
+        g_mtf.Flags |= QW_HVM_MTF_F_EXIT_VMCALL;
+        if (grip != QW_HVM_MTF_VMCALL_RIP && grip != QW_HVM_MTF_VMCALL_NEXT) {
+            g_mtf.Flags |= QW_HVM_MTF_F_UNEXPECTED_EXIT;
+            goto done;
+        }
+        g_mtf.VmcallRip = grip;
+        g_mtf.Flags |= QW_HVM_MTF_F_VMCALL_RIP_MATCH;
+        if (g_mtf.StepInRound != QW_HVM_MTF_STEPS_PER_ROUND) {
+            g_mtf.RipMismatches++;
+            g_mtf.Flags |= QW_HVM_MTF_F_RIP_MISMATCH;
+            goto done;
+        }
+
+        counter = *(volatile ULONGLONG *)((PUCHAR)g_guest_block + 6ULL * PAGE_SIZE +
+                                          QW_HVM_MTF_COUNTER_OFF);
+        expected_counter = g_mtf.Iterations + 1ULL;
+        g_mtf.CounterLast = counter;
+        g_mtf.CounterExpected = expected_counter;
+        g_mtf.CounterChecks++;
+        if (counter != expected_counter) {
+            g_mtf.CounterMismatches++;
+            g_mtf.Flags |= QW_HVM_MTF_F_COUNTER_MISMATCH;
+            goto done;
+        }
+
+        g_mtf.VmcallExits++;
+        g_mtf.ExitsHandled++;
+        g_mtf.Iterations++;
+        g_mtf.StepInRound = 0;
+        g_mtf.Flags |= QW_HVM_MTF_F_ROUND_COMPLETE | QW_HVM_MTF_F_PERSISTENT_LOOP;
+        if (g_mtf.MtfExits != g_mtf.Iterations * QW_HVM_MTF_STEPS_PER_ROUND) {
+            g_mtf.RipMismatches++;
+            g_mtf.Flags |= QW_HVM_MTF_F_RIP_MISMATCH;
+            goto done;
+        }
+        g_mtf.Flags |= QW_HVM_MTF_F_MTF_COUNT_MATCH;
+
+        if (*(volatile ULONGLONG *)&g_mtf.StopRequested != 0) {
+            if (g_mtf.StopReason == 1) {
+                g_mtf.Flags |= QW_HVM_MTF_F_USER_STOPPED;
+            }
+            goto done;
+        }
+        if (g_mtf.Iterations >= g_mtf.TargetIterations) {
+            g_mtf.StopReason = 2;
+            g_mtf.Flags |= QW_HVM_MTF_F_AUTO_STOPPED;
+            if (g_mtf.Iterations == g_mtf.TargetIterations &&
+                g_mtf.CounterLast == g_mtf.TargetIterations) {
+                g_mtf.Flags |= QW_HVM_MTF_F_FINAL_COUNTER_MATCH;
+            }
+            KeMemoryBarrier();
+            *(volatile ULONGLONG *)&g_mtf.StopRequested = 1;
+            goto done;
+        }
+
+        // 下一轮：重置 GuestRIP/RSP 并重新置 MTF 位，继续单步。
+        if (__vmx_vmwrite((size_t)0x681E, (size_t)QW_HVM_MTF_GUEST_RIP) != 0 ||
+            __vmx_vmwrite((size_t)0x681C, (size_t)QW_HVM_MTF_GUEST_RSP) != 0) {
+            g_mtf.FailedField = 0x681EULL;
+            g_mtf.Flags |= QW_HVM_MTF_F_VMCS_FAULT;
+            goto done;
+        }
+        reenabled = cleared | QW_HVM_MTF_BIT;
+        if (__vmx_vmwrite((size_t)0x4002, (size_t)reenabled) != 0) {
+            g_mtf.FailedField = 0x4002ULL;
+            g_mtf.Flags |= QW_HVM_MTF_F_VMCS_FAULT;
+            goto done;
+        }
+        g_mtf.FieldsWritten++;
+        v = 0;
+        if (__vmx_vmread((size_t)0x4002, &v) != 0 ||
+            ((ULONGLONG)v & QW_HVM_MTF_BIT) == 0) {
+            g_mtf.FailedField = 0x4002ULL;
+            g_mtf.Flags |= QW_HVM_MTF_F_CONTROL_MISMATCH;
+            goto done;
+        }
+        g_mtf.FieldsVerified++;
+        g_mtf.ControlSets++;
+        g_mtf.Flags |= QW_HVM_MTF_F_CONTROL_REENABLED;
+        g_mtf.Entries++;
+        keep_going = TRUE;
+    }
+
+    if (keep_going) {
+        g_mtf.LastStep = 6;
+        rflags = QwCallVmResumeFull();
+        g_mtf.VmResumeRc = rflags;
+        err = 0;
+        if (__vmx_vmread((size_t)0x4400, &err) == 0) {
+            g_mtf.VmInstructionError = (ULONGLONG)err;
+        }
+        g_mtf.Flags |= QW_HVM_MTF_F_FAIL_VMRESUME;
+    }
+done:
+    QwMtfComplete();
+}
+
+static VOID QwMtfThread(PVOID StartContext)
+{
+    static const UCHAR mtf_guest[] = {
+        0x90,                                             // nop @ 0x400000 -> 0x400001
+        0x48,0xFF,0x04,0x25,0x00,0x28,0x40,0x00,          // inc qword ptr [0x402800] @ 0x400001 -> 0x400009
+        0x90,                                             // nop @ 0x400009 -> 0x40000A
+        0x90,                                             // nop @ 0x40000A -> 0x40000B
+        0x0F,0x01,0xC1,                                   // vmcall @ 0x40000B -> 0x40000E
+        0xEB,0xFE                                         // jmp $
+    };
+    ULONGLONG vmxon_pa;
+    ULONGLONG vmcs_pa;
+    ULONGLONG cr4_before;
+    ULONGLONG required;
+    ULONG count;
+    ULONG i;
+    unsigned char rc;
+    ULONGLONG fields[128];
+    ULONGLONG values[128];
+    size_t rb;
+    size_t err;
+    PUCHAR code_page;
+    PUCHAR stack_page;
+    PUCHAR data_page;
+
+    UNREFERENCED_PARAMETER(StartContext);
+    g_mtf.Attempted = 1;
+    g_mtf.StartTick = __rdtsc();
+    g_mtf.LastStep = 1;
+    g_mtf.FieldsWritten = 0;
+    g_mtf.FieldsVerified = 0;
+    g_mtf.Flags |= QW_HVM_MTF_F_POLICY_ACTIVE;
+    if (g_mtf.TargetIterations == 0) {
+        g_mtf.TargetIterations = QW_HVM_MTF_DEFAULT_ITERS;
+    }
+    if (g_guest_save) {
+        RtlZeroMemory(g_guest_save, 16ULL * sizeof(ULONGLONG));
+    }
+    required = QW_HVM_PLAN_F_VMXON_ALLOCATED | QW_HVM_PLAN_F_VMCS_ALLOCATED |
+               QW_HVM_PLAN_F_EPT_ALLOCATED | QW_HVM_PLAN_F_IA32E_GUEST_PLAN |
+               QW_HVM_PLAN_F_EXEC_STUB_ALLOC | QW_HVM_PLAN_F_GUEST_STACK_ALLOC |
+               QW_HVM_PLAN_F_HOST_STACK_ALLOC | QW_HVM_PLAN_F_GUEST_BLOCK_ALLOC;
+    if (!g_plan.VmxReady || (g_plan.Flags & required) != required || !g_guest_save) {
+        g_mtf.Flags |= QW_HVM_MTF_F_NOT_READY;
+        goto early_done;
+    }
+    if (((g_details.VmxProcBased >> 32) & QW_HVM_MTF_BIT) == 0) {
+        g_mtf.Flags |= QW_HVM_MTF_F_UNSUPPORTED;
+        goto early_done;
+    }
+    g_mtf.ControlBase = g_plan.ProcBasedCtls & ~QW_HVM_MTF_BIT;
+    g_mtf.ControlMtf = g_mtf.ControlBase | QW_HVM_MTF_BIT;
+    g_mtf.GuestRipSet = QW_HVM_MTF_GUEST_RIP;
+    g_mtf.GuestRspSet = QW_HVM_MTF_GUEST_RSP;
+    if (!QwCaptureVmentryState()) {
+        g_mtf.Flags |= QW_HVM_MTF_F_NOT_READY;
+        goto early_done;
+    }
+
+    code_page = (PUCHAR)g_guest_block + 4ULL * PAGE_SIZE;
+    stack_page = (PUCHAR)g_guest_block + 5ULL * PAGE_SIZE;
+    data_page = (PUCHAR)g_guest_block + 6ULL * PAGE_SIZE;
+    RtlZeroMemory(code_page, PAGE_SIZE);
+    RtlZeroMemory(stack_page, PAGE_SIZE);
+    RtlZeroMemory(data_page, PAGE_SIZE);
+    RtlCopyMemory(code_page, mtf_guest, sizeof(mtf_guest));
+    KeMemoryBarrier();
+
+    cr4_before = (ULONGLONG)__readcr4();
+    g_mtf.Cr4Before = cr4_before;
+    g_mtf.Cr4After = cr4_before;
+    if ((cr4_before & (1ULL << 13)) != 0) {
+        g_mtf.Flags |= QW_HVM_MTF_F_VMXE_ALREADY_SET;
+        goto early_done;
+    }
+    vmxon_pa = g_plan.VmxOnRegionPa;
+    vmcs_pa = g_plan.VmcsRegionPa;
+    g_vmx_cr4_before = cr4_before;
+    g_vmx_vmcs_pa = vmcs_pa;
+    g_vmx_vmxon_active = FALSE;
+    g_vmx_vmptrld_active = FALSE;
+    KeRaiseIrql(HIGH_LEVEL, &g_vmx_old_irql);
+    __writecr4(cr4_before | (1ULL << 13));
+    g_mtf.LastStep = 2;
+    rc = __vmx_on(&vmxon_pa);
+    g_mtf.VmxOnRc = (ULONGLONG)rc;
+    if (rc != 0) {
+        goto cleanup_fail;
+    }
+    g_vmx_vmxon_active = TRUE;
+    g_mtf.LastStep = 3;
+    rc = __vmx_vmclear(&vmcs_pa);
+    g_mtf.VmClearRc = (ULONGLONG)rc;
+    if (rc != 0) {
+        goto cleanup_fail;
+    }
+    rc = __vmx_vmptrld(&vmcs_pa);
+    g_mtf.VmPtrLdRc = (ULONGLONG)rc;
+    if (rc != 0) {
+        goto cleanup_fail;
+    }
+    g_vmx_vmptrld_active = TRUE;
+
+    g_mtf.LastStep = 4;
+    QwBuildVmcsFields(fields, values, &count);
+    for (i = 0; i < count; i++) {
+        rc = __vmx_vmwrite((size_t)fields[i], (size_t)values[i]);
+        if (rc != 0) {
+            g_mtf.FailedField = fields[i];
+            g_mtf.Flags |= QW_HVM_MTF_F_VMCS_FAULT;
+            goto cleanup_fail;
+        }
+        g_mtf.FieldsWritten++;
+    }
+    for (i = 0; i < count; i++) {
+        size_t rd = 0;
+        rc = __vmx_vmread((size_t)fields[i], &rd);
+        if (rc != 0 || (ULONGLONG)rd != values[i]) {
+            g_mtf.FailedField = fields[i];
+            g_mtf.Flags |= QW_HVM_MTF_F_VMCS_FAULT;
+            goto cleanup_fail;
+        }
+        g_mtf.FieldsVerified++;
+    }
+
+    // 阶段十七：在主控（字段 0x4002）中置 MTF 位（bit27）并回读校验。
+    g_mtf.LastStep = 5;
+    rc = __vmx_vmwrite((size_t)0x4002, (size_t)g_mtf.ControlMtf);
+    if (rc != 0) {
+        g_mtf.FailedField = 0x4002ULL;
+        g_mtf.Flags |= QW_HVM_MTF_F_VMCS_FAULT;
+        goto cleanup_fail;
+    }
+    g_mtf.FieldsWritten++;
+    rb = 0;
+    rc = __vmx_vmread((size_t)0x4002, &rb);
+    if (rc != 0 || (ULONGLONG)rb != g_mtf.ControlMtf) {
+        g_mtf.FailedField = 0x4002ULL;
+        g_mtf.Flags |= QW_HVM_MTF_F_CONTROL_MISMATCH;
+        goto cleanup_fail;
+    }
+    g_mtf.ControlReadback = (ULONGLONG)rb;
+    g_mtf.FieldsVerified++;
+    g_mtf.ControlSets = 1;
+    g_mtf.Entries = 1;
+    g_mtf.Flags |= QW_HVM_MTF_F_CONTROL_CONFIGURED | QW_HVM_MTF_F_CONTROL_PATH_OK;
+
+    *(volatile ULONGLONG *)((PUCHAR)g_exec_stubs + QW_HVM_HANDLER_PTR_OFF) =
+        (ULONGLONG)(ULONG_PTR)&QwMtfExitHandler;
+    KeMemoryBarrier();
+
+    g_mtf.LastStep = 6;
+    *(volatile ULONGLONG *)&g_mtf.Running = 1;
+    KeMemoryBarrier();
+    rc = __vmx_vmlaunch();
+    g_mtf.VmLaunchRc = (ULONGLONG)rc;
+    g_mtf.Flags |= QW_HVM_MTF_F_FAIL_VMLAUNCH;
+
+cleanup_fail:
+    if (g_vmx_vmptrld_active) {
+        err = 0;
+        if (__vmx_vmread((size_t)0x4400, &err) == 0) {
+            g_mtf.VmInstructionError = (ULONGLONG)err;
+        }
+    }
+    QwMtfComplete();
+
+early_done:
+    g_mtf.EndTick = __rdtsc();
+    g_mtf.LastStep = 8;
+    InterlockedExchange(&g_selftest_busy, 0);
+    PsTerminateSystemThread(STATUS_SUCCESS);
+}
+
 static NTSTATUS QwCreateClose(PDEVICE_OBJECT DeviceObject, PIRP Irp)
 {
     UNREFERENCED_PARAMETER(DeviceObject);
@@ -6728,6 +7326,70 @@ static NTSTATUS QwDeviceControl(PDEVICE_OBJECT DeviceObject, PIRP Irp)
                 ZwClose(thread_handle);
             }
         }
+    } else if (code == QW_HVM_IOCTL_GET_MTF) {
+        if (out_len < sizeof(QW_HVM_MTF) || !buf) {
+            status = STATUS_BUFFER_TOO_SMALL;
+        } else {
+            RtlCopyMemory(buf, &g_mtf, sizeof(QW_HVM_MTF));
+            info = sizeof(QW_HVM_MTF);
+        }
+    } else if (code == QW_HVM_IOCTL_STOP_MTF) {
+        if (in_len < sizeof(ULONGLONG) || !buf) {
+            status = STATUS_INVALID_PARAMETER;
+        } else if (*(volatile ULONGLONG *)buf != QW_HVM_MTF_MAGIC) {
+            status = STATUS_ACCESS_DENIED;
+        } else if (*(volatile ULONGLONG *)&g_mtf.Running != 0) {
+            g_mtf.StopReason = 1;
+            KeMemoryBarrier();
+            *(volatile ULONGLONG *)&g_mtf.StopRequested = 1;
+        }
+    } else if (code == QW_HVM_IOCTL_RUN_MTF) {
+        if (in_len < sizeof(ULONGLONG) || !buf) {
+            status = STATUS_INVALID_PARAMETER;
+        } else if (*(volatile ULONGLONG *)buf != QW_HVM_MTF_MAGIC) {
+            status = STATUS_ACCESS_DENIED;
+        } else if (InterlockedCompareExchange(&g_selftest_busy, 1, 0) != 0) {
+            status = STATUS_DEVICE_BUSY;
+        } else {
+            HANDLE thread_handle = NULL;
+            PETHREAD thread_obj = NULL;
+            OBJECT_ATTRIBUTES oa;
+            NTSTATUS create_status;
+            NTSTATUS wait_status;
+            LARGE_INTEGER timeout;
+
+            RtlZeroMemory(&g_mtf, sizeof(g_mtf));
+            g_mtf.Version = QW_HVM_MTF_VER;
+            g_mtf.Stage = QW_HVM_STAGE_MTF;
+            g_mtf.TargetIterations = QW_HVM_MTF_DEFAULT_ITERS;
+            InitializeObjectAttributes(&oa, NULL, OBJ_KERNEL_HANDLE, NULL, NULL);
+            create_status = PsCreateSystemThread(&thread_handle, THREAD_ALL_ACCESS, &oa, NULL,
+                                                 NULL, QwMtfThread, NULL);
+            if (!NT_SUCCESS(create_status) || thread_handle == NULL) {
+                g_mtf.Flags |= QW_HVM_MTF_F_THREAD_FAILED;
+                g_mtf.LastStep = 8;
+                InterlockedExchange(&g_selftest_busy, 0);
+            } else {
+                wait_status = ObReferenceObjectByHandle(thread_handle, THREAD_ALL_ACCESS,
+                                                        NULL, KernelMode,
+                                                        (PVOID *)&thread_obj, NULL);
+                if (NT_SUCCESS(wait_status) && thread_obj != NULL) {
+                    timeout.QuadPart = -20LL * 10000000LL; // 20 秒（16 轮单步约 80 次退出）
+                    wait_status = KeWaitForSingleObject(thread_obj, Executive, KernelMode,
+                                                        FALSE, &timeout);
+                    if (wait_status == STATUS_SUCCESS) {
+                        InterlockedExchange(&g_selftest_busy, 0);
+                    } else if (wait_status == STATUS_TIMEOUT) {
+                        g_mtf.Flags |= QW_HVM_MTF_F_TIMEOUT;
+                    }
+                    ObDereferenceObject(thread_obj);
+                } else {
+                    g_mtf.Flags |= QW_HVM_MTF_F_THREAD_FAILED;
+                    InterlockedExchange(&g_selftest_busy, 0);
+                }
+                ZwClose(thread_handle);
+            }
+        }
     } else {
         status = STATUS_INVALID_DEVICE_REQUEST;
     }
@@ -6801,6 +7463,10 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT DriverObject, PUNICODE_STRING RegistryPath)
     g_inj.Version = QW_HVM_INJ_VER;
     g_inj.Stage = QW_HVM_STAGE_INJ;
     g_inj.TargetIterations = QW_HVM_INJ_DEFAULT_ITERS;
+    RtlZeroMemory(&g_mtf, sizeof(g_mtf));
+    g_mtf.Version = QW_HVM_MTF_VER;
+    g_mtf.Stage = QW_HVM_STAGE_MTF;
+    g_mtf.TargetIterations = QW_HVM_MTF_DEFAULT_ITERS;
     g_selftest_busy = 0;
 
     DriverObject->DriverUnload = QwUnload;
