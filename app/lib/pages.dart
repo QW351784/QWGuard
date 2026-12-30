@@ -4007,7 +4007,7 @@ class _ToolsPageState extends State<ToolsPage> {
     (I18n.t('文件保护（内核 HIPS）'), Icons.folder_special_rounded, I18n.t('Minifilter 驱动拦截文档目录的写入/删除/重命名'), I18n.t('网络与安全')),
     (I18n.t('内核 WFP 拦截驱动'), Icons.lan_rounded, I18n.t('内核 WFP 呼出驱动按 IPv4 黑名单拦截出站连接'), I18n.t('网络与安全')),
     (I18n.t('ELAM 早期启动防护'), Icons.verified_user_rounded, I18n.t('boot 阶段回调分类启动驱动，标记临时目录镜像'), I18n.t('网络与安全')),
-    (I18n.t('HVM 内核能力探测（阶段二十三）'), Icons.memory_rounded, I18n.t('预构建 VMXON/VMCS 与 EPT 恒等映射；支持单核 VMCS 状态自检、受控 VMLAUNCH、VM-exit 分发、持久根模式循环、GPR 保存/恢复、CPUID 仿真、EPT 4KB 写保护守卫与 MSR/I/O 位图拦截、CR0/CR4 guest/host mask 写保护拦截、异常位图 #UD 拦截、VM-entry 事件注入自检、MTF 单步执行自检、HLT 退出拦截自检（主控 bit7，每轮 HLT/HLT/VMCALL，原因 12，16 轮自动清理），并新增 RDTSC 退出拦截与仿真自检（主控 bit12，每轮 RDTSC 被拦截并仿真写入 RAX/RDX，VMCALL 校验 15 个 GPR，16 轮自动清理），并新增 VMX 抢占定时器退出自检（Pin 主控 bit5 启用抢占定时器，客户机 jmp \$ 循环连续 16 次触发原因 52 退出并重装计数值后清理），并新增 WBINVD 退出拦截自检（二级控制 bit6 拦截逐条 WBINVD，每轮 WBINVD/WBINVD/VMCALL，原因 54，16 轮自动清理）'), I18n.t('网络与安全')),
+    (I18n.t('HVM 内核能力探测（阶段二十四）'), Icons.memory_rounded, I18n.t('预构建 VMXON/VMCS 与 EPT 恒等映射；支持单核 VMCS 状态自检、受控 VMLAUNCH、VM-exit 分发、持久根模式循环、GPR 保存/恢复、CPUID 仿真、EPT 4KB 写保护守卫与 MSR/I/O 位图拦截、CR0/CR4 guest/host mask 写保护拦截、异常位图 #UD 拦截、VM-entry 事件注入自检、MTF 单步执行自检、HLT 退出拦截自检（主控 bit7，每轮 HLT/HLT/VMCALL，原因 12，16 轮自动清理），并新增 RDTSC 退出拦截与仿真自检（主控 bit12，每轮 RDTSC 被拦截并仿真写入 RAX/RDX，VMCALL 校验 15 个 GPR，16 轮自动清理），并新增 VMX 抢占定时器退出自检（Pin 主控 bit5 启用抢占定时器，客户机 jmp \$ 循环连续 16 次触发原因 52 退出并重装计数值后清理），并新增 WBINVD 退出拦截自检（二级控制 bit20 拦截逐条 WBINVD，每轮 WBINVD/WBINVD/VMCALL，原因 55，16 轮自动清理），并新增 XSETBV 退出拦截自检（二级控制 bit20 拦截逐条 XSETBV，每轮 XSETBV/XSETBV/VMCALL，原因 55，16 轮自动清理）'), I18n.t('网络与安全')),
     (I18n.t('注册表清理'), Icons.settings_rounded, I18n.t('清无效项，动手前先备份'), I18n.t('磁盘与文件')),
     (I18n.t('网络连接详情'), Icons.lan_rounded, I18n.t('查看本机 TCP/UDP 端口占用与对应进程'), I18n.t('网络与安全')),
     (I18n.t('网络诊断'), Icons.wifi_rounded, I18n.t('测连通性、看端口占用'), I18n.t('网络与安全')),
@@ -4148,7 +4148,7 @@ class _ToolsPageState extends State<ToolsPage> {
       case final _c when _c == I18n.t('ELAM 早期启动防护'):
         await _elamPanel(context);
         break;
-      case final _c when _c == I18n.t('HVM 内核能力探测（阶段二十三）'):
+      case final _c when _c == I18n.t('HVM 内核能力探测（阶段二十四）'):
         await _hvmProbePanel(context);
         break;
       case final _c when _c == I18n.t('环境自检'):
@@ -6317,10 +6317,28 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
             'cleanup': d['wbinvd_cleanup_ok'] == true ? I18n.t('是') : I18n.t('否'),
           })
         : '';
+    final xsetbvAvailable = d['xsetbv_available'] == true;
+    final xsetbvAttempted = d['xsetbv_attempted'] == true;
+    final xsetbvOk = d['xsetbv_success'] == true;
+    final xsetbvState = xsetbvOk ? I18n.t('成功') : (xsetbvAttempted ? I18n.t('失败') : I18n.t('尚未运行'));
+    final xsetbvLine = xsetbvAvailable
+        ? I18n.ts('XSETBV 退出自检：{state}｜轮次 {iter}/{target}｜XSETBV 退出 {xsetbv}｜VMCALL {vmcall}｜步进 {step}｜XSETBV1 0x{r1}｜XSETBV2 0x{r2}｜控制 0x{ctl}｜清理 {cleanup}', {
+            'state': xsetbvState,
+            'iter': '${(d['xsetbv_iterations'] as num?)?.toInt() ?? 0}',
+            'target': '${(d['xsetbv_target_iterations'] as num?)?.toInt() ?? 0}',
+            'xsetbv': '${(d['xsetbv_xsetbv_exits'] as num?)?.toInt() ?? 0}',
+            'vmcall': '${(d['xsetbv_vmcall_exits'] as num?)?.toInt() ?? 0}',
+            'step': '${(d['xsetbv_step_in_round'] as num?)?.toInt() ?? 0}',
+            'r1': hx(d['xsetbv_xsetbv1_rip'], 6),
+            'r2': hx(d['xsetbv_xsetbv2_rip'], 6),
+            'ctl': hx(d['xsetbv_control_xsetbv']),
+            'cleanup': d['xsetbv_cleanup_ok'] == true ? I18n.t('是') : I18n.t('否'),
+          })
+        : '';
     final act = await showDialog<String>(
       context: context,
       builder: (ctx) => SimpleDialog(
-        title: Text(I18n.t('HVM 内核能力探测（阶段二十三）'), style: TextStyle(fontSize: 16)),
+        title: Text(I18n.t('HVM 内核能力探测（阶段二十四）'), style: TextStyle(fontSize: 16)),
         children: [
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
@@ -6339,7 +6357,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
                       'vpid': '${d['vpid_allowed'] == true ? I18n.t('支持') : I18n.t('不支持')}',
                       'mb': '${d['ept_2mb'] == true ? I18n.t('支持') : I18n.t('不支持')}',
                       'gb': '${d['ept_1gb'] == true ? I18n.t('支持') : I18n.t('不支持')}',
-                    }) + (planLine.isEmpty ? '' : '\n$planLine') + (stLine.isEmpty ? '' : '\n$stLine') + (lnLine.isEmpty ? '' : '\n$lnLine') + (dpLine.isEmpty ? '' : '\n$dpLine') + (psLine.isEmpty ? '' : '\n$psLine') + (prLine.isEmpty ? '' : '\n$prLine') + (gdLine.isEmpty ? '' : '\n$gdLine') + (msrLine.isEmpty ? '' : '\n$msrLine') + (ioLine.isEmpty ? '' : '\n$ioLine') + (crLine.isEmpty ? '' : '\n$crLine') + (exLine.isEmpty ? '' : '\n$exLine') + (injLine.isEmpty ? '' : '\n$injLine') + (mtfLine.isEmpty ? '' : '\n$mtfLine') + (pauseLine.isEmpty ? '' : '\n$pauseLine') + (mwaitLine.isEmpty ? '' : '\n$mwaitLine') + (hltLine.isEmpty ? '' : '\n$hltLine') + (rdtscLine.isEmpty ? '' : '\n$rdtscLine') + (timerLine.isEmpty ? '' : '\n$timerLine') + (wbinvdLine.isEmpty ? '' : '\n$wbinvdLine')
+                    }) + (planLine.isEmpty ? '' : '\n$planLine') + (stLine.isEmpty ? '' : '\n$stLine') + (lnLine.isEmpty ? '' : '\n$lnLine') + (dpLine.isEmpty ? '' : '\n$dpLine') + (psLine.isEmpty ? '' : '\n$psLine') + (prLine.isEmpty ? '' : '\n$prLine') + (gdLine.isEmpty ? '' : '\n$gdLine') + (msrLine.isEmpty ? '' : '\n$msrLine') + (ioLine.isEmpty ? '' : '\n$ioLine') + (crLine.isEmpty ? '' : '\n$crLine') + (exLine.isEmpty ? '' : '\n$exLine') + (injLine.isEmpty ? '' : '\n$injLine') + (mtfLine.isEmpty ? '' : '\n$mtfLine') + (pauseLine.isEmpty ? '' : '\n$pauseLine') + (mwaitLine.isEmpty ? '' : '\n$mwaitLine') + (hltLine.isEmpty ? '' : '\n$hltLine') + (rdtscLine.isEmpty ? '' : '\n$rdtscLine') + (timerLine.isEmpty ? '' : '\n$timerLine') + (wbinvdLine.isEmpty ? '' : '\n$wbinvdLine') + (xsetbvLine.isEmpty ? '' : '\n$xsetbvLine')
                   : '${installed ? I18n.t('HVM 能力探测驱动文件已安装，等待加载。') : I18n.t('HVM 能力探测驱动未安装。')}\n${d['note'] ?? ''}',
               style: TextStyle(fontSize: 12, color: Theme.of(ctx).hintColor),
             ),
@@ -6380,6 +6398,8 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
             SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'timer'), child: Text(I18n.t('运行 VMX 抢占定时器退出自检（Pin 主控 bit5 启用抢占定时器，客户机循环 16 次触发原因 52 退出并重装计数值）'))),
           if (wbinvdAvailable)
             SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'wbinvd'), child: Text(I18n.t('运行 WBINVD 退出拦截自检（二级控制 bit6 拦截逐条 WBINVD，校验每步 RIP，16 轮后清理）'))),
+          if (xsetbvAvailable)
+            SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'xsetbv'), child: Text(I18n.t('运行 XSETBV 退出拦截自检（二级控制 bit20 拦截逐条 XSETBV，校验每步 RIP，16 轮后清理）'))),
           SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'install'), child: Text(I18n.t('安装/加载 HVM 能力探测驱动'))),
           SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'uninstall'), child: Text(I18n.t('卸载 HVM 能力探测驱动'))),
           SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 'cancel'), child: Text(I18n.t('取消'))),
@@ -6625,6 +6645,20 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
       );
       if (confirm != true || !context.mounted) return;
     }
+    if (act == 'xsetbv') {
+      final confirm = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(I18n.t('确认运行 XSETBV 退出拦截自检'), style: TextStyle(fontSize: 16)),
+          content: Text(I18n.t('将在当前 CPU 真实执行 VMXON/VMPTRLD/VMLAUNCH，并在二级控制中启用 XSETBV exiting（bit20）；客户机每轮顺序执行 XSETBV、XSETBV、VMCALL，每条 XSETBV 触发 VM-exit（原因 55），处理函数校验退出 RIP 与二级控制回读并推进 RIP 后 VMRESUME，VMCALL（原因 18）校验轮次并重置 GuestRIP/GuestRSP，完成 16 轮共 32 次 XSETBV 退出后 VMCLEAR/VMXOFF、恢复 CR4；仅在该专用线程内短暂驻留根模式，不拦截系统进程，仅建议在支持 VT-x 且在 BIOS 开启 VT-x 的真机由管理员执行。'), style: TextStyle(fontSize: 12)),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(I18n.t('取消'))),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(I18n.t('确定'))),
+          ],
+        ),
+      );
+      if (confirm != true || !context.mounted) return;
+    }
     if (act == 'mtf') {
       final confirm = await showDialog<bool>(
         context: context,
@@ -6641,7 +6675,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
     }
     final r = await Native.hvmDriverAsync(act);
     if (!context.mounted) return;
-    _toolsAlert(context, Icons.memory_rounded, I18n.t('HVM 内核能力探测（阶段二十三）'), r['message']?.toString() ?? I18n.t('操作完成'));
+    _toolsAlert(context, Icons.memory_rounded, I18n.t('HVM 内核能力探测（阶段二十四）'), r['message']?.toString() ?? I18n.t('操作完成'));
   }
 
   Future<void> _netBlock(BuildContext context) async {
