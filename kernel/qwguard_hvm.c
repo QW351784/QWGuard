@@ -58,7 +58,7 @@
 
 #define QW_HVM_DEVICE_NAME L"\\Device\\QWGuardHvm"
 #define QW_HVM_DOS_NAME    L"\\DosDevices\\QWGuardHvm"
-#define QW_HVM_VERSION       0x00014000UL
+#define QW_HVM_VERSION       0x00015000UL
 #define QW_HVM_STAGE_CAPS    2UL
 #define QW_HVM_STAGE_PLAN    3UL
 #define QW_HVM_STAGE_VMCS    5UL
@@ -77,6 +77,7 @@
 #define QW_HVM_STAGE_PAUSE   18UL
 #define QW_HVM_STAGE_MWAIT   19UL
 #define QW_HVM_STAGE_HLT     20UL
+#define QW_HVM_STAGE_RDTSC   21UL
 #define QW_HVM_DETAILS_VER   0x00020000ULL
 #define QW_HVM_PLAN_VER      0x00030000ULL
 #define QW_HVM_SELFTEST_VER  0x00060000ULL
@@ -94,6 +95,7 @@
 #define QW_HVM_PAUSE_VER     0x00120000ULL
 #define QW_HVM_MWAIT_VER     0x00130000ULL
 #define QW_HVM_HLT_VER       0x00140000ULL
+#define QW_HVM_RDTSC_VER     0x00150000ULL
 #define QW_HVM_SELFTEST_MAGIC 0x51574D5854455354ULL
 #define QW_HVM_LAUNCH_MAGIC   0x51574C41554E4348ULL
 #define QW_HVM_DISPATCH_MAGIC 0x5157444953504154ULL
@@ -109,6 +111,7 @@
 #define QW_HVM_PAUSE_MAGIC    0x5157504155534531ULL
 #define QW_HVM_MWAIT_MAGIC    0x51574D5741495431ULL
 #define QW_HVM_HLT_MAGIC      0x5157484C54535431ULL
+#define QW_HVM_RDTSC_MAGIC    0x5157524454534331ULL
 #define QW_HVM_PERSIST_DEFAULT_ITERS 64ULL
 #define QW_HVM_PROTECT_DEFAULT_ITERS 16ULL
 #define QW_HVM_GUARD_DEFAULT_ITERS 16ULL
@@ -271,6 +274,23 @@
 #define QW_HVM_HLT_GUEST_RSP 0x401F00ULL
 #define QW_HVM_HLT_STEPS_PER_ROUND 2ULL
 #define QW_HVM_HLT_ENTRIES_PER_ROUND 3ULL
+#define QW_HVM_RDTSC_DEFAULT_ITERS 16ULL
+#define QW_HVM_RDTSC_BIT (1ULL << 12)
+#define QW_HVM_RDTSC_RAX_INITIAL 0x1111111111111100ULL
+#define QW_HVM_RDTSC_RDX_INITIAL 0x2222222222222200ULL
+#define QW_HVM_RDTSC_EMU_RAX 0x000000009ABCDEF0ULL
+#define QW_HVM_RDTSC_EMU_RDX 0x0000000012345678ULL
+#define QW_HVM_RDTSC_RAX_FINAL 0x00000000DEADBEEFULL
+#define QW_HVM_RDTSC_RDX_FINAL 0x00000000CAFEBABEULL
+#define QW_HVM_RDTSC_RCX_MARKER 0xA1A1A1A1A1A1A1A1ULL
+#define QW_HVM_RDTSC_RDTSC_RIP 0x400014ULL
+#define QW_HVM_RDTSC_RDTSC_NEXT 0x400016ULL
+#define QW_HVM_RDTSC_VMCALL_RIP 0x400094ULL
+#define QW_HVM_RDTSC_VMCALL_NEXT 0x400097ULL
+#define QW_HVM_RDTSC_GUEST_RIP 0x400000ULL
+#define QW_HVM_RDTSC_GUEST_RSP 0x401F00ULL
+#define QW_HVM_RDTSC_STEPS_PER_ROUND 1ULL
+#define QW_HVM_RDTSC_ENTRIES_PER_ROUND 2ULL
 
 // 必须与用户态 hvm.rs 约定保持一致，总计 64 字节。
 typedef struct _QW_HVM_CAPS {
@@ -1386,6 +1406,100 @@ typedef struct _QW_HVM_HLT {
 #define QW_HVM_HLT_F_HLT2_RIP_MATCH    (1ULL << 29)
 #define QW_HVM_HLT_F_FINAL_ROUND_MATCH   (1ULL << 30)
 
+// 阶段二十一 RDTSC 退出拦截与仿真自检结果：54 x 8 = 432 字节，全部 ULONGLONG。
+typedef struct _QW_HVM_RDTSC {
+    ULONGLONG Version;
+    ULONGLONG Stage;
+    ULONGLONG Attempted;
+    ULONGLONG Launched;
+    ULONGLONG Running;
+    ULONGLONG Success;
+    ULONGLONG StopRequested;
+    ULONGLONG StopReason;
+    ULONGLONG Iterations;
+    ULONGLONG TargetIterations;
+    ULONGLONG RdtscExits;
+    ULONGLONG VmcallExits;
+    ULONGLONG ExitCount;
+    ULONGLONG ExitsHandled;
+    ULONGLONG Entries;
+    ULONGLONG StepInRound;
+    ULONGLONG ControlBase;
+    ULONGLONG ControlRdtsc;
+    ULONGLONG ControlReadback;
+    ULONGLONG PostExitControl;
+    ULONGLONG PostExitReadback;
+    ULONGLONG LastExitReason;
+    ULONGLONG FirstExitReason;
+    ULONGLONG ReasonBitmap;
+    ULONGLONG RdtscRip;
+    ULONGLONG ExpectedRdtscRip;
+    ULONGLONG VmcallRip;
+    ULONGLONG GuestRipSet;
+    ULONGLONG GuestRspSet;
+    ULONGLONG InitialRax;
+    ULONGLONG InitialRdx;
+    ULONGLONG EmulatedRax;
+    ULONGLONG EmulatedRdx;
+    ULONGLONG ObservedRax;
+    ULONGLONG ObservedRdx;
+    ULONGLONG GprChecks;
+    ULONGLONG GprMismatches;
+    ULONGLONG VmxOnRc;
+    ULONGLONG VmClearRc;
+    ULONGLONG VmPtrLdRc;
+    ULONGLONG VmLaunchRc;
+    ULONGLONG VmResumeRc;
+    ULONGLONG VmInstructionError;
+    ULONGLONG FieldsWritten;
+    ULONGLONG FieldsVerified;
+    ULONGLONG FailedField;
+    ULONGLONG Cr4Before;
+    ULONGLONG Cr4After;
+    ULONGLONG StartTick;
+    ULONGLONG EndTick;
+    ULONGLONG LastStep;
+    ULONGLONG Flags;
+    ULONGLONG Reserved0;
+    ULONGLONG Reserved1;
+    ULONGLONG Reserved2;
+} QW_HVM_RDTSC;
+
+#define QW_HVM_RDTSC_F_LAUNCHED            (1ULL << 0)
+#define QW_HVM_RDTSC_F_EXIT_RDTSC         (1ULL << 1)
+#define QW_HVM_RDTSC_F_VMXOFF_DONE        (1ULL << 2)
+#define QW_HVM_RDTSC_F_CR4_RESTORED       (1ULL << 3)
+#define QW_HVM_RDTSC_F_NOT_READY          (1ULL << 4)
+#define QW_HVM_RDTSC_F_VMXE_ALREADY_SET   (1ULL << 5)
+#define QW_HVM_RDTSC_F_THREAD_FAILED      (1ULL << 6)
+#define QW_HVM_RDTSC_F_CLEANUP_OK         (1ULL << 7)
+#define QW_HVM_RDTSC_F_CONTROL_CONFIGURED (1ULL << 8)
+#define QW_HVM_RDTSC_F_EXIT_VMCALL        (1ULL << 9)
+#define QW_HVM_RDTSC_F_UNSUPPORTED        (1ULL << 10)
+#define QW_HVM_RDTSC_F_FAIL_VMLAUNCH      (1ULL << 11)
+#define QW_HVM_RDTSC_F_FAIL_VMRESUME      (1ULL << 12)
+#define QW_HVM_RDTSC_F_TIMEOUT            (1ULL << 13)
+#define QW_HVM_RDTSC_F_ENTRY_FAILURE      (1ULL << 14)
+#define QW_HVM_RDTSC_F_UNEXPECTED_EXIT    (1ULL << 15)
+#define QW_HVM_RDTSC_F_VMCS_FAULT         (1ULL << 16)
+#define QW_HVM_RDTSC_F_CONTROL_MISMATCH   (1ULL << 17)
+#define QW_HVM_RDTSC_F_RIP_MISMATCH       (1ULL << 18)
+#define QW_HVM_RDTSC_F_POLICY_ACTIVE      (1ULL << 19)
+#define QW_HVM_RDTSC_F_PERSISTENT_LOOP    (1ULL << 20)
+#define QW_HVM_RDTSC_F_AUTO_STOPPED       (1ULL << 21)
+#define QW_HVM_RDTSC_F_USER_STOPPED       (1ULL << 22)
+#define QW_HVM_RDTSC_F_VMCALL_RIP_MATCH   (1ULL << 23)
+#define QW_HVM_RDTSC_F_ROUND_COMPLETE     (1ULL << 24)
+#define QW_HVM_RDTSC_F_RDTSC_COUNT_MATCH  (1ULL << 25)
+#define QW_HVM_RDTSC_F_STEP_MATCH         (1ULL << 26)
+#define QW_HVM_RDTSC_F_CONTROL_PATH_OK    (1ULL << 27)
+#define QW_HVM_RDTSC_F_RDTSC_RIP_MATCH    (1ULL << 28)
+#define QW_HVM_RDTSC_F_EMULATED_RAX_MATCH (1ULL << 29)
+#define QW_HVM_RDTSC_F_EMULATED_RDX_MATCH (1ULL << 30)
+#define QW_HVM_RDTSC_F_GPR_PRESERVED      (1ULL << 31)
+#define QW_HVM_RDTSC_F_GPR_MISMATCH       (1ULL << 32)
+#define QW_HVM_RDTSC_F_FINAL_ROUND_MATCH  (1ULL << 33)
+
 // 阶段十七监控陷阱标志（MTF）单步执行结果：58 x 8 = 464 字节，全部 ULONGLONG。
 typedef struct _QW_HVM_MTF {
     ULONGLONG Version;              // 0x00110000
@@ -1646,6 +1760,9 @@ typedef struct _QW_HVM_MTF {
 #define QW_HVM_IOCTL_GET_HLT     CTL_CODE(FILE_DEVICE_UNKNOWN, 0x87A, METHOD_BUFFERED, FILE_READ_DATA)
 #define QW_HVM_IOCTL_RUN_HLT     CTL_CODE(FILE_DEVICE_UNKNOWN, 0x87B, METHOD_BUFFERED, FILE_WRITE_DATA)
 #define QW_HVM_IOCTL_STOP_HLT    CTL_CODE(FILE_DEVICE_UNKNOWN, 0x87C, METHOD_BUFFERED, FILE_WRITE_DATA)
+#define QW_HVM_IOCTL_GET_RDTSC   CTL_CODE(FILE_DEVICE_UNKNOWN, 0x87D, METHOD_BUFFERED, FILE_READ_DATA)
+#define QW_HVM_IOCTL_RUN_RDTSC   CTL_CODE(FILE_DEVICE_UNKNOWN, 0x87E, METHOD_BUFFERED, FILE_WRITE_DATA)
+#define QW_HVM_IOCTL_STOP_RDTSC  CTL_CODE(FILE_DEVICE_UNKNOWN, 0x87F, METHOD_BUFFERED, FILE_WRITE_DATA)
 
 static PDEVICE_OBJECT g_device;
 static QW_HVM_CAPS g_caps;
@@ -1679,6 +1796,7 @@ static QW_HVM_MTF g_mtf;
 static QW_HVM_PAUSE g_pause;
 static QW_HVM_MWAIT g_mwait;
 static QW_HVM_HLT g_hlt;
+static QW_HVM_RDTSC g_rdtsc;
 typedef struct _QW_INVEPT_DESCRIPTOR {
     ULONGLONG Eptp;
     ULONGLONG Reserved;
@@ -1786,6 +1904,8 @@ static VOID QwMwaitExitHandler(VOID);
 static VOID QwMwaitThread(PVOID StartContext);
 static VOID QwHltExitHandler(VOID);
 static VOID QwHltThread(PVOID StartContext);
+static VOID QwRdtscExitHandler(VOID);
+static VOID QwRdtscThread(PVOID StartContext);
 static VOID QwVmxCleanup(VOID);
 
 static VOID QwCollectCaps(VOID)
@@ -1800,7 +1920,7 @@ static VOID QwCollectCaps(VOID)
     RtlZeroMemory(&g_caps, sizeof(g_caps));
     RtlZeroMemory(&g_details, sizeof(g_details));
     g_caps.Version = QW_HVM_VERSION;
-    g_caps.Stage = QW_HVM_STAGE_HLT;
+    g_caps.Stage = QW_HVM_STAGE_RDTSC;
     g_details.Version = QW_HVM_DETAILS_VER;
     g_details.Stage = QW_HVM_STAGE_CAPS;
 
@@ -7639,6 +7759,431 @@ early_done:
     PsTerminateSystemThread(STATUS_SUCCESS);
 }
 
+static VOID QwRdtscComplete(VOID)
+{
+    ULONGLONG failure_mask;
+    ULONGLONG need_mask;
+
+    QwVmxCleanupCore(&g_rdtsc.Flags, &g_rdtsc.Cr4After);
+    g_rdtsc.Running = 0;
+    g_rdtsc.EndTick = __rdtsc();
+    failure_mask = QW_HVM_RDTSC_F_UNSUPPORTED | QW_HVM_RDTSC_F_FAIL_VMLAUNCH |
+                   QW_HVM_RDTSC_F_FAIL_VMRESUME | QW_HVM_RDTSC_F_TIMEOUT |
+                   QW_HVM_RDTSC_F_ENTRY_FAILURE | QW_HVM_RDTSC_F_UNEXPECTED_EXIT |
+                   QW_HVM_RDTSC_F_VMCS_FAULT | QW_HVM_RDTSC_F_CONTROL_MISMATCH |
+                   QW_HVM_RDTSC_F_RIP_MISMATCH | QW_HVM_RDTSC_F_GPR_MISMATCH;
+    need_mask = QW_HVM_RDTSC_F_LAUNCHED | QW_HVM_RDTSC_F_EXIT_RDTSC |
+                QW_HVM_RDTSC_F_CLEANUP_OK | QW_HVM_RDTSC_F_CONTROL_CONFIGURED |
+                QW_HVM_RDTSC_F_EXIT_VMCALL | QW_HVM_RDTSC_F_POLICY_ACTIVE |
+                QW_HVM_RDTSC_F_PERSISTENT_LOOP | QW_HVM_RDTSC_F_AUTO_STOPPED |
+                QW_HVM_RDTSC_F_VMCALL_RIP_MATCH | QW_HVM_RDTSC_F_ROUND_COMPLETE |
+                QW_HVM_RDTSC_F_RDTSC_COUNT_MATCH | QW_HVM_RDTSC_F_STEP_MATCH |
+                QW_HVM_RDTSC_F_CONTROL_PATH_OK | QW_HVM_RDTSC_F_RDTSC_RIP_MATCH |
+                QW_HVM_RDTSC_F_EMULATED_RAX_MATCH | QW_HVM_RDTSC_F_EMULATED_RDX_MATCH |
+                QW_HVM_RDTSC_F_GPR_PRESERVED | QW_HVM_RDTSC_F_FINAL_ROUND_MATCH;
+    if ((g_rdtsc.Flags & need_mask) == need_mask &&
+        (g_rdtsc.Flags & failure_mask) == 0 &&
+        g_rdtsc.TargetIterations > 0 &&
+        g_rdtsc.Iterations == g_rdtsc.TargetIterations &&
+        g_rdtsc.RdtscExits == g_rdtsc.TargetIterations &&
+        g_rdtsc.VmcallExits == g_rdtsc.TargetIterations &&
+        g_rdtsc.ExitCount == g_rdtsc.RdtscExits + g_rdtsc.VmcallExits &&
+        g_rdtsc.ExitsHandled == g_rdtsc.ExitCount &&
+        g_rdtsc.Entries == g_rdtsc.TargetIterations * QW_HVM_RDTSC_ENTRIES_PER_ROUND &&
+        g_rdtsc.StepInRound == 0 &&
+        (g_rdtsc.ControlBase & QW_HVM_RDTSC_BIT) == 0 &&
+        (g_rdtsc.ControlRdtsc & QW_HVM_RDTSC_BIT) != 0 &&
+        g_rdtsc.ControlRdtsc == (g_rdtsc.ControlBase | QW_HVM_RDTSC_BIT) &&
+        g_rdtsc.ControlReadback == g_rdtsc.ControlRdtsc &&
+        (g_rdtsc.PostExitControl & QW_HVM_RDTSC_BIT) != 0 &&
+        (g_rdtsc.PostExitReadback & QW_HVM_RDTSC_BIT) != 0 &&
+        g_rdtsc.FirstExitReason == 16ULL &&
+        g_rdtsc.LastExitReason == 18ULL &&
+        (g_rdtsc.ReasonBitmap & (1ULL << 16)) != 0 &&
+        (g_rdtsc.ReasonBitmap & (1ULL << 18)) != 0 &&
+        g_rdtsc.GuestRipSet == QW_HVM_RDTSC_GUEST_RIP &&
+        g_rdtsc.GuestRspSet == QW_HVM_RDTSC_GUEST_RSP &&
+        (g_rdtsc.RdtscRip == QW_HVM_RDTSC_RDTSC_RIP ||
+         g_rdtsc.RdtscRip == QW_HVM_RDTSC_RDTSC_NEXT) &&
+        (g_rdtsc.VmcallRip == QW_HVM_RDTSC_VMCALL_RIP ||
+         g_rdtsc.VmcallRip == QW_HVM_RDTSC_VMCALL_NEXT) &&
+        g_rdtsc.GprChecks == g_rdtsc.TargetIterations &&
+        g_rdtsc.GprMismatches == 0 &&
+        g_rdtsc.EmulatedRax == QW_HVM_RDTSC_EMU_RAX &&
+        g_rdtsc.EmulatedRdx == QW_HVM_RDTSC_EMU_RDX &&
+        g_rdtsc.ObservedRax == QW_HVM_RDTSC_EMU_RAX &&
+        g_rdtsc.ObservedRdx == QW_HVM_RDTSC_EMU_RDX) {
+        g_rdtsc.Success = 1;
+    }
+    if (g_exec_stubs) {
+        *(volatile ULONGLONG *)((PUCHAR)g_exec_stubs + QW_HVM_HANDLER_PTR_OFF) =
+            (ULONGLONG)(ULONG_PTR)&QwProtectExitHandler;
+    }
+    g_rdtsc.LastStep = 8;
+    InterlockedExchange(&g_selftest_busy, 0);
+    PsTerminateSystemThread(STATUS_SUCCESS);
+}
+
+static VOID QwRdtscExitHandler(VOID)
+{
+    size_t v;
+    size_t err;
+    ULONGLONG raw_reason = 0;
+    ULONGLONG reason = 0;
+    ULONGLONG grip = 0;
+    ULONGLONG ctl = 0;
+    ULONGLONG nextrip = 0;
+    ULONGLONG rflags = 0;
+    BOOLEAN keep_going = FALSE;
+
+    g_rdtsc.Launched = 1;
+    g_rdtsc.Flags |= QW_HVM_RDTSC_F_LAUNCHED;
+    g_rdtsc.ExitCount++;
+
+    if (__vmx_vmread((size_t)0x4402, &v) == 0) raw_reason = (ULONGLONG)v;
+    reason = raw_reason & 0xFFFFULL;
+    if (__vmx_vmread((size_t)0x681E, &v) == 0) grip = (ULONGLONG)v;
+    g_rdtsc.LastExitReason = reason;
+    if (g_rdtsc.ExitCount == 1) g_rdtsc.FirstExitReason = reason;
+    if (reason < 64) g_rdtsc.ReasonBitmap |= (1ULL << reason);
+    g_rdtsc.LastStep = 6;
+
+    if ((raw_reason & 0x80000000ULL) != 0) {
+        g_rdtsc.Flags |= QW_HVM_RDTSC_F_ENTRY_FAILURE;
+        goto done;
+    }
+    if (reason != 16ULL && reason != 18ULL) {
+        g_rdtsc.Flags |= QW_HVM_RDTSC_F_UNEXPECTED_EXIT;
+        goto done;
+    }
+
+    if (__vmx_vmread((size_t)0x4002, &v) != 0) {
+        g_rdtsc.FailedField = 0x4002ULL;
+        g_rdtsc.Flags |= QW_HVM_RDTSC_F_VMCS_FAULT;
+        goto done;
+    }
+    ctl = (ULONGLONG)v;
+    g_rdtsc.PostExitControl = ctl;
+    g_rdtsc.PostExitReadback = ctl;
+    if ((ctl & QW_HVM_RDTSC_BIT) == 0) {
+        g_rdtsc.FailedField = 0x4002ULL;
+        g_rdtsc.Flags |= QW_HVM_RDTSC_F_CONTROL_MISMATCH;
+        goto done;
+    }
+
+    if (reason == 16ULL) {
+        g_rdtsc.Flags |= QW_HVM_RDTSC_F_EXIT_RDTSC;
+        g_rdtsc.RdtscExits++;
+        g_rdtsc.StepInRound++;
+        if (g_rdtsc.StepInRound != QW_HVM_RDTSC_STEPS_PER_ROUND) {
+            g_rdtsc.Flags |= QW_HVM_RDTSC_F_RIP_MISMATCH;
+            goto done;
+        }
+        if (grip != QW_HVM_RDTSC_RDTSC_RIP && grip != QW_HVM_RDTSC_RDTSC_NEXT) {
+            g_rdtsc.Flags |= QW_HVM_RDTSC_F_RIP_MISMATCH;
+            goto done;
+        }
+        g_rdtsc.RdtscRip = grip;
+        g_rdtsc.Flags |= QW_HVM_RDTSC_F_RDTSC_RIP_MATCH;
+        if (g_guest_save[QW_HVM_GS_RAX] != QW_HVM_RDTSC_RAX_INITIAL ||
+            g_guest_save[QW_HVM_GS_RDX] != QW_HVM_RDTSC_RDX_INITIAL) {
+            g_rdtsc.GprMismatches++;
+            g_rdtsc.Flags |= QW_HVM_RDTSC_F_GPR_MISMATCH;
+            goto done;
+        }
+        g_rdtsc.InitialRax = g_guest_save[QW_HVM_GS_RAX];
+        g_rdtsc.InitialRdx = g_guest_save[QW_HVM_GS_RDX];
+        g_rdtsc.EmulatedRax = QW_HVM_RDTSC_EMU_RAX;
+        g_rdtsc.EmulatedRdx = QW_HVM_RDTSC_EMU_RDX;
+        g_guest_save[QW_HVM_GS_RAX] = g_rdtsc.EmulatedRax;
+        g_guest_save[QW_HVM_GS_RDX] = g_rdtsc.EmulatedRdx;
+        nextrip = (grip == QW_HVM_RDTSC_RDTSC_RIP) ? QW_HVM_RDTSC_RDTSC_NEXT : grip;
+        g_rdtsc.ExpectedRdtscRip = nextrip;
+        if (__vmx_vmwrite((size_t)0x681E, (size_t)nextrip) != 0) {
+            g_rdtsc.FailedField = 0x681EULL;
+            g_rdtsc.Flags |= QW_HVM_RDTSC_F_VMCS_FAULT;
+            goto done;
+        }
+        g_rdtsc.ExitsHandled++;
+        g_rdtsc.Entries++;
+        g_rdtsc.Flags |= QW_HVM_RDTSC_F_STEP_MATCH | QW_HVM_RDTSC_F_POLICY_ACTIVE;
+        keep_going = TRUE;
+    } else {
+        g_rdtsc.Flags |= QW_HVM_RDTSC_F_EXIT_VMCALL;
+        if (grip != QW_HVM_RDTSC_VMCALL_RIP && grip != QW_HVM_RDTSC_VMCALL_NEXT) {
+            g_rdtsc.Flags |= QW_HVM_RDTSC_F_RIP_MISMATCH;
+            goto done;
+        }
+        g_rdtsc.VmcallRip = grip;
+        g_rdtsc.Flags |= QW_HVM_RDTSC_F_VMCALL_RIP_MATCH;
+        if (g_rdtsc.StepInRound != QW_HVM_RDTSC_STEPS_PER_ROUND) {
+            g_rdtsc.Flags |= QW_HVM_RDTSC_F_RIP_MISMATCH;
+            goto done;
+        }
+        if (g_guest_save[QW_HVM_GS_RAX] != QW_HVM_RDTSC_RAX_FINAL ||
+            g_guest_save[QW_HVM_GS_RDX] != QW_HVM_RDTSC_RDX_FINAL ||
+            g_guest_save[QW_HVM_GS_RBX] != QW_HVM_RDTSC_EMU_RAX ||
+            g_guest_save[QW_HVM_GS_RSI] != QW_HVM_RDTSC_EMU_RDX ||
+            g_guest_save[QW_HVM_GS_RCX] != QW_HVM_RDTSC_RCX_MARKER ||
+            g_guest_save[QW_HVM_GS_RDI] != 0x7777777777777777ULL ||
+            g_guest_save[QW_HVM_GS_RBP] != 0x8888888888888888ULL ||
+            g_guest_save[QW_HVM_GS_R8]  != 0x9999999999999999ULL ||
+            g_guest_save[QW_HVM_GS_R9]  != 0xAAAAAAAAAAAAAAAAULL ||
+            g_guest_save[QW_HVM_GS_R10] != 0xBBBBBBBBBBBBBBBBULL ||
+            g_guest_save[QW_HVM_GS_R11] != 0xCCCCCCCCCCCCCCCCULL ||
+            g_guest_save[QW_HVM_GS_R12] != 0xDDDDDDDDDDDDDDDDULL ||
+            g_guest_save[QW_HVM_GS_R13] != 0xEEEEEEEEEEEEEEEEULL ||
+            g_guest_save[QW_HVM_GS_R14] != 0x1111222233334444ULL ||
+            g_guest_save[QW_HVM_GS_R15] != 0x5555666677778888ULL) {
+            g_rdtsc.GprMismatches++;
+            g_rdtsc.Flags |= QW_HVM_RDTSC_F_GPR_MISMATCH;
+            goto done;
+        }
+        g_rdtsc.ObservedRax = g_guest_save[QW_HVM_GS_RBX];
+        g_rdtsc.ObservedRdx = g_guest_save[QW_HVM_GS_RSI];
+        g_rdtsc.GprChecks++;
+        g_rdtsc.Flags |= QW_HVM_RDTSC_F_GPR_PRESERVED |
+                         QW_HVM_RDTSC_F_EMULATED_RAX_MATCH |
+                         QW_HVM_RDTSC_F_EMULATED_RDX_MATCH;
+        g_rdtsc.VmcallExits++;
+        g_rdtsc.ExitsHandled++;
+        g_rdtsc.Iterations++;
+        g_rdtsc.StepInRound = 0;
+        g_rdtsc.Flags |= QW_HVM_RDTSC_F_ROUND_COMPLETE | QW_HVM_RDTSC_F_PERSISTENT_LOOP;
+        if (g_rdtsc.RdtscExits != g_rdtsc.Iterations * QW_HVM_RDTSC_STEPS_PER_ROUND) {
+            g_rdtsc.Flags |= QW_HVM_RDTSC_F_RIP_MISMATCH;
+            goto done;
+        }
+        g_rdtsc.Flags |= QW_HVM_RDTSC_F_RDTSC_COUNT_MATCH;
+
+        if (*(volatile ULONGLONG *)&g_rdtsc.StopRequested != 0) {
+            if (g_rdtsc.StopReason == 1) {
+                g_rdtsc.Flags |= QW_HVM_RDTSC_F_USER_STOPPED;
+            }
+            goto done;
+        }
+        if (g_rdtsc.Iterations >= g_rdtsc.TargetIterations) {
+            g_rdtsc.StopReason = 2;
+            g_rdtsc.Flags |= QW_HVM_RDTSC_F_AUTO_STOPPED;
+            if (g_rdtsc.Iterations == g_rdtsc.TargetIterations) {
+                g_rdtsc.Flags |= QW_HVM_RDTSC_F_FINAL_ROUND_MATCH;
+            }
+            KeMemoryBarrier();
+            *(volatile ULONGLONG *)&g_rdtsc.StopRequested = 1;
+            goto done;
+        }
+
+        if (__vmx_vmwrite((size_t)0x681E, (size_t)QW_HVM_RDTSC_GUEST_RIP) != 0 ||
+            __vmx_vmwrite((size_t)0x681C, (size_t)QW_HVM_RDTSC_GUEST_RSP) != 0) {
+            g_rdtsc.FailedField = 0x681EULL;
+            g_rdtsc.Flags |= QW_HVM_RDTSC_F_VMCS_FAULT;
+            goto done;
+        }
+        g_rdtsc.Entries++;
+        keep_going = TRUE;
+    }
+
+    if (keep_going) {
+        g_rdtsc.LastStep = 6;
+        rflags = QwCallVmResumeFull();
+        g_rdtsc.VmResumeRc = rflags;
+        err = 0;
+        if (__vmx_vmread((size_t)0x4400, &err) == 0) {
+            g_rdtsc.VmInstructionError = (ULONGLONG)err;
+        }
+        g_rdtsc.Flags |= QW_HVM_RDTSC_F_FAIL_VMRESUME;
+    }
+done:
+    QwRdtscComplete();
+}
+
+static VOID QwRdtscThread(PVOID StartContext)
+{
+    static const UCHAR rdtsc_guest[] = {
+        0x48,0xB8,0x00,0x11,0x11,0x11,0x11,0x11,0x11,0x11, // mov rax,0x1111111111111100 @0x00
+        0x48,0xBA,0x00,0x22,0x22,0x22,0x22,0x22,0x22,0x22, // mov rdx,0x2222222222222200 @0x0A
+        0x0F,0x31,                                           // rdtsc @0x14 -> 0x16
+        0x48,0x89,0xC3,                                     // mov rbx,rax @0x16
+        0x48,0x89,0xD6,                                     // mov rsi,rdx @0x19
+        0xB8,0xEF,0xBE,0xAD,0xDE,                           // mov eax,0xDEADBEEF @0x1C
+        0xBA,0xBE,0xBA,0xFE,0xCA,                           // mov edx,0xCAFEBABE @0x21
+        0x48,0xB9,0xA1,0xA1,0xA1,0xA1,0xA1,0xA1,0xA1,0xA1,   // mov rcx,0xA1A1... @0x26
+        0x48,0xBF,0x77,0x77,0x77,0x77,0x77,0x77,0x77,0x77,   // mov rdi,0x7777... @0x30
+        0x48,0xBD,0x88,0x88,0x88,0x88,0x88,0x88,0x88,0x88,   // mov rbp,0x8888... @0x3A
+        0x49,0xB8,0x99,0x99,0x99,0x99,0x99,0x99,0x99,0x99,   // mov r8,0x9999... @0x44
+        0x49,0xB9,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,   // mov r9,0xAAAA... @0x4E
+        0x49,0xBA,0xBB,0xBB,0xBB,0xBB,0xBB,0xBB,0xBB,0xBB,   // mov r10,0xBBBB... @0x58
+        0x49,0xBB,0xCC,0xCC,0xCC,0xCC,0xCC,0xCC,0xCC,0xCC,   // mov r11,0xCCCC... @0x62
+        0x49,0xBC,0xDD,0xDD,0xDD,0xDD,0xDD,0xDD,0xDD,0xDD,   // mov r12,0xDDDD... @0x6C
+        0x49,0xBD,0xEE,0xEE,0xEE,0xEE,0xEE,0xEE,0xEE,0xEE,   // mov r13,0xEEEE... @0x76
+        0x49,0xBE,0x44,0x44,0x33,0x33,0x22,0x22,0x11,0x11,   // mov r14,0x1111222233334444 @0x80
+        0x49,0xBF,0x88,0x88,0x77,0x77,0x66,0x66,0x55,0x55,   // mov r15,0x5555666677778888 @0x8A
+        0x0F,0x01,0xC1,                                     // vmcall @0x94 -> 0x97
+        0xF4,                                               // hlt @0x97
+        0xE9,0x63,0xFF,0xFF,0xFF                            // jmp 0x400000 @0x98
+    };
+    ULONGLONG vmxon_pa;
+    ULONGLONG vmcs_pa;
+    ULONGLONG cr4_before;
+    ULONGLONG required;
+    ULONG count;
+    ULONG i;
+    unsigned char rc;
+    ULONGLONG fields[128];
+    ULONGLONG values[128];
+    size_t rb;
+    size_t err;
+    PUCHAR code_page;
+    PUCHAR stack_page;
+    PUCHAR data_page;
+
+    UNREFERENCED_PARAMETER(StartContext);
+    g_rdtsc.Attempted = 1;
+    g_rdtsc.StartTick = __rdtsc();
+    g_rdtsc.LastStep = 1;
+    g_rdtsc.FieldsWritten = 0;
+    g_rdtsc.FieldsVerified = 0;
+    g_rdtsc.Flags |= QW_HVM_RDTSC_F_POLICY_ACTIVE;
+    if (g_rdtsc.TargetIterations == 0) {
+        g_rdtsc.TargetIterations = QW_HVM_RDTSC_DEFAULT_ITERS;
+    }
+    if (g_guest_save) {
+        RtlZeroMemory(g_guest_save, 16ULL * sizeof(ULONGLONG));
+    }
+    required = QW_HVM_PLAN_F_VMXON_ALLOCATED | QW_HVM_PLAN_F_VMCS_ALLOCATED |
+               QW_HVM_PLAN_F_EPT_ALLOCATED | QW_HVM_PLAN_F_IA32E_GUEST_PLAN |
+               QW_HVM_PLAN_F_EXEC_STUB_ALLOC | QW_HVM_PLAN_F_GUEST_STACK_ALLOC |
+               QW_HVM_PLAN_F_HOST_STACK_ALLOC | QW_HVM_PLAN_F_GUEST_BLOCK_ALLOC;
+    if (!g_plan.VmxReady || (g_plan.Flags & required) != required || !g_guest_save) {
+        g_rdtsc.Flags |= QW_HVM_RDTSC_F_NOT_READY;
+        goto early_done;
+    }
+    if (((g_details.VmxProcBased >> 32) & QW_HVM_RDTSC_BIT) == 0) {
+        g_rdtsc.Flags |= QW_HVM_RDTSC_F_UNSUPPORTED;
+        goto early_done;
+    }
+    g_rdtsc.ControlBase = g_plan.ProcBasedCtls & ~QW_HVM_RDTSC_BIT;
+    g_rdtsc.ControlRdtsc = g_rdtsc.ControlBase | QW_HVM_RDTSC_BIT;
+    g_rdtsc.GuestRipSet = QW_HVM_RDTSC_GUEST_RIP;
+    g_rdtsc.GuestRspSet = QW_HVM_RDTSC_GUEST_RSP;
+    if (!QwCaptureVmentryState()) {
+        g_rdtsc.Flags |= QW_HVM_RDTSC_F_NOT_READY;
+        goto early_done;
+    }
+
+    code_page = (PUCHAR)g_guest_block + 4ULL * PAGE_SIZE;
+    stack_page = (PUCHAR)g_guest_block + 5ULL * PAGE_SIZE;
+    data_page = (PUCHAR)g_guest_block + 6ULL * PAGE_SIZE;
+    RtlZeroMemory(code_page, PAGE_SIZE);
+    RtlZeroMemory(stack_page, PAGE_SIZE);
+    RtlZeroMemory(data_page, PAGE_SIZE);
+    RtlCopyMemory(code_page, rdtsc_guest, sizeof(rdtsc_guest));
+    KeMemoryBarrier();
+
+    cr4_before = (ULONGLONG)__readcr4();
+    g_rdtsc.Cr4Before = cr4_before;
+    g_rdtsc.Cr4After = cr4_before;
+    if ((cr4_before & (1ULL << 13)) != 0) {
+        g_rdtsc.Flags |= QW_HVM_RDTSC_F_VMXE_ALREADY_SET;
+        goto early_done;
+    }
+    vmxon_pa = g_plan.VmxOnRegionPa;
+    vmcs_pa = g_plan.VmcsRegionPa;
+    g_vmx_cr4_before = cr4_before;
+    g_vmx_vmcs_pa = vmcs_pa;
+    g_vmx_vmxon_active = FALSE;
+    g_vmx_vmptrld_active = FALSE;
+    KeRaiseIrql(HIGH_LEVEL, &g_vmx_old_irql);
+    __writecr4(cr4_before | (1ULL << 13));
+    g_rdtsc.LastStep = 2;
+    rc = __vmx_on(&vmxon_pa);
+    g_rdtsc.VmxOnRc = (ULONGLONG)rc;
+    if (rc != 0) {
+        goto cleanup_fail;
+    }
+    g_vmx_vmxon_active = TRUE;
+    g_rdtsc.LastStep = 3;
+    rc = __vmx_vmclear(&vmcs_pa);
+    g_rdtsc.VmClearRc = (ULONGLONG)rc;
+    if (rc != 0) {
+        goto cleanup_fail;
+    }
+    rc = __vmx_vmptrld(&vmcs_pa);
+    g_rdtsc.VmPtrLdRc = (ULONGLONG)rc;
+    if (rc != 0) {
+        goto cleanup_fail;
+    }
+    g_vmx_vmptrld_active = TRUE;
+
+    g_rdtsc.LastStep = 4;
+    QwBuildVmcsFields(fields, values, &count);
+    for (i = 0; i < count; i++) {
+        rc = __vmx_vmwrite((size_t)fields[i], (size_t)values[i]);
+        if (rc != 0) {
+            g_rdtsc.FailedField = fields[i];
+            g_rdtsc.Flags |= QW_HVM_RDTSC_F_VMCS_FAULT;
+            goto cleanup_fail;
+        }
+        g_rdtsc.FieldsWritten++;
+    }
+    for (i = 0; i < count; i++) {
+        size_t rd = 0;
+        rc = __vmx_vmread((size_t)fields[i], &rd);
+        if (rc != 0 || (ULONGLONG)rd != values[i]) {
+            g_rdtsc.FailedField = fields[i];
+            g_rdtsc.Flags |= QW_HVM_RDTSC_F_VMCS_FAULT;
+            goto cleanup_fail;
+        }
+        g_rdtsc.FieldsVerified++;
+    }
+
+    g_rdtsc.LastStep = 5;
+    rc = __vmx_vmwrite((size_t)0x4002, (size_t)g_rdtsc.ControlRdtsc);
+    if (rc != 0) {
+        g_rdtsc.FailedField = 0x4002ULL;
+        g_rdtsc.Flags |= QW_HVM_RDTSC_F_VMCS_FAULT;
+        goto cleanup_fail;
+    }
+    g_rdtsc.FieldsWritten++;
+    rb = 0;
+    rc = __vmx_vmread((size_t)0x4002, &rb);
+    if (rc != 0 || (ULONGLONG)rb != g_rdtsc.ControlRdtsc) {
+        g_rdtsc.FailedField = 0x4002ULL;
+        g_rdtsc.Flags |= QW_HVM_RDTSC_F_CONTROL_MISMATCH;
+        goto cleanup_fail;
+    }
+    g_rdtsc.ControlReadback = (ULONGLONG)rb;
+    g_rdtsc.FieldsVerified++;
+    g_rdtsc.Entries = 1;
+    g_rdtsc.Flags |= QW_HVM_RDTSC_F_CONTROL_CONFIGURED | QW_HVM_RDTSC_F_CONTROL_PATH_OK;
+
+    *(volatile ULONGLONG *)((PUCHAR)g_exec_stubs + QW_HVM_HANDLER_PTR_OFF) =
+        (ULONGLONG)(ULONG_PTR)&QwRdtscExitHandler;
+    KeMemoryBarrier();
+
+    g_rdtsc.LastStep = 6;
+    *(volatile ULONGLONG *)&g_rdtsc.Running = 1;
+    KeMemoryBarrier();
+    rc = __vmx_vmlaunch();
+    g_rdtsc.VmLaunchRc = (ULONGLONG)rc;
+    g_rdtsc.Flags |= QW_HVM_RDTSC_F_FAIL_VMLAUNCH;
+
+cleanup_fail:
+    if (g_vmx_vmptrld_active) {
+        err = 0;
+        if (__vmx_vmread((size_t)0x4400, &err) == 0) {
+            g_rdtsc.VmInstructionError = (ULONGLONG)err;
+        }
+    }
+    QwRdtscComplete();
+
+early_done:
+    g_rdtsc.EndTick = __rdtsc();
+    g_rdtsc.LastStep = 8;
+    InterlockedExchange(&g_selftest_busy, 0);
+    PsTerminateSystemThread(STATUS_SUCCESS);
+}
+
 static VOID QwMtfComplete(VOID)
 {
     ULONGLONG failure_mask;
@@ -9042,6 +9587,70 @@ static NTSTATUS QwDeviceControl(PDEVICE_OBJECT DeviceObject, PIRP Irp)
                 ZwClose(thread_handle);
             }
         }
+    } else if (code == QW_HVM_IOCTL_GET_RDTSC) {
+        if (out_len < sizeof(QW_HVM_RDTSC) || !buf) {
+            status = STATUS_BUFFER_TOO_SMALL;
+        } else {
+            RtlCopyMemory(buf, &g_rdtsc, sizeof(QW_HVM_RDTSC));
+            info = sizeof(QW_HVM_RDTSC);
+        }
+    } else if (code == QW_HVM_IOCTL_STOP_RDTSC) {
+        if (in_len < sizeof(ULONGLONG) || !buf) {
+            status = STATUS_INVALID_PARAMETER;
+        } else if (*(volatile ULONGLONG *)buf != QW_HVM_RDTSC_MAGIC) {
+            status = STATUS_ACCESS_DENIED;
+        } else if (*(volatile ULONGLONG *)&g_rdtsc.Running != 0) {
+            g_rdtsc.StopReason = 1;
+            KeMemoryBarrier();
+            *(volatile ULONGLONG *)&g_rdtsc.StopRequested = 1;
+        }
+    } else if (code == QW_HVM_IOCTL_RUN_RDTSC) {
+        if (in_len < sizeof(ULONGLONG) || !buf) {
+            status = STATUS_INVALID_PARAMETER;
+        } else if (*(volatile ULONGLONG *)buf != QW_HVM_RDTSC_MAGIC) {
+            status = STATUS_ACCESS_DENIED;
+        } else if (InterlockedCompareExchange(&g_selftest_busy, 1, 0) != 0) {
+            status = STATUS_DEVICE_BUSY;
+        } else {
+            HANDLE thread_handle = NULL;
+            PETHREAD thread_obj = NULL;
+            OBJECT_ATTRIBUTES oa;
+            NTSTATUS create_status;
+            NTSTATUS wait_status;
+            LARGE_INTEGER timeout;
+
+            RtlZeroMemory(&g_rdtsc, sizeof(g_rdtsc));
+            g_rdtsc.Version = QW_HVM_RDTSC_VER;
+            g_rdtsc.Stage = QW_HVM_STAGE_RDTSC;
+            g_rdtsc.TargetIterations = QW_HVM_RDTSC_DEFAULT_ITERS;
+            InitializeObjectAttributes(&oa, NULL, OBJ_KERNEL_HANDLE, NULL, NULL);
+            create_status = PsCreateSystemThread(&thread_handle, THREAD_ALL_ACCESS, &oa, NULL,
+                                                 NULL, QwRdtscThread, NULL);
+            if (!NT_SUCCESS(create_status) || thread_handle == NULL) {
+                g_rdtsc.Flags |= QW_HVM_RDTSC_F_THREAD_FAILED;
+                g_rdtsc.LastStep = 8;
+                InterlockedExchange(&g_selftest_busy, 0);
+            } else {
+                wait_status = ObReferenceObjectByHandle(thread_handle, THREAD_ALL_ACCESS,
+                                                        NULL, KernelMode,
+                                                        (PVOID *)&thread_obj, NULL);
+                if (NT_SUCCESS(wait_status) && thread_obj != NULL) {
+                    timeout.QuadPart = -20LL * 10000000LL;
+                    wait_status = KeWaitForSingleObject(thread_obj, Executive, KernelMode,
+                                                        FALSE, &timeout);
+                    if (wait_status == STATUS_SUCCESS) {
+                        InterlockedExchange(&g_selftest_busy, 0);
+                    } else if (wait_status == STATUS_TIMEOUT) {
+                        g_rdtsc.Flags |= QW_HVM_RDTSC_F_TIMEOUT;
+                    }
+                    ObDereferenceObject(thread_obj);
+                } else {
+                    g_rdtsc.Flags |= QW_HVM_RDTSC_F_THREAD_FAILED;
+                    InterlockedExchange(&g_selftest_busy, 0);
+                }
+                ZwClose(thread_handle);
+            }
+        }
     } else {
         status = STATUS_INVALID_DEVICE_REQUEST;
     }
@@ -9131,6 +9740,10 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT DriverObject, PUNICODE_STRING RegistryPath)
     g_hlt.Version = QW_HVM_HLT_VER;
     g_hlt.Stage = QW_HVM_STAGE_HLT;
     g_hlt.TargetIterations = QW_HVM_HLT_DEFAULT_ITERS;
+    RtlZeroMemory(&g_rdtsc, sizeof(g_rdtsc));
+    g_rdtsc.Version = QW_HVM_RDTSC_VER;
+    g_rdtsc.Stage = QW_HVM_STAGE_RDTSC;
+    g_rdtsc.TargetIterations = QW_HVM_RDTSC_DEFAULT_ITERS;
     g_selftest_busy = 0;
 
     DriverObject->DriverUnload = QwUnload;
