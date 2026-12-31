@@ -4007,7 +4007,7 @@ class _ToolsPageState extends State<ToolsPage> {
     (I18n.t('文件保护（内核 HIPS）'), Icons.folder_special_rounded, I18n.t('Minifilter 驱动拦截文档目录的写入/删除/重命名'), I18n.t('网络与安全')),
     (I18n.t('内核 WFP 拦截驱动'), Icons.lan_rounded, I18n.t('内核 WFP 呼出驱动按 IPv4 黑名单拦截出站连接'), I18n.t('网络与安全')),
     (I18n.t('ELAM 早期启动防护'), Icons.verified_user_rounded, I18n.t('boot 阶段回调分类启动驱动，标记临时目录镜像'), I18n.t('网络与安全')),
-    (I18n.t('HVM 内核能力探测（阶段二十六）'), Icons.memory_rounded, I18n.t('预构建 VMXON/VMCS 与 EPT 恒等映射；支持单核 VMCS 状态自检、受控 VMLAUNCH、VM-exit 分发、持久根模式循环、GPR 保存/恢复、CPUID 仿真、EPT 4KB 写保护守卫与 MSR/I/O 位图拦截、CR0/CR4 guest/host mask 写保护拦截、异常位图 #UD 拦截、VM-entry 事件注入自检、MTF 单步执行自检、HLT 退出拦截自检（主控 bit7，每轮 HLT/HLT/VMCALL，原因 12，16 轮自动清理），并新增 RDTSC 退出拦截与仿真自检（主控 bit12，每轮 RDTSC 被拦截并仿真写入 RAX/RDX，VMCALL 校验 15 个 GPR，16 轮自动清理），并新增 VMX 抢占定时器退出自检（Pin 主控 bit5 启用抢占定时器，客户机 jmp \$ 循环连续 16 次触发原因 52 退出并重装计数值后清理），并新增 WBINVD 退出拦截自检（二级控制 bit6 拦截逐条 WBINVD，每轮 WBINVD/WBINVD/VMCALL，原因 54，16 轮自动清理），并新增 XSETBV 退出拦截自检（二级控制 bit20 拦截逐条 XSETBV，每轮 XSETBV/XSETBV/VMCALL，原因 55，16 轮自动清理），并新增 RDSEED 退出拦截自检（二级控制 bit16 拦截逐条 RDSEED，每轮 RDSEED/RDSEED/VMCALL，原因 61，16 轮自动清理），并新增 RDRAND 退出拦截自检（二级控制 bit11 拦截逐条 RDRAND，每轮 RDRAND/RDRAND/VMCALL，原因 60，16 轮自动清理）'), I18n.t('网络与安全')),
+    (I18n.t('HVM 内核能力探测（阶段二十六）'), Icons.memory_rounded, I18n.t('预构建 VMXON/VMCS 与 EPT 恒等映射；支持单核 VMCS 状态自检、受控 VMLAUNCH、VM-exit 分发、持久根模式循环、GPR 保存/恢复、CPUID 仿真、EPT 4KB 写保护守卫与 MSR/I/O 位图拦截、CR0/CR4 guest/host mask 写保护拦截、异常位图 #UD 拦截、VM-entry 事件注入自检、MTF 单步执行自检、HLT 退出拦截自检（主控 bit7，每轮 HLT/HLT/VMCALL，原因 12，16 轮自动清理），并新增 RDTSC 退出拦截与仿真自检（主控 bit12，每轮 RDTSC 被拦截并仿真写入 RAX/RDX，VMCALL 校验 15 个 GPR，16 轮自动清理），并新增 VMX 抢占定时器退出自检（Pin 主控 bit5 启用抢占定时器，客户机 jmp \$ 循环连续 16 次触发原因 52 退出并重装计数值后清理），并新增 WBINVD 退出拦截自检（二级控制 bit6 拦截逐条 WBINVD，每轮 WBINVD/WBINVD/VMCALL，原因 54，16 轮自动清理），并新增 XSETBV 退出拦截自检（二级控制 bit20 拦截逐条 XSETBV，每轮 XSETBV/XSETBV/VMCALL，原因 55，16 轮自动清理），并新增 RDSEED 退出拦截自检（二级控制 bit16 拦截逐条 RDSEED，每轮 RDSEED/RDSEED/VMCALL，原因 61，16 轮自动清理），并新增 RDRAND 退出拦截自检（二级控制 bit11 拦截逐条 RDRAND，每轮 RDRAND/RDRAND/VMCALL，原因 57，16 轮自动清理）'), I18n.t('网络与安全')),
     (I18n.t('注册表清理'), Icons.settings_rounded, I18n.t('清无效项，动手前先备份'), I18n.t('磁盘与文件')),
     (I18n.t('网络连接详情'), Icons.lan_rounded, I18n.t('查看本机 TCP/UDP 端口占用与对应进程'), I18n.t('网络与安全')),
     (I18n.t('网络诊断'), Icons.wifi_rounded, I18n.t('测连通性、看端口占用'), I18n.t('网络与安全')),
@@ -6718,7 +6718,7 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
         context: context,
         builder: (ctx) => AlertDialog(
           title: Text(I18n.t('确认运行 RDRAND 退出拦截自检'), style: TextStyle(fontSize: 16)),
-          content: Text(I18n.t('将在当前 CPU 真实执行 VMXON/VMPTRLD/VMLAUNCH，并在二级控制中启用 RDRAND exiting（bit11）；客户机每轮顺序执行 RDRAND、RDRAND、VMCALL，每条 RDRAND 触发 VM-exit（原因 60），处理函数校验退出 RIP 与二级控制回读并推进 RIP 后 VMRESUME，VMCALL（原因 18）校验轮次并重置 GuestRIP/GuestRSP，完成 16 轮共 32 次 RDRAND 退出后 VMCLEAR/VMXOFF、恢复 CR4；仅在该专用线程内短暂驻留根模式，不拦截系统进程，仅建议在支持 VT-x 且在 BIOS 开启 VT-x 的真机由管理员执行。'), style: TextStyle(fontSize: 12)),
+          content: Text(I18n.t('将在当前 CPU 真实执行 VMXON/VMPTRLD/VMLAUNCH，并在二级控制中启用 RDRAND exiting（bit11）；客户机每轮顺序执行 RDRAND、RDRAND、VMCALL，每条 RDRAND 触发 VM-exit（原因 57），处理函数校验退出 RIP 与二级控制回读并推进 RIP 后 VMRESUME，VMCALL（原因 18）校验轮次并重置 GuestRIP/GuestRSP，完成 16 轮共 32 次 RDRAND 退出后 VMCLEAR/VMXOFF、恢复 CR4；仅在该专用线程内短暂驻留根模式，不拦截系统进程，仅建议在支持 VT-x 且在 BIOS 开启 VT-x 的真机由管理员执行。'), style: TextStyle(fontSize: 12)),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(I18n.t('取消'))),
             FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(I18n.t('确定'))),

@@ -4787,7 +4787,7 @@ pub fn kernel_status() -> Value {
                         o.insert("rdrand_rdrand2_rip_match".into(), json!((f & (1 << 29)) != 0));
                         o.insert("rdrand_final_round_match".into(), json!((f & (1 << 30)) != 0));
                         o.insert("note".into(), json!(if rdrand.success != 0 {
-                            "HVM 驱动在线（阶段二十六：RDRAND 退出拦截自检成功，二级控制 bit11 生效，客户机每轮 RDRAND/RDRAND/VMCALL 触发 RDRAND 退出（原因 60）并校验逐条 RIP，VMCALL（原因 18）后重置，16 轮共 32 次 RDRAND 退出，已清理并恢复 CR4；仅专用线程驻留，未拦截系统进程）"
+                            "HVM 驱动在线（阶段二十六：RDRAND 退出拦截自检成功，二级控制 bit11 生效，客户机每轮 RDRAND/RDRAND/VMCALL 触发 RDRAND 退出（原因 57）并校验逐条 RIP，VMCALL（原因 18）后重置，16 轮共 32 次 RDRAND 退出，已清理并恢复 CR4；仅专用线程驻留，未拦截系统进程）"
                         } else if rdrand.attempted != 0 {
                             "HVM 驱动在线（阶段二十六：RDRAND 退出拦截自检未成功，请查看二级控制回读、RDRAND RIP 与清理状态）"
                         } else {
@@ -6849,7 +6849,7 @@ pub fn kernel_driver(action: &str) -> Result<Value, String> {
             let ok = rdrand.success != 0;
             let note = if ok {
                 format!(
-                    "RDRAND 退出拦截成功：{} 轮共 {} 次 RDRAND 退出（原因 60）与 {} 次 VMCALL（原因 18），二级控制 0x{:x} 回读 0x{:x}，RDRAND RIP 0x{:x}/0x{:x} 匹配，已清理并恢复 CR4（仅专用线程驻留，未拦截系统进程）",
+                    "RDRAND 退出拦截成功：{} 轮共 {} 次 RDRAND 退出（原因 57）与 {} 次 VMCALL（原因 18），二级控制 0x{:x} 回读 0x{:x}，RDRAND RIP 0x{:x}/0x{:x} 匹配，已清理并恢复 CR4（仅专用线程驻留，未拦截系统进程）",
                     rdrand.iterations, rdrand.rdrand_exits, rdrand.vmcall_exits,
                     rdrand.control_rdrand, rdrand.control_readback, rdrand.rdrand1_rip, rdrand.rdrand2_rip
                 )

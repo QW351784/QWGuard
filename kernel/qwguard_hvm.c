@@ -10226,9 +10226,9 @@ static VOID QwRdrandComplete(VOID)
         (g_rdrand.PostExitControl & QW_HVM_RDRAND_BIT) != 0 &&
         (g_rdrand.PostExitReadback & QW_HVM_RDRAND_BIT) != 0 &&
         g_rdrand.StepInRound == 0 &&
-        g_rdrand.FirstExitReason == 60ULL &&
+        g_rdrand.FirstExitReason == 57ULL &&
         g_rdrand.LastExitReason == 18ULL &&
-        (g_rdrand.ReasonBitmap & (1ULL << 60)) != 0 &&
+        (g_rdrand.ReasonBitmap & (1ULL << 57)) != 0 &&
         (g_rdrand.ReasonBitmap & (1ULL << 18)) != 0 &&
         g_rdrand.GuestRipSet == QW_HVM_RDRAND_GUEST_RIP &&
         g_rdrand.GuestRspSet == QW_HVM_RDRAND_GUEST_RSP &&
@@ -10277,7 +10277,7 @@ static VOID QwRdrandExitHandler(VOID)
         g_rdrand.Flags |= QW_HVM_RDRAND_F_ENTRY_FAILURE;
         goto done;
     }
-    if (reason != 60ULL && reason != 18ULL) {
+    if (reason != 57ULL && reason != 18ULL) {
         g_rdrand.Flags |= QW_HVM_RDRAND_F_UNEXPECTED_EXIT;
         goto done;
     }
@@ -10296,7 +10296,7 @@ static VOID QwRdrandExitHandler(VOID)
         goto done;
     }
 
-    if (reason == 60ULL) {
+    if (reason == 57ULL) {
         g_rdrand.Flags |= QW_HVM_RDRAND_F_EXIT_RDRAND;
         g_rdrand.RdrandExits++;
         g_rdrand.StepInRound++;
