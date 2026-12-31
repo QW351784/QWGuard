@@ -166,7 +166,7 @@
 #define QW_HVM_WBINVD_STEPS_PER_ROUND 2ULL
 #define QW_HVM_WBINVD_ENTRIES_PER_ROUND 3ULL
 #define QW_HVM_XSETBV_DEFAULT_ITERS 16ULL
-#define QW_HVM_XSETBV_BIT (1ULL << 20)
+#define QW_HVM_XSETBV_BIT (1ULL << 18)
 #define QW_HVM_XSETBV1_RIP 0x400000ULL
 #define QW_HVM_XSETBV1_NEXT 0x400003ULL
 #define QW_HVM_XSETBV2_RIP 0x400003ULL
@@ -11779,8 +11779,8 @@ static VOID QwXsetbvExitHandler(VOID)
         goto done;
     }
 
-    if (__vmx_vmread((size_t)0x401E, &v) != 0) {
-        g_xsetbv.FailedField = 0x401EULL;
+    if (__vmx_vmread((size_t)0x4002, &v) != 0) {
+        g_xsetbv.FailedField = 0x4002ULL;
         g_xsetbv.Flags |= QW_HVM_XSETBV_F_VMCS_FAULT;
         goto done;
     }
@@ -11788,7 +11788,7 @@ static VOID QwXsetbvExitHandler(VOID)
     g_xsetbv.PostExitControl = ctl;
     g_xsetbv.PostExitReadback = ctl;
     if ((ctl & QW_HVM_XSETBV_BIT) == 0) {
-        g_xsetbv.FailedField = 0x401EULL;
+        g_xsetbv.FailedField = 0x4002ULL;
         g_xsetbv.Flags |= QW_HVM_XSETBV_F_CONTROL_MISMATCH;
         goto done;
     }
@@ -11939,11 +11939,11 @@ static VOID QwXsetbvThread(PVOID StartContext)
         g_xsetbv.Flags |= QW_HVM_XSETBV_F_NOT_READY;
         goto early_done;
     }
-    if (((g_details.VmxProcBasedCtls2 >> 32) & QW_HVM_XSETBV_BIT) == 0) {
+    if (((g_details.VmxProcBased >> 32) & QW_HVM_XSETBV_BIT) == 0) {
         g_xsetbv.Flags |= QW_HVM_XSETBV_F_UNSUPPORTED;
         goto early_done;
     }
-    g_xsetbv.ControlBase = g_plan.SecondaryProcCtls & ~QW_HVM_XSETBV_BIT;
+    g_xsetbv.ControlBase = g_plan.ProcBasedCtls & ~QW_HVM_XSETBV_BIT;
     g_xsetbv.ControlXsetbv = g_xsetbv.ControlBase | QW_HVM_XSETBV_BIT;
     g_xsetbv.GuestRipSet = QW_HVM_XSETBV_GUEST_RIP;
     g_xsetbv.GuestRspSet = QW_HVM_XSETBV_GUEST_RSP;
@@ -12019,17 +12019,17 @@ static VOID QwXsetbvThread(PVOID StartContext)
     }
 
     g_xsetbv.LastStep = 5;
-    rc = __vmx_vmwrite((size_t)0x401E, (size_t)g_xsetbv.ControlXsetbv);
+    rc = __vmx_vmwrite((size_t)0x4002, (size_t)g_xsetbv.ControlXsetbv);
     if (rc != 0) {
-        g_xsetbv.FailedField = 0x401EULL;
+        g_xsetbv.FailedField = 0x4002ULL;
         g_xsetbv.Flags |= QW_HVM_XSETBV_F_VMCS_FAULT;
         goto cleanup_fail;
     }
     g_xsetbv.FieldsWritten++;
     rb = 0;
-    rc = __vmx_vmread((size_t)0x401E, &rb);
+    rc = __vmx_vmread((size_t)0x4002, &rb);
     if (rc != 0 || (ULONGLONG)rb != g_xsetbv.ControlXsetbv) {
-        g_xsetbv.FailedField = 0x401EULL;
+        g_xsetbv.FailedField = 0x4002ULL;
         g_xsetbv.Flags |= QW_HVM_XSETBV_F_CONTROL_MISMATCH;
         goto cleanup_fail;
     }
@@ -16257,70 +16257,6 @@ static NTSTATUS QwDeviceControl(PDEVICE_OBJECT DeviceObject, PIRP Irp)
                     ObDereferenceObject(thread_obj);
                 } else {
                     g_mwait.Flags |= QW_HVM_MWAIT_F_THREAD_FAILED;
-                    InterlockedExchange(&g_selftest_busy, 0);
-                }
-                ZwClose(thread_handle);
-            }
-        }
-    } else if (code == QW_HVM_IOCTL_GET_HLT) {
-        if (out_len < sizeof(QW_HVM_HLT) || !buf) {
-            status = STATUS_BUFFER_TOO_SMALL;
-        } else {
-            RtlCopyMemory(buf, &g_hlt, sizeof(QW_HVM_HLT));
-            info = sizeof(QW_HVM_HLT);
-        }
-    } else if (code == QW_HVM_IOCTL_STOP_HLT) {
-        if (in_len < sizeof(ULONGLONG) || !buf) {
-            status = STATUS_INVALID_PARAMETER;
-        } else if (*(volatile ULONGLONG *)buf != QW_HVM_HLT_MAGIC) {
-            status = STATUS_ACCESS_DENIED;
-        } else if (*(volatile ULONGLONG *)&g_hlt.Running != 0) {
-            g_hlt.StopReason = 1;
-            KeMemoryBarrier();
-            *(volatile ULONGLONG *)&g_hlt.StopRequested = 1;
-        }
-    } else if (code == QW_HVM_IOCTL_RUN_HLT) {
-        if (in_len < sizeof(ULONGLONG) || !buf) {
-            status = STATUS_INVALID_PARAMETER;
-        } else if (*(volatile ULONGLONG *)buf != QW_HVM_HLT_MAGIC) {
-            status = STATUS_ACCESS_DENIED;
-        } else if (InterlockedCompareExchange(&g_selftest_busy, 1, 0) != 0) {
-            status = STATUS_DEVICE_BUSY;
-        } else {
-            HANDLE thread_handle = NULL;
-            PETHREAD thread_obj = NULL;
-            OBJECT_ATTRIBUTES oa;
-            NTSTATUS create_status;
-            NTSTATUS wait_status;
-            LARGE_INTEGER timeout;
-
-            RtlZeroMemory(&g_hlt, sizeof(g_hlt));
-            g_hlt.Version = QW_HVM_HLT_VER;
-            g_hlt.Stage = QW_HVM_STAGE_HLT;
-            g_hlt.TargetIterations = QW_HVM_HLT_DEFAULT_ITERS;
-            InitializeObjectAttributes(&oa, NULL, OBJ_KERNEL_HANDLE, NULL, NULL);
-            create_status = PsCreateSystemThread(&thread_handle, THREAD_ALL_ACCESS, &oa, NULL,
-                                                 NULL, QwHltThread, NULL);
-            if (!NT_SUCCESS(create_status) || thread_handle == NULL) {
-                g_hlt.Flags |= QW_HVM_HLT_F_THREAD_FAILED;
-                g_hlt.LastStep = 8;
-                InterlockedExchange(&g_selftest_busy, 0);
-            } else {
-                wait_status = ObReferenceObjectByHandle(thread_handle, THREAD_ALL_ACCESS,
-                                                        NULL, KernelMode,
-                                                        (PVOID *)&thread_obj, NULL);
-                if (NT_SUCCESS(wait_status) && thread_obj != NULL) {
-                    timeout.QuadPart = -20LL * 10000000LL;
-                    wait_status = KeWaitForSingleObject(thread_obj, Executive, KernelMode,
-                                                        FALSE, &timeout);
-                    if (wait_status == STATUS_SUCCESS) {
-                        InterlockedExchange(&g_selftest_busy, 0);
-                    } else if (wait_status == STATUS_TIMEOUT) {
-                        g_hlt.Flags |= QW_HVM_HLT_F_TIMEOUT;
-                    }
-                    ObDereferenceObject(thread_obj);
-                } else {
-                    g_hlt.Flags |= QW_HVM_HLT_F_THREAD_FAILED;
                     InterlockedExchange(&g_selftest_busy, 0);
                 }
                 ZwClose(thread_handle);

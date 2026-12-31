@@ -5208,9 +5208,9 @@ pub fn kernel_status() -> Value {
                         o.insert("xsetbv_xsetbv2_rip_match".into(), json!((f & (1 << 29)) != 0));
                         o.insert("xsetbv_final_round_match".into(), json!((f & (1 << 30)) != 0));
                         o.insert("note".into(), json!(if xsetbv.success != 0 {
-                            "HVM 驱动在线（阶段二十四：XSETBV 退出拦截自检成功，二级控制 bit20 生效，客户机每轮 XSETBV/XSETBV/VMCALL 触发 XSETBV 退出（原因 55）并校验逐条 RIP，VMCALL（原因 18）后重置，16 轮共 32 次 XSETBV 退出，已清理并恢复 CR4；仅专用线程驻留，未拦截系统进程）"
+                            "HVM 驱动在线（阶段二十四：XSETBV 退出拦截自检成功，主控 bit18 生效，客户机每轮 XSETBV/XSETBV/VMCALL 触发 XSETBV 退出（原因 55）并校验逐条 RIP，VMCALL（原因 18）后重置，16 轮共 32 次 XSETBV 退出，已清理并恢复 CR4；仅专用线程驻留，未拦截系统进程）"
                         } else if xsetbv.attempted != 0 {
-                            "HVM 驱动在线（阶段二十四：XSETBV 退出拦截自检未成功，请查看二级控制回读、XSETBV RIP 与清理状态）"
+                            "HVM 驱动在线（阶段二十四：XSETBV 退出拦截自检未成功，请查看主控回读、XSETBV RIP 与清理状态）"
                         } else {
                             "HVM 驱动在线（阶段二十四：XSETBV 退出拦截自检入口就绪，尚未在真机触发）"
                         }));
@@ -7822,7 +7822,7 @@ pub fn kernel_driver(action: &str) -> Result<Value, String> {
             let ok = xsetbv.success != 0;
             let note = if ok {
                 format!(
-                    "XSETBV 退出拦截成功：{} 轮共 {} 次 XSETBV 退出（原因 55）与 {} 次 VMCALL（原因 18），二级控制 0x{:x} 回读 0x{:x}，XSETBV RIP 0x{:x}/0x{:x} 匹配，已清理并恢复 CR4（仅专用线程驻留，未拦截系统进程）",
+                    "XSETBV 退出拦截成功：{} 轮共 {} 次 XSETBV 退出（原因 55）与 {} 次 VMCALL（原因 18），主控 0x{:x} 回读 0x{:x}，XSETBV RIP 0x{:x}/0x{:x} 匹配，已清理并恢复 CR4（仅专用线程驻留，未拦截系统进程）",
                     xsetbv.iterations, xsetbv.xsetbv_exits, xsetbv.vmcall_exits,
                     xsetbv.control_xsetbv, xsetbv.control_readback, xsetbv.xsetbv1_rip, xsetbv.xsetbv2_rip
                 )
@@ -7831,7 +7831,7 @@ pub fn kernel_driver(action: &str) -> Result<Value, String> {
             } else if (f & (1 << 5)) != 0 {
                 "XSETBV 退出自检未执行：CR4.VMXE 已为 1，拒绝干扰现有 hypervisor".to_string()
             } else if (f & (1 << 10)) != 0 {
-                "XSETBV 退出自检未执行：当前 CPU 二级控制不允许 XSETBV exiting（bit20）".to_string()
+                "XSETBV 退出自检未执行：当前 CPU 主控不允许 XSETBV exiting（bit18）".to_string()
             } else if (f & (1 << 11)) != 0 {
                 format!(
                     "VMLAUNCH 返回失败：VM_INSTRUCTION_ERROR=0x{:x}，CR4 恢复={}",
@@ -7840,7 +7840,7 @@ pub fn kernel_driver(action: &str) -> Result<Value, String> {
                 )
             } else if (f & (1 << 17)) != 0 {
                 format!(
-                    "XSETBV 二级控制位回读不一致：原始 0x{:x}、启用目标 0x{:x}、回读 0x{:x}、退出后回读 0x{:x}，字段 0x{:x}",
+                    "XSETBV 主控位回读不一致：原始 0x{:x}、启用目标 0x{:x}、回读 0x{:x}、退出后回读 0x{:x}，字段 0x{:x}",
                     xsetbv.control_base, xsetbv.control_xsetbv, xsetbv.control_readback,
                     xsetbv.post_exit_readback, xsetbv.failed_field
                 )
