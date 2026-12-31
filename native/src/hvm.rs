@@ -370,6 +370,14 @@ const QW_HVM_IOCTL_STOP_RDTSCP: u32 = 0x0022_A244;
 #[cfg(windows)]
 const QW_HVM_RDTSCP_MAGIC: u64 = 0x5157_5453_4350_3237;
 #[cfg(windows)]
+const QW_HVM_IOCTL_GET_INVPCID: u32 = 0x0022_6248;
+#[cfg(windows)]
+const QW_HVM_IOCTL_RUN_INVPCID: u32 = 0x0022_A24C;
+#[cfg(windows)]
+const QW_HVM_IOCTL_STOP_INVPCID: u32 = 0x0022_A250;
+#[cfg(windows)]
+const QW_HVM_INVPCID_MAGIC: u64 = 0x5157_494E_5650_4344;
+#[cfg(windows)]
 const QW_HVM_MTF_MAGIC: u64 = 0x5157_4D54_4653_5431;
 
 #[cfg(windows)]
@@ -1757,6 +1765,61 @@ struct QwHvmRdtscp {
 #[cfg(windows)]
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
+struct QwHvmInvpcid {
+    version: u64,
+    stage: u64,
+    attempted: u64,
+    launched: u64,
+    running: u64,
+    success: u64,
+    stop_requested: u64,
+    stop_reason: u64,
+    iterations: u64,
+    target_iterations: u64,
+    invpcid_exits: u64,
+    vmcall_exits: u64,
+    exit_count: u64,
+    exits_handled: u64,
+    entries: u64,
+    step_in_round: u64,
+    control_base: u64,
+    control_invpcid: u64,
+    control_readback: u64,
+    post_exit_control: u64,
+    post_exit_readback: u64,
+    last_exit_reason: u64,
+    first_exit_reason: u64,
+    reason_bitmap: u64,
+    first_invpcid_rip: u64,
+    last_invpcid_rip: u64,
+    expected_invpcid_rip: u64,
+    invpcid1_rip: u64,
+    invpcid2_rip: u64,
+    vmcall_rip: u64,
+    guest_rip_set: u64,
+    guest_rsp_set: u64,
+    vmxon_rc: u64,
+    vmclear_rc: u64,
+    vmptrld_rc: u64,
+    vm_launch_rc: u64,
+    vm_resume_rc: u64,
+    vm_instruction_error: u64,
+    fields_written: u64,
+    fields_verified: u64,
+    failed_field: u64,
+    cr4_before: u64,
+    cr4_after: u64,
+    start_tick: u64,
+    end_tick: u64,
+    last_step: u64,
+    flags: u64,
+    reserved0: u64,
+    reserved1: u64,
+    reserved2: u64,
+}
+#[cfg(windows)]
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
 struct QwHvmMwait {
     version: u64,
     stage: u64,
@@ -2481,6 +2544,27 @@ fn read_rdtscp_raw() -> Option<QwHvmRdtscp> {
     None
 }
 #[cfg(windows)]
+fn read_invpcid_raw() -> Option<QwHvmInvpcid> {
+    if let Ok(h) = crate::kdrv::open_named("QWGuardHvm") {
+        let mut invpcid = QwHvmInvpcid::default();
+        let r = unsafe {
+            crate::kdrv::ioctl(
+                h,
+                QW_HVM_IOCTL_GET_INVPCID,
+                std::ptr::null_mut(),
+                0,
+                &mut invpcid as *mut QwHvmInvpcid as *mut core::ffi::c_void,
+                std::mem::size_of::<QwHvmInvpcid>() as u32,
+            )
+        };
+        crate::kdrv::close(h);
+        if r.is_ok() {
+            return Some(invpcid);
+        }
+    }
+    None
+}
+#[cfg(windows)]
 fn read_mwait_raw() -> Option<QwHvmMwait> {
     if let Ok(h) = crate::kdrv::open_named("QWGuardHvm") {
         let mut mwait = QwHvmMwait::default();
@@ -2576,8 +2660,8 @@ pub fn kernel_status() -> Value {
         "available": false,
         "file_installed": installed,
         "driver_file": file,
-        "stage": 27,
-        "mode": "hvm-rdtscp-exit",
+        "stage": 28,
+        "mode": "hvm-invpcid-exit",
         "vendor": 0,
         "vendor_name": "",
         "hypervisor_present": false,
@@ -2929,22 +3013,26 @@ pub fn kernel_status() -> Value {
     let rdseed_defaults_a = json!({"rdseed_version": 0, "rdseed_stage": 0, "rdseed_stop_reason": 0, "rdseed_iterations": 0, "rdseed_target_iterations": 0, "rdseed_rdseed_exits": 0, "rdseed_vmcall_exits": 0, "rdseed_exit_count": 0, "rdseed_exits_handled": 0, "rdseed_entries": 0, "rdseed_step_in_round": 0, "rdseed_control_base": 0, "rdseed_control_rdseed": 0, "rdseed_control_readback": 0, "rdseed_post_exit_control": 0, "rdseed_post_exit_readback": 0, "rdseed_last_exit_reason": 0, "rdseed_first_exit_reason": 0, "rdseed_reason_bitmap": 0, "rdseed_first_rdseed_rip": 0, "rdseed_last_rdseed_rip": 0, "rdseed_expected_rdseed_rip": 0});
     let rdrand_defaults_a = json!({"rdrand_version": 0, "rdrand_stage": 0, "rdrand_stop_reason": 0, "rdrand_iterations": 0, "rdrand_target_iterations": 0, "rdrand_rdrand_exits": 0, "rdrand_vmcall_exits": 0, "rdrand_exit_count": 0, "rdrand_exits_handled": 0, "rdrand_entries": 0, "rdrand_step_in_round": 0, "rdrand_control_base": 0, "rdrand_control_rdrand": 0, "rdrand_control_readback": 0, "rdrand_post_exit_control": 0, "rdrand_post_exit_readback": 0, "rdrand_last_exit_reason": 0, "rdrand_first_exit_reason": 0, "rdrand_reason_bitmap": 0, "rdrand_first_rdrand_rip": 0, "rdrand_last_rdrand_rip": 0, "rdrand_expected_rdrand_rip": 0});
     let rdtscp_defaults_a = json!({"rdtscp_version": 0, "rdtscp_stage": 0, "rdtscp_stop_reason": 0, "rdtscp_iterations": 0, "rdtscp_target_iterations": 0, "rdtscp_rdtscp_exits": 0, "rdtscp_vmcall_exits": 0, "rdtscp_exit_count": 0, "rdtscp_exits_handled": 0, "rdtscp_entries": 0, "rdtscp_step_in_round": 0, "rdtscp_control_base": 0, "rdtscp_control_rdtscp": 0, "rdtscp_control_readback": 0, "rdtscp_post_exit_control": 0, "rdtscp_post_exit_readback": 0, "rdtscp_last_exit_reason": 0, "rdtscp_first_exit_reason": 0, "rdtscp_reason_bitmap": 0, "rdtscp_first_rdtscp_rip": 0, "rdtscp_last_rdtscp_rip": 0, "rdtscp_expected_rdtscp_rip": 0});
+    let invpcid_defaults_a = json!({"invpcid_version": 0, "invpcid_stage": 0, "invpcid_stop_reason": 0, "invpcid_iterations": 0, "invpcid_target_iterations": 0, "invpcid_invpcid_exits": 0, "invpcid_vmcall_exits": 0, "invpcid_exit_count": 0, "invpcid_exits_handled": 0, "invpcid_entries": 0, "invpcid_step_in_round": 0, "invpcid_control_base": 0, "invpcid_control_invpcid": 0, "invpcid_control_readback": 0, "invpcid_post_exit_control": 0, "invpcid_post_exit_readback": 0, "invpcid_last_exit_reason": 0, "invpcid_first_exit_reason": 0, "invpcid_reason_bitmap": 0, "invpcid_first_invpcid_rip": 0, "invpcid_last_invpcid_rip": 0, "invpcid_expected_invpcid_rip": 0});
     let rdseed_defaults_b = json!({"rdseed_rdseed1_rip": 0, "rdseed_rdseed2_rip": 0, "rdseed_vmcall_rip": 0, "rdseed_guest_rip_set": 0, "rdseed_guest_rsp_set": 0, "rdseed_vmxon_rc": 0, "rdseed_vmclear_rc": 0, "rdseed_vmptrld_rc": 0, "rdseed_vm_launch_rc": 0, "rdseed_vm_resume_rc": 0, "rdseed_vm_instruction_error": 0, "rdseed_fields_written": 0, "rdseed_fields_verified": 0, "rdseed_failed_field": 0, "rdseed_cr4_before": 0, "rdseed_cr4_after": 0, "rdseed_start_tick": 0, "rdseed_end_tick": 0, "rdseed_last_step": 0, "rdseed_flags": 0, "rdseed_reserved0": 0, "rdseed_reserved1": 0, "rdseed_reserved2": 0});
     let rdrand_defaults_b = json!({"rdrand_rdrand1_rip": 0, "rdrand_rdrand2_rip": 0, "rdrand_vmcall_rip": 0, "rdrand_guest_rip_set": 0, "rdrand_guest_rsp_set": 0, "rdrand_vmxon_rc": 0, "rdrand_vmclear_rc": 0, "rdrand_vmptrld_rc": 0, "rdrand_vm_launch_rc": 0, "rdrand_vm_resume_rc": 0, "rdrand_vm_instruction_error": 0, "rdrand_fields_written": 0, "rdrand_fields_verified": 0, "rdrand_failed_field": 0, "rdrand_cr4_before": 0, "rdrand_cr4_after": 0, "rdrand_start_tick": 0, "rdrand_end_tick": 0, "rdrand_last_step": 0, "rdrand_flags": 0, "rdrand_reserved0": 0, "rdrand_reserved1": 0, "rdrand_reserved2": 0});
     let rdtscp_defaults_b = json!({"rdtscp_rdtscp1_rip": 0, "rdtscp_rdtscp2_rip": 0, "rdtscp_vmcall_rip": 0, "rdtscp_guest_rip_set": 0, "rdtscp_guest_rsp_set": 0, "rdtscp_vmxon_rc": 0, "rdtscp_vmclear_rc": 0, "rdtscp_vmptrld_rc": 0, "rdtscp_vm_launch_rc": 0, "rdtscp_vm_resume_rc": 0, "rdtscp_vm_instruction_error": 0, "rdtscp_fields_written": 0, "rdtscp_fields_verified": 0, "rdtscp_failed_field": 0, "rdtscp_cr4_before": 0, "rdtscp_cr4_after": 0, "rdtscp_start_tick": 0, "rdtscp_end_tick": 0, "rdtscp_last_step": 0, "rdtscp_flags": 0, "rdtscp_reserved0": 0, "rdtscp_reserved1": 0, "rdtscp_reserved2": 0});
+    let invpcid_defaults_b = json!({"invpcid_invpcid1_rip": 0, "invpcid_invpcid2_rip": 0, "invpcid_vmcall_rip": 0, "invpcid_guest_rip_set": 0, "invpcid_guest_rsp_set": 0, "invpcid_vmxon_rc": 0, "invpcid_vmclear_rc": 0, "invpcid_vmptrld_rc": 0, "invpcid_vm_launch_rc": 0, "invpcid_vm_resume_rc": 0, "invpcid_vm_instruction_error": 0, "invpcid_fields_written": 0, "invpcid_fields_verified": 0, "invpcid_failed_field": 0, "invpcid_cr4_before": 0, "invpcid_cr4_after": 0, "invpcid_start_tick": 0, "invpcid_end_tick": 0, "invpcid_last_step": 0, "invpcid_flags": 0, "invpcid_reserved0": 0, "invpcid_reserved1": 0, "invpcid_reserved2": 0});
     let rdseed_flags_a = json!({"rdseed_attempted": false, "rdseed_launched": false, "rdseed_running": false, "rdseed_success": false, "rdseed_stop_requested": false, "rdseed_exit_rdseed": false, "rdseed_vmxoff_done": false, "rdseed_cr4_restored": false, "rdseed_not_ready": false, "rdseed_vmxe_already_set": false, "rdseed_thread_failed": false, "rdseed_cleanup_ok": false, "rdseed_control_configured": false, "rdseed_exit_vmcall": false, "rdseed_unsupported": false, "rdseed_fail_vmlaunch": false, "rdseed_fail_vmresume": false, "rdseed_timeout": false});
     let rdrand_flags_a = json!({"rdrand_attempted": false, "rdrand_launched": false, "rdrand_running": false, "rdrand_success": false, "rdrand_stop_requested": false, "rdrand_exit_rdrand": false, "rdrand_vmxoff_done": false, "rdrand_cr4_restored": false, "rdrand_not_ready": false, "rdrand_vmxe_already_set": false, "rdrand_thread_failed": false, "rdrand_cleanup_ok": false, "rdrand_control_configured": false, "rdrand_exit_vmcall": false, "rdrand_unsupported": false, "rdrand_fail_vmlaunch": false, "rdrand_fail_vmresume": false, "rdrand_timeout": false});
     let rdtscp_flags_a = json!({"rdtscp_attempted": false, "rdtscp_launched": false, "rdtscp_running": false, "rdtscp_success": false, "rdtscp_stop_requested": false, "rdtscp_exit_rdtscp": false, "rdtscp_vmxoff_done": false, "rdtscp_cr4_restored": false, "rdtscp_not_ready": false, "rdtscp_vmxe_already_set": false, "rdtscp_thread_failed": false, "rdtscp_cleanup_ok": false, "rdtscp_control_configured": false, "rdtscp_exit_vmcall": false, "rdtscp_unsupported": false, "rdtscp_fail_vmlaunch": false, "rdtscp_fail_vmresume": false, "rdtscp_timeout": false});
+    let invpcid_flags_a = json!({"invpcid_attempted": false, "invpcid_launched": false, "invpcid_running": false, "invpcid_success": false, "invpcid_stop_requested": false, "invpcid_exit_invpcid": false, "invpcid_vmxoff_done": false, "invpcid_cr4_restored": false, "invpcid_not_ready": false, "invpcid_vmxe_already_set": false, "invpcid_thread_failed": false, "invpcid_cleanup_ok": false, "invpcid_control_configured": false, "invpcid_exit_vmcall": false, "invpcid_unsupported": false, "invpcid_fail_vmlaunch": false, "invpcid_fail_vmresume": false, "invpcid_timeout": false});
     let rdseed_flags_b = json!({"rdseed_entry_failure": false, "rdseed_unexpected_exit": false, "rdseed_vmcs_fault": false, "rdseed_control_mismatch": false, "rdseed_rip_mismatch": false, "rdseed_policy_active": false, "rdseed_persistent_loop": false, "rdseed_auto_stopped": false, "rdseed_user_stopped": false, "rdseed_vmcall_rip_match": false, "rdseed_round_complete": false, "rdseed_rdseed_count_match": false, "rdseed_step_match": false, "rdseed_control_path_ok": false, "rdseed_rdseed1_rip_match": false, "rdseed_rdseed2_rip_match": false, "rdseed_final_round_match": false});
     let rdrand_flags_b = json!({"rdrand_entry_failure": false, "rdrand_unexpected_exit": false, "rdrand_vmcs_fault": false, "rdrand_control_mismatch": false, "rdrand_rip_mismatch": false, "rdrand_policy_active": false, "rdrand_persistent_loop": false, "rdrand_auto_stopped": false, "rdrand_user_stopped": false, "rdrand_vmcall_rip_match": false, "rdrand_round_complete": false, "rdrand_rdrand_count_match": false, "rdrand_step_match": false, "rdrand_control_path_ok": false, "rdrand_rdrand1_rip_match": false, "rdrand_rdrand2_rip_match": false, "rdrand_final_round_match": false});
     let rdtscp_flags_b = json!({"rdtscp_entry_failure": false, "rdtscp_unexpected_exit": false, "rdtscp_vmcs_fault": false, "rdtscp_control_mismatch": false, "rdtscp_rip_mismatch": false, "rdtscp_policy_active": false, "rdtscp_persistent_loop": false, "rdtscp_auto_stopped": false, "rdtscp_user_stopped": false, "rdtscp_vmcall_rip_match": false, "rdtscp_round_complete": false, "rdtscp_rdtscp_count_match": false, "rdtscp_step_match": false, "rdtscp_control_path_ok": false, "rdtscp_rdtscp1_rip_match": false, "rdtscp_rdtscp2_rip_match": false, "rdtscp_final_round_match": false});
+    let invpcid_flags_b = json!({"invpcid_entry_failure": false, "invpcid_unexpected_exit": false, "invpcid_vmcs_fault": false, "invpcid_control_mismatch": false, "invpcid_rip_mismatch": false, "invpcid_policy_active": false, "invpcid_persistent_loop": false, "invpcid_auto_stopped": false, "invpcid_user_stopped": false, "invpcid_vmcall_rip_match": false, "invpcid_round_complete": false, "invpcid_invpcid_count_match": false, "invpcid_step_match": false, "invpcid_control_path_ok": false, "invpcid_invpcid1_rip_match": false, "invpcid_invpcid2_rip_match": false, "invpcid_final_round_match": false});
     let pause_defaults_a = json!({"pause_version": 0, "pause_stage": 0, "pause_stop_reason": 0, "pause_iterations": 0, "pause_target_iterations": 0, "pause_pause_exits": 0, "pause_vmcall_exits": 0, "pause_exit_count": 0, "pause_exits_handled": 0, "pause_entries": 0, "pause_step_in_round": 0, "pause_control_base": 0, "pause_control_pause": 0, "pause_control_readback": 0, "pause_post_exit_control": 0, "pause_post_exit_readback": 0, "pause_last_exit_reason": 0, "pause_first_exit_reason": 0, "pause_reason_bitmap": 0, "pause_first_pause_rip": 0, "pause_last_pause_rip": 0, "pause_expected_pause_rip": 0});
     let pause_defaults_b = json!({"pause_pause1_rip": 0, "pause_pause2_rip": 0, "pause_vmcall_rip": 0, "pause_guest_rip_set": 0, "pause_guest_rsp_set": 0, "pause_vmxon_rc": 0, "pause_vmclear_rc": 0, "pause_vmptrld_rc": 0, "pause_vm_launch_rc": 0, "pause_vm_resume_rc": 0, "pause_vm_instruction_error": 0, "pause_fields_written": 0, "pause_fields_verified": 0, "pause_failed_field": 0, "pause_cr4_before": 0, "pause_cr4_after": 0, "pause_start_tick": 0, "pause_end_tick": 0, "pause_last_step": 0, "pause_flags": 0, "pause_reserved0": 0, "pause_reserved1": 0, "pause_reserved2": 0});
     let pause_flags_a = json!({"pause_attempted": false, "pause_launched": false, "pause_running": false, "pause_success": false, "pause_stop_requested": false, "pause_exit_pause": false, "pause_vmxoff_done": false, "pause_cr4_restored": false, "pause_not_ready": false, "pause_vmxe_already_set": false, "pause_thread_failed": false, "pause_cleanup_ok": false, "pause_control_configured": false, "pause_exit_vmcall": false, "pause_unsupported": false, "pause_fail_vmlaunch": false, "pause_fail_vmresume": false, "pause_timeout": false});
     let pause_flags_b = json!({"pause_entry_failure": false, "pause_unexpected_exit": false, "pause_vmcs_fault": false, "pause_control_mismatch": false, "pause_rip_mismatch": false, "pause_policy_active": false, "pause_persistent_loop": false, "pause_auto_stopped": false, "pause_user_stopped": false, "pause_vmcall_rip_match": false, "pause_round_complete": false, "pause_pause_count_match": false, "pause_step_match": false, "pause_control_path_ok": false, "pause_pause1_rip_match": false, "pause_pause2_rip_match": false, "pause_final_round_match": false});
     let io_defaults_b = json!({"io_bitmap_byte_value": 0, "io_read_qualification": 0, "io_write_qualification": 0, "io_read_rax_before": 0, "io_read_rax_after": 0, "io_emulated_read": 0, "io_write_attempt_rax": 0, "io_observed_rax": 0, "io_observed_rbx": 0, "io_observed_rdx": 0, "io_write_blocked_count": 0, "io_gpr_checks": 0, "io_gpr_mismatches": 0, "io_first_exit_reason": 0, "io_last_exit_reason": 0, "io_reason_bitmap": 0, "io_last_guest_rip": 0, "io_last_qualification": 0, "io_vmxon_rc": 0, "io_vmclear_rc": 0, "io_vmptrld_rc": 0, "io_vm_launch_rc": 0, "io_vm_resume_rc": 0, "io_vm_instruction_error": 0, "io_fields_written": 0, "io_fields_verified": 0, "io_failed_field": 0, "io_cr4_before": 0, "io_cr4_after": 0, "io_start_tick": 0, "io_end_tick": 0, "io_last_step": 0, "io_flags": 0});
     if let Some(o) = out.as_object_mut() {
-        for defaults in [&persist_defaults_a, &persist_defaults_b, &protect_defaults_a, &protect_defaults_b, &guard_defaults_a, &guard_defaults_b, &msr_defaults_a, &msr_defaults_b, &io_defaults_a, &io_defaults_b, &cr_defaults_a, &cr_defaults_b, &cr_flags_defaults, &ex_defaults_a, &ex_defaults_b, &ex_flags_defaults, &inj_defaults_a, &inj_defaults_b, &inj_defaults_c, &inj_flags_defaults, &mtf_defaults_a, &mtf_defaults_b, &mtf_flags_defaults, &pause_defaults_a, &pause_defaults_b, &pause_flags_a, &pause_flags_b, &mwait_defaults_a, &mwait_defaults_b, &mwait_flags_a, &mwait_flags_b, &hlt_defaults_a, &hlt_defaults_b, &hlt_flags_a, &hlt_flags_b, &rdtsc_defaults_a, &rdtsc_defaults_b, &rdtsc_flags_defaults, &rdtsc_flags_b, &timer_defaults_a, &timer_defaults_b, &timer_flags_a, &timer_flags_b, &wbinvd_defaults_a, &wbinvd_defaults_b, &wbinvd_flags_a, &wbinvd_flags_b, &xsetbv_defaults_a, &xsetbv_defaults_b, &xsetbv_flags_a, &xsetbv_flags_b, &rdseed_defaults_a, &rdseed_defaults_b, &rdseed_flags_a, &rdseed_flags_b, &rdrand_defaults_a, &rdrand_defaults_b, &rdrand_flags_a, &rdrand_flags_b, &rdtscp_defaults_a, &rdtscp_defaults_b, &rdtscp_flags_a, &rdtscp_flags_b] {
+        for defaults in [&persist_defaults_a, &persist_defaults_b, &protect_defaults_a, &protect_defaults_b, &guard_defaults_a, &guard_defaults_b, &msr_defaults_a, &msr_defaults_b, &io_defaults_a, &io_defaults_b, &cr_defaults_a, &cr_defaults_b, &cr_flags_defaults, &ex_defaults_a, &ex_defaults_b, &ex_flags_defaults, &inj_defaults_a, &inj_defaults_b, &inj_defaults_c, &inj_flags_defaults, &mtf_defaults_a, &mtf_defaults_b, &mtf_flags_defaults, &pause_defaults_a, &pause_defaults_b, &pause_flags_a, &pause_flags_b, &mwait_defaults_a, &mwait_defaults_b, &mwait_flags_a, &mwait_flags_b, &hlt_defaults_a, &hlt_defaults_b, &hlt_flags_a, &hlt_flags_b, &rdtsc_defaults_a, &rdtsc_defaults_b, &rdtsc_flags_defaults, &rdtsc_flags_b, &timer_defaults_a, &timer_defaults_b, &timer_flags_a, &timer_flags_b, &wbinvd_defaults_a, &wbinvd_defaults_b, &wbinvd_flags_a, &wbinvd_flags_b, &xsetbv_defaults_a, &xsetbv_defaults_b, &xsetbv_flags_a, &xsetbv_flags_b, &rdseed_defaults_a, &rdseed_defaults_b, &rdseed_flags_a, &rdseed_flags_b, &rdrand_defaults_a, &rdrand_defaults_b, &rdrand_flags_a, &rdrand_flags_b, &rdtscp_defaults_a, &rdtscp_defaults_b, &rdtscp_flags_a, &rdtscp_flags_b, &invpcid_defaults_a, &invpcid_defaults_b, &invpcid_flags_a, &invpcid_flags_b] {
             if let Some(d) = defaults.as_object() {
                 for (k, v) in d {
                     o.insert(k.clone(), v.clone());
@@ -4980,6 +5068,102 @@ pub fn kernel_status() -> Value {
                             "HVM 驱动在线（阶段二十七：RDTSCP 退出拦截自检入口就绪，尚未在真机触发）"
                         }));
                     }
+                }                // 阶段二十八：读取最近一次 INVPCID 退出拦截自检结果。
+                if let Some(invpcid) = read_invpcid_raw() {
+                    let f = invpcid.flags;
+                    if let Some(o) = out.as_object_mut() {
+                        o.insert("stage".into(), json!(invpcid.stage));
+                        o.insert("mode".into(), json!("hvm-invpcid-exit"));
+                        o.insert("invpcid_available".into(), json!(true));
+                        o.insert("invpcid_version".into(), json!(invpcid.version));
+                        o.insert("invpcid_stage".into(), json!(invpcid.stage));
+                        o.insert("invpcid_attempted".into(), json!(invpcid.attempted));
+                        o.insert("invpcid_launched".into(), json!(invpcid.launched));
+                        o.insert("invpcid_running".into(), json!(invpcid.running));
+                        o.insert("invpcid_success".into(), json!(invpcid.success));
+                        o.insert("invpcid_stop_requested".into(), json!(invpcid.stop_requested));
+                        o.insert("invpcid_stop_reason".into(), json!(invpcid.stop_reason));
+                        o.insert("invpcid_iterations".into(), json!(invpcid.iterations));
+                        o.insert("invpcid_target_iterations".into(), json!(invpcid.target_iterations));
+                        o.insert("invpcid_invpcid_exits".into(), json!(invpcid.invpcid_exits));
+                        o.insert("invpcid_vmcall_exits".into(), json!(invpcid.vmcall_exits));
+                        o.insert("invpcid_exit_count".into(), json!(invpcid.exit_count));
+                        o.insert("invpcid_exits_handled".into(), json!(invpcid.exits_handled));
+                        o.insert("invpcid_entries".into(), json!(invpcid.entries));
+                        o.insert("invpcid_step_in_round".into(), json!(invpcid.step_in_round));
+                        o.insert("invpcid_control_base".into(), json!(invpcid.control_base));
+                        o.insert("invpcid_control_invpcid".into(), json!(invpcid.control_invpcid));
+                        o.insert("invpcid_control_readback".into(), json!(invpcid.control_readback));
+                        o.insert("invpcid_post_exit_control".into(), json!(invpcid.post_exit_control));
+                        o.insert("invpcid_post_exit_readback".into(), json!(invpcid.post_exit_readback));
+                        o.insert("invpcid_last_exit_reason".into(), json!(invpcid.last_exit_reason));
+                        o.insert("invpcid_first_exit_reason".into(), json!(invpcid.first_exit_reason));
+                        o.insert("invpcid_reason_bitmap".into(), json!(invpcid.reason_bitmap));
+                        o.insert("invpcid_first_invpcid_rip".into(), json!(invpcid.first_invpcid_rip));
+                        o.insert("invpcid_last_invpcid_rip".into(), json!(invpcid.last_invpcid_rip));
+                        o.insert("invpcid_expected_invpcid_rip".into(), json!(invpcid.expected_invpcid_rip));
+                        o.insert("invpcid_invpcid1_rip".into(), json!(invpcid.invpcid1_rip));
+                        o.insert("invpcid_invpcid2_rip".into(), json!(invpcid.invpcid2_rip));
+                        o.insert("invpcid_vmcall_rip".into(), json!(invpcid.vmcall_rip));
+                        o.insert("invpcid_guest_rip_set".into(), json!(invpcid.guest_rip_set));
+                        o.insert("invpcid_guest_rsp_set".into(), json!(invpcid.guest_rsp_set));
+                        o.insert("invpcid_vmxon_rc".into(), json!(invpcid.vmxon_rc));
+                        o.insert("invpcid_vmclear_rc".into(), json!(invpcid.vmclear_rc));
+                        o.insert("invpcid_vmptrld_rc".into(), json!(invpcid.vmptrld_rc));
+                        o.insert("invpcid_vm_launch_rc".into(), json!(invpcid.vm_launch_rc));
+                        o.insert("invpcid_vm_resume_rc".into(), json!(invpcid.vm_resume_rc));
+                        o.insert("invpcid_vm_instruction_error".into(), json!(invpcid.vm_instruction_error));
+                        o.insert("invpcid_fields_written".into(), json!(invpcid.fields_written));
+                        o.insert("invpcid_fields_verified".into(), json!(invpcid.fields_verified));
+                        o.insert("invpcid_failed_field".into(), json!(invpcid.failed_field));
+                        o.insert("invpcid_cr4_before".into(), json!(invpcid.cr4_before));
+                        o.insert("invpcid_cr4_after".into(), json!(invpcid.cr4_after));
+                        o.insert("invpcid_start_tick".into(), json!(invpcid.start_tick));
+                        o.insert("invpcid_end_tick".into(), json!(invpcid.end_tick));
+                        o.insert("invpcid_last_step".into(), json!(invpcid.last_step));
+                        o.insert("invpcid_reserved0".into(), json!(invpcid.reserved0));
+                        o.insert("invpcid_reserved1".into(), json!(invpcid.reserved1));
+                        o.insert("invpcid_reserved2".into(), json!(invpcid.reserved2));
+                        o.insert("invpcid_flags".into(), json!(f));
+                        o.insert("invpcid_launched".into(), json!((f & (1 << 0)) != 0));
+                        o.insert("invpcid_exit_invpcid".into(), json!((f & (1 << 1)) != 0));
+                        o.insert("invpcid_vmxoff_done".into(), json!((f & (1 << 2)) != 0));
+                        o.insert("invpcid_cr4_restored".into(), json!((f & (1 << 3)) != 0));
+                        o.insert("invpcid_not_ready".into(), json!((f & (1 << 4)) != 0));
+                        o.insert("invpcid_vmxe_already_set".into(), json!((f & (1 << 5)) != 0));
+                        o.insert("invpcid_thread_failed".into(), json!((f & (1 << 6)) != 0));
+                        o.insert("invpcid_cleanup_ok".into(), json!((f & (1 << 7)) != 0));
+                        o.insert("invpcid_control_configured".into(), json!((f & (1 << 8)) != 0));
+                        o.insert("invpcid_exit_vmcall".into(), json!((f & (1 << 9)) != 0));
+                        o.insert("invpcid_unsupported".into(), json!((f & (1 << 10)) != 0));
+                        o.insert("invpcid_fail_vmlaunch".into(), json!((f & (1 << 11)) != 0));
+                        o.insert("invpcid_fail_vmresume".into(), json!((f & (1 << 12)) != 0));
+                        o.insert("invpcid_timeout".into(), json!((f & (1 << 13)) != 0));
+                        o.insert("invpcid_entry_failure".into(), json!((f & (1 << 14)) != 0));
+                        o.insert("invpcid_unexpected_exit".into(), json!((f & (1 << 15)) != 0));
+                        o.insert("invpcid_vmcs_fault".into(), json!((f & (1 << 16)) != 0));
+                        o.insert("invpcid_control_mismatch".into(), json!((f & (1 << 17)) != 0));
+                        o.insert("invpcid_rip_mismatch".into(), json!((f & (1 << 18)) != 0));
+                        o.insert("invpcid_policy_active".into(), json!((f & (1 << 19)) != 0));
+                        o.insert("invpcid_persistent_loop".into(), json!((f & (1 << 20)) != 0));
+                        o.insert("invpcid_auto_stopped".into(), json!((f & (1 << 21)) != 0));
+                        o.insert("invpcid_user_stopped".into(), json!((f & (1 << 22)) != 0));
+                        o.insert("invpcid_vmcall_rip_match".into(), json!((f & (1 << 23)) != 0));
+                        o.insert("invpcid_round_complete".into(), json!((f & (1 << 24)) != 0));
+                        o.insert("invpcid_invpcid_count_match".into(), json!((f & (1 << 25)) != 0));
+                        o.insert("invpcid_step_match".into(), json!((f & (1 << 26)) != 0));
+                        o.insert("invpcid_control_path_ok".into(), json!((f & (1 << 27)) != 0));
+                        o.insert("invpcid_invpcid1_rip_match".into(), json!((f & (1 << 28)) != 0));
+                        o.insert("invpcid_invpcid2_rip_match".into(), json!((f & (1 << 29)) != 0));
+                        o.insert("invpcid_final_round_match".into(), json!((f & (1 << 30)) != 0));
+                        o.insert("note".into(), json!(if invpcid.success != 0 {
+                            "HVM 驱动在线（阶段二十八：INVPCID 退出拦截自检成功，二级控制 bit12 生效，客户机每轮 INVPCID/INVPCID/VMCALL 触发 INVPCID 退出（原因 58）并校验逐条 RIP，VMCALL（原因 18）后重置，16 轮共 32 次 INVPCID 退出，已清理并恢复 CR4；仅专用线程驻留，未拦截系统进程）"
+                        } else if invpcid.attempted != 0 {
+                            "HVM 驱动在线（阶段二十八：INVPCID 退出拦截自检未成功，请查看二级控制回读、INVPCID RIP 与清理状态）"
+                        } else {
+                            "HVM 驱动在线（阶段二十八：INVPCID 退出拦截自检入口就绪，尚未在真机触发）"
+                        }));
+                    }
                 }
             }
         }
@@ -5025,9 +5209,9 @@ pub fn kernel_driver(action: &str) -> Result<Value, String> {
                 "installed": true,
                 "started": started,
                 "driver_file": file,
-                "stage": 27,
+                "stage": 28,
                 "note": if started {
-                    "HVM 驱动已加载（阶段二十七：支持管理员显式触发的 RDTSCP 退出拦截自检；默认加载不执行 VMXON/VMLAUNCH）"
+                    "HVM 驱动已加载（阶段二十八：支持管理员显式触发的 INVPCID 退出拦截自检；默认加载不执行 VMXON/VMLAUNCH）"
                 } else {
                     "HVM 能力探测驱动已登记为按需服务，但未能立即启动；请确认管理员权限与测试签名后手动 sc start QWGuardHvm"
                 },
@@ -7333,6 +7517,167 @@ pub fn kernel_driver(action: &str) -> Result<Value, String> {
             out["control_path_ok"] = json!((f & (1 << 27)) != 0);
             out["rdtscp1_rip_match"] = json!((f & (1 << 28)) != 0);
             out["rdtscp2_rip_match"] = json!((f & (1 << 29)) != 0);
+            out["final_round_match"] = json!((f & (1 << 30)) != 0);
+            out["note"] = json!(note);
+            Ok(out)
+        } else if action == "invpcid" || action == "invpcidloop" {
+            crate::security::require_admin("运行 HVM INVPCID 退出拦截自检")?;
+            let h = crate::kdrv::open_named("QWGuardHvm")?;
+            let mut magic: u64 = QW_HVM_INVPCID_MAGIC;
+            let r = unsafe {
+                crate::kdrv::ioctl(
+                    h,
+                    QW_HVM_IOCTL_RUN_INVPCID,
+                    &mut magic as *mut u64 as *mut core::ffi::c_void,
+                    8,
+                    std::ptr::null_mut(),
+                    0,
+                )
+            };
+            crate::kdrv::close(h);
+            r.map_err(|e| format!("运行 INVPCID 退出拦截自检失败：{e}"))?;
+            let invpcid = read_invpcid_raw().unwrap_or_default();
+            let f = invpcid.flags;
+            let ok = invpcid.success != 0;
+            let note = if ok {
+                format!(
+                    "INVPCID 退出拦截成功（客户机每轮先清零 EAX、RBX 指向 0x402000 描述符）：{} 轮共 {} 次 INVPCID 退出（原因 58）与 {} 次 VMCALL（原因 18），二级控制 0x{:x} 回读 0x{:x}，INVPCID RIP 0x{:x}/0x{:x} 匹配，已清理并恢复 CR4（仅专用线程驻留，未拦截系统进程）",
+                    invpcid.iterations, invpcid.invpcid_exits, invpcid.vmcall_exits,
+                    invpcid.control_invpcid, invpcid.control_readback, invpcid.invpcid1_rip, invpcid.invpcid2_rip
+                )
+            } else if (f & (1 << 4)) != 0 {
+                "INVPCID 退出自检未执行：硬件/固件/客户机内存前提不满足".to_string()
+            } else if (f & (1 << 5)) != 0 {
+                "INVPCID 退出自检未执行：CR4.VMXE 已为 1，拒绝干扰现有 hypervisor".to_string()
+            } else if (f & (1 << 10)) != 0 {
+                "INVPCID 退出自检未执行：当前 CPU 二级控制不允许 INVPCID exiting（bit3）".to_string()
+            } else if (f & (1 << 11)) != 0 {
+                format!(
+                    "VMLAUNCH 返回失败：VM_INSTRUCTION_ERROR=0x{:x}，CR4 恢复={}",
+                    invpcid.vm_instruction_error,
+                    if (f & (1 << 3)) != 0 { "是" } else { "否" }
+                )
+            } else if (f & (1 << 17)) != 0 {
+                format!(
+                    "INVPCID 二级控制位回读不一致：原始 0x{:x}、启用目标 0x{:x}、回读 0x{:x}、退出后回读 0x{:x}，字段 0x{:x}",
+                    invpcid.control_base, invpcid.control_invpcid, invpcid.control_readback,
+                    invpcid.post_exit_readback, invpcid.failed_field
+                )
+            } else if (f & (1 << 18)) != 0 {
+                format!(
+                    "INVPCID 退出 RIP 不符：观测 0x{:x}、期望 0x{:x}，本轮步进 {}，VMCALL 0x{:x}",
+                    invpcid.last_invpcid_rip, invpcid.expected_invpcid_rip, invpcid.step_in_round, invpcid.vmcall_rip
+                )
+            } else if (f & (1 << 14)) != 0 {
+                format!(
+                    "INVPCID 入口失败：首退出原因原始值 0x{:x}，步骤 {}",
+                    invpcid.last_exit_reason, invpcid.last_step
+                )
+            } else if (f & (1 << 15)) != 0 {
+                format!(
+                    "INVPCID 循环中出现意外退出：原因 {}（位图 0x{:x}），已完成 {} 轮",
+                    invpcid.last_exit_reason, invpcid.reason_bitmap, invpcid.iterations
+                )
+            } else if (f & (1 << 12)) != 0 {
+                format!(
+                    "INVPCID 循环中 VMRESUME 返回失败：RFLAGS=0x{:x}，VM_INSTRUCTION_ERROR=0x{:x}，已完成 {} 轮",
+                    invpcid.vm_resume_rc, invpcid.vm_instruction_error, invpcid.iterations
+                )
+            } else if (f & (1 << 13)) != 0 {
+                format!(
+                    "INVPCID 退出自检等待超时：当前 {} 轮、INVPCID 退出 {} 次，清理={}",
+                    invpcid.iterations, invpcid.invpcid_exits,
+                    if (f & (1 << 7)) != 0 { "成功" } else { "未完成" }
+                )
+            } else {
+                format!(
+                    "INVPCID 退出自检未成功：步骤 {}，flags=0x{:x}，轮次 {}/{}，INVPCID 退出 {}，VMCALL {}，步进 {}，清理={}",
+                    invpcid.last_step, f, invpcid.iterations, invpcid.target_iterations,
+                    invpcid.invpcid_exits, invpcid.vmcall_exits, invpcid.step_in_round,
+                    if (f & (1 << 7)) != 0 { "成功" } else { "未完成" }
+                )
+            };
+            let mut out = json!({
+                "stage": invpcid.stage,
+                "attempted": invpcid.attempted != 0,
+                "running": invpcid.running != 0,
+                "success": ok,
+                "iterations": invpcid.iterations,
+                "target_iterations": invpcid.target_iterations,
+                "invpcid_exits": invpcid.invpcid_exits,
+                "vmcall_exits": invpcid.vmcall_exits,
+                "exit_count": invpcid.exit_count,
+                "exits_handled": invpcid.exits_handled,
+                "entries": invpcid.entries,
+                "step_in_round": invpcid.step_in_round
+            });
+            out["launched"] = json!(invpcid.launched);
+            out["stop_requested"] = json!(invpcid.stop_requested);
+            out["stop_reason"] = json!(invpcid.stop_reason);
+            out["control_base"] = json!(invpcid.control_base);
+            out["control_invpcid"] = json!(invpcid.control_invpcid);
+            out["control_readback"] = json!(invpcid.control_readback);
+            out["post_exit_control"] = json!(invpcid.post_exit_control);
+            out["post_exit_readback"] = json!(invpcid.post_exit_readback);
+            out["last_exit_reason"] = json!(invpcid.last_exit_reason);
+            out["first_exit_reason"] = json!(invpcid.first_exit_reason);
+            out["reason_bitmap"] = json!(invpcid.reason_bitmap);
+            out["first_invpcid_rip"] = json!(invpcid.first_invpcid_rip);
+            out["last_invpcid_rip"] = json!(invpcid.last_invpcid_rip);
+            out["expected_invpcid_rip"] = json!(invpcid.expected_invpcid_rip);
+            out["invpcid1_rip"] = json!(invpcid.invpcid1_rip);
+            out["invpcid2_rip"] = json!(invpcid.invpcid2_rip);
+            out["vmcall_rip"] = json!(invpcid.vmcall_rip);
+            out["guest_rip_set"] = json!(invpcid.guest_rip_set);
+            out["guest_rsp_set"] = json!(invpcid.guest_rsp_set);
+            out["vmxon_rc"] = json!(invpcid.vmxon_rc);
+            out["vmclear_rc"] = json!(invpcid.vmclear_rc);
+            out["vmptrld_rc"] = json!(invpcid.vmptrld_rc);
+            out["vm_launch_rc"] = json!(invpcid.vm_launch_rc);
+            out["vm_resume_rc"] = json!(invpcid.vm_resume_rc);
+            out["vm_instruction_error"] = json!(invpcid.vm_instruction_error);
+            out["fields_written"] = json!(invpcid.fields_written);
+            out["fields_verified"] = json!(invpcid.fields_verified);
+            out["failed_field"] = json!(invpcid.failed_field);
+            out["cr4_before"] = json!(invpcid.cr4_before);
+            out["cr4_after"] = json!(invpcid.cr4_after);
+            out["start_tick"] = json!(invpcid.start_tick);
+            out["end_tick"] = json!(invpcid.end_tick);
+            out["last_step"] = json!(invpcid.last_step);
+            out["reserved0"] = json!(invpcid.reserved0);
+            out["reserved1"] = json!(invpcid.reserved1);
+            out["reserved2"] = json!(invpcid.reserved2);
+            out["flags"] = json!(f);
+            out["launched"] = json!((f & (1 << 0)) != 0);
+            out["exit_invpcid"] = json!((f & (1 << 1)) != 0);
+            out["vmxoff_done"] = json!((f & (1 << 2)) != 0);
+            out["cr4_restored"] = json!((f & (1 << 3)) != 0);
+            out["not_ready"] = json!((f & (1 << 4)) != 0);
+            out["vmxe_already_set"] = json!((f & (1 << 5)) != 0);
+            out["thread_failed"] = json!((f & (1 << 6)) != 0);
+            out["cleanup_ok"] = json!((f & (1 << 7)) != 0);
+            out["control_configured"] = json!((f & (1 << 8)) != 0);
+            out["exit_vmcall"] = json!((f & (1 << 9)) != 0);
+            out["unsupported"] = json!((f & (1 << 10)) != 0);
+            out["fail_vmlaunch"] = json!((f & (1 << 11)) != 0);
+            out["fail_vmresume"] = json!((f & (1 << 12)) != 0);
+            out["timeout"] = json!((f & (1 << 13)) != 0);
+            out["entry_failure"] = json!((f & (1 << 14)) != 0);
+            out["unexpected_exit"] = json!((f & (1 << 15)) != 0);
+            out["vmcs_fault"] = json!((f & (1 << 16)) != 0);
+            out["control_mismatch"] = json!((f & (1 << 17)) != 0);
+            out["rip_mismatch"] = json!((f & (1 << 18)) != 0);
+            out["policy_active"] = json!((f & (1 << 19)) != 0);
+            out["persistent_loop"] = json!((f & (1 << 20)) != 0);
+            out["auto_stopped"] = json!((f & (1 << 21)) != 0);
+            out["user_stopped"] = json!((f & (1 << 22)) != 0);
+            out["vmcall_rip_match"] = json!((f & (1 << 23)) != 0);
+            out["round_complete"] = json!((f & (1 << 24)) != 0);
+            out["invpcid_count_match"] = json!((f & (1 << 25)) != 0);
+            out["step_match"] = json!((f & (1 << 26)) != 0);
+            out["control_path_ok"] = json!((f & (1 << 27)) != 0);
+            out["invpcid1_rip_match"] = json!((f & (1 << 28)) != 0);
+            out["invpcid2_rip_match"] = json!((f & (1 << 29)) != 0);
             out["final_round_match"] = json!((f & (1 << 30)) != 0);
             out["note"] = json!(note);
             Ok(out)
