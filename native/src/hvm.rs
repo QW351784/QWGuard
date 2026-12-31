@@ -354,6 +354,14 @@ const QW_HVM_IOCTL_STOP_RDSEED: u32 = 0x0022_A22C;
 #[cfg(windows)]
 const QW_HVM_RDSEED_MAGIC: u64 = 0x5157_5244_5345_4544;
 #[cfg(windows)]
+const QW_HVM_IOCTL_GET_RDRAND: u32 = 0x0022_6230;
+#[cfg(windows)]
+const QW_HVM_IOCTL_RUN_RDRAND: u32 = 0x0022_A234;
+#[cfg(windows)]
+const QW_HVM_IOCTL_STOP_RDRAND: u32 = 0x0022_A238;
+#[cfg(windows)]
+const QW_HVM_RDRAND_MAGIC: u64 = 0x5157_5244_524E_4431;
+#[cfg(windows)]
 const QW_HVM_MTF_MAGIC: u64 = 0x5157_4D54_4653_5431;
 
 #[cfg(windows)]
@@ -1631,6 +1639,61 @@ struct QwHvmRdseed {
 #[cfg(windows)]
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
+struct QwHvmRdrand {
+    version: u64,
+    stage: u64,
+    attempted: u64,
+    launched: u64,
+    running: u64,
+    success: u64,
+    stop_requested: u64,
+    stop_reason: u64,
+    iterations: u64,
+    target_iterations: u64,
+    rdrand_exits: u64,
+    vmcall_exits: u64,
+    exit_count: u64,
+    exits_handled: u64,
+    entries: u64,
+    step_in_round: u64,
+    control_base: u64,
+    control_rdrand: u64,
+    control_readback: u64,
+    post_exit_control: u64,
+    post_exit_readback: u64,
+    last_exit_reason: u64,
+    first_exit_reason: u64,
+    reason_bitmap: u64,
+    first_rdrand_rip: u64,
+    last_rdrand_rip: u64,
+    expected_rdrand_rip: u64,
+    rdrand1_rip: u64,
+    rdrand2_rip: u64,
+    vmcall_rip: u64,
+    guest_rip_set: u64,
+    guest_rsp_set: u64,
+    vmxon_rc: u64,
+    vmclear_rc: u64,
+    vmptrld_rc: u64,
+    vm_launch_rc: u64,
+    vm_resume_rc: u64,
+    vm_instruction_error: u64,
+    fields_written: u64,
+    fields_verified: u64,
+    failed_field: u64,
+    cr4_before: u64,
+    cr4_after: u64,
+    start_tick: u64,
+    end_tick: u64,
+    last_step: u64,
+    flags: u64,
+    reserved0: u64,
+    reserved1: u64,
+    reserved2: u64,
+}
+#[cfg(windows)]
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
 struct QwHvmMwait {
     version: u64,
     stage: u64,
@@ -2313,6 +2376,27 @@ fn read_rdseed_raw() -> Option<QwHvmRdseed> {
     None
 }
 #[cfg(windows)]
+fn read_rdrand_raw() -> Option<QwHvmRdrand> {
+    if let Ok(h) = crate::kdrv::open_named("QWGuardHvm") {
+        let mut rdrand = QwHvmRdrand::default();
+        let r = unsafe {
+            crate::kdrv::ioctl(
+                h,
+                QW_HVM_IOCTL_GET_RDRAND,
+                std::ptr::null_mut(),
+                0,
+                &mut rdrand as *mut QwHvmRdrand as *mut core::ffi::c_void,
+                std::mem::size_of::<QwHvmRdrand>() as u32,
+            )
+        };
+        crate::kdrv::close(h);
+        if r.is_ok() {
+            return Some(rdrand);
+        }
+    }
+    None
+}
+#[cfg(windows)]
 fn read_mwait_raw() -> Option<QwHvmMwait> {
     if let Ok(h) = crate::kdrv::open_named("QWGuardHvm") {
         let mut mwait = QwHvmMwait::default();
@@ -2408,8 +2492,8 @@ pub fn kernel_status() -> Value {
         "available": false,
         "file_installed": installed,
         "driver_file": file,
-        "stage": 25,
-        "mode": "hvm-rdseed-exit",
+        "stage": 26,
+        "mode": "hvm-rdrand-exit",
         "vendor": 0,
         "vendor_name": "",
         "hypervisor_present": false,
@@ -2759,16 +2843,20 @@ pub fn kernel_status() -> Value {
     let xsetbv_flags_a = json!({"xsetbv_attempted": false, "xsetbv_launched": false, "xsetbv_running": false, "xsetbv_success": false, "xsetbv_stop_requested": false, "xsetbv_exit_xsetbv": false, "xsetbv_vmxoff_done": false, "xsetbv_cr4_restored": false, "xsetbv_not_ready": false, "xsetbv_vmxe_already_set": false, "xsetbv_thread_failed": false, "xsetbv_cleanup_ok": false, "xsetbv_control_configured": false, "xsetbv_exit_vmcall": false, "xsetbv_unsupported": false, "xsetbv_fail_vmlaunch": false, "xsetbv_fail_vmresume": false, "xsetbv_timeout": false});
     let xsetbv_flags_b = json!({"xsetbv_entry_failure": false, "xsetbv_unexpected_exit": false, "xsetbv_vmcs_fault": false, "xsetbv_control_mismatch": false, "xsetbv_rip_mismatch": false, "xsetbv_policy_active": false, "xsetbv_persistent_loop": false, "xsetbv_auto_stopped": false, "xsetbv_user_stopped": false, "xsetbv_vmcall_rip_match": false, "xsetbv_round_complete": false, "xsetbv_xsetbv_count_match": false, "xsetbv_step_match": false, "xsetbv_control_path_ok": false, "xsetbv_xsetbv1_rip_match": false, "xsetbv_xsetbv2_rip_match": false, "xsetbv_final_round_match": false});
     let rdseed_defaults_a = json!({"rdseed_version": 0, "rdseed_stage": 0, "rdseed_stop_reason": 0, "rdseed_iterations": 0, "rdseed_target_iterations": 0, "rdseed_rdseed_exits": 0, "rdseed_vmcall_exits": 0, "rdseed_exit_count": 0, "rdseed_exits_handled": 0, "rdseed_entries": 0, "rdseed_step_in_round": 0, "rdseed_control_base": 0, "rdseed_control_rdseed": 0, "rdseed_control_readback": 0, "rdseed_post_exit_control": 0, "rdseed_post_exit_readback": 0, "rdseed_last_exit_reason": 0, "rdseed_first_exit_reason": 0, "rdseed_reason_bitmap": 0, "rdseed_first_rdseed_rip": 0, "rdseed_last_rdseed_rip": 0, "rdseed_expected_rdseed_rip": 0});
+    let rdrand_defaults_a = json!({"rdrand_version": 0, "rdrand_stage": 0, "rdrand_stop_reason": 0, "rdrand_iterations": 0, "rdrand_target_iterations": 0, "rdrand_rdrand_exits": 0, "rdrand_vmcall_exits": 0, "rdrand_exit_count": 0, "rdrand_exits_handled": 0, "rdrand_entries": 0, "rdrand_step_in_round": 0, "rdrand_control_base": 0, "rdrand_control_rdrand": 0, "rdrand_control_readback": 0, "rdrand_post_exit_control": 0, "rdrand_post_exit_readback": 0, "rdrand_last_exit_reason": 0, "rdrand_first_exit_reason": 0, "rdrand_reason_bitmap": 0, "rdrand_first_rdrand_rip": 0, "rdrand_last_rdrand_rip": 0, "rdrand_expected_rdrand_rip": 0});
     let rdseed_defaults_b = json!({"rdseed_rdseed1_rip": 0, "rdseed_rdseed2_rip": 0, "rdseed_vmcall_rip": 0, "rdseed_guest_rip_set": 0, "rdseed_guest_rsp_set": 0, "rdseed_vmxon_rc": 0, "rdseed_vmclear_rc": 0, "rdseed_vmptrld_rc": 0, "rdseed_vm_launch_rc": 0, "rdseed_vm_resume_rc": 0, "rdseed_vm_instruction_error": 0, "rdseed_fields_written": 0, "rdseed_fields_verified": 0, "rdseed_failed_field": 0, "rdseed_cr4_before": 0, "rdseed_cr4_after": 0, "rdseed_start_tick": 0, "rdseed_end_tick": 0, "rdseed_last_step": 0, "rdseed_flags": 0, "rdseed_reserved0": 0, "rdseed_reserved1": 0, "rdseed_reserved2": 0});
+    let rdrand_defaults_b = json!({"rdrand_rdrand1_rip": 0, "rdrand_rdrand2_rip": 0, "rdrand_vmcall_rip": 0, "rdrand_guest_rip_set": 0, "rdrand_guest_rsp_set": 0, "rdrand_vmxon_rc": 0, "rdrand_vmclear_rc": 0, "rdrand_vmptrld_rc": 0, "rdrand_vm_launch_rc": 0, "rdrand_vm_resume_rc": 0, "rdrand_vm_instruction_error": 0, "rdrand_fields_written": 0, "rdrand_fields_verified": 0, "rdrand_failed_field": 0, "rdrand_cr4_before": 0, "rdrand_cr4_after": 0, "rdrand_start_tick": 0, "rdrand_end_tick": 0, "rdrand_last_step": 0, "rdrand_flags": 0, "rdrand_reserved0": 0, "rdrand_reserved1": 0, "rdrand_reserved2": 0});
     let rdseed_flags_a = json!({"rdseed_attempted": false, "rdseed_launched": false, "rdseed_running": false, "rdseed_success": false, "rdseed_stop_requested": false, "rdseed_exit_rdseed": false, "rdseed_vmxoff_done": false, "rdseed_cr4_restored": false, "rdseed_not_ready": false, "rdseed_vmxe_already_set": false, "rdseed_thread_failed": false, "rdseed_cleanup_ok": false, "rdseed_control_configured": false, "rdseed_exit_vmcall": false, "rdseed_unsupported": false, "rdseed_fail_vmlaunch": false, "rdseed_fail_vmresume": false, "rdseed_timeout": false});
+    let rdrand_flags_a = json!({"rdrand_attempted": false, "rdrand_launched": false, "rdrand_running": false, "rdrand_success": false, "rdrand_stop_requested": false, "rdrand_exit_rdrand": false, "rdrand_vmxoff_done": false, "rdrand_cr4_restored": false, "rdrand_not_ready": false, "rdrand_vmxe_already_set": false, "rdrand_thread_failed": false, "rdrand_cleanup_ok": false, "rdrand_control_configured": false, "rdrand_exit_vmcall": false, "rdrand_unsupported": false, "rdrand_fail_vmlaunch": false, "rdrand_fail_vmresume": false, "rdrand_timeout": false});
     let rdseed_flags_b = json!({"rdseed_entry_failure": false, "rdseed_unexpected_exit": false, "rdseed_vmcs_fault": false, "rdseed_control_mismatch": false, "rdseed_rip_mismatch": false, "rdseed_policy_active": false, "rdseed_persistent_loop": false, "rdseed_auto_stopped": false, "rdseed_user_stopped": false, "rdseed_vmcall_rip_match": false, "rdseed_round_complete": false, "rdseed_rdseed_count_match": false, "rdseed_step_match": false, "rdseed_control_path_ok": false, "rdseed_rdseed1_rip_match": false, "rdseed_rdseed2_rip_match": false, "rdseed_final_round_match": false});
+    let rdrand_flags_b = json!({"rdrand_entry_failure": false, "rdrand_unexpected_exit": false, "rdrand_vmcs_fault": false, "rdrand_control_mismatch": false, "rdrand_rip_mismatch": false, "rdrand_policy_active": false, "rdrand_persistent_loop": false, "rdrand_auto_stopped": false, "rdrand_user_stopped": false, "rdrand_vmcall_rip_match": false, "rdrand_round_complete": false, "rdrand_rdrand_count_match": false, "rdrand_step_match": false, "rdrand_control_path_ok": false, "rdrand_rdrand1_rip_match": false, "rdrand_rdrand2_rip_match": false, "rdrand_final_round_match": false});
     let pause_defaults_a = json!({"pause_version": 0, "pause_stage": 0, "pause_stop_reason": 0, "pause_iterations": 0, "pause_target_iterations": 0, "pause_pause_exits": 0, "pause_vmcall_exits": 0, "pause_exit_count": 0, "pause_exits_handled": 0, "pause_entries": 0, "pause_step_in_round": 0, "pause_control_base": 0, "pause_control_pause": 0, "pause_control_readback": 0, "pause_post_exit_control": 0, "pause_post_exit_readback": 0, "pause_last_exit_reason": 0, "pause_first_exit_reason": 0, "pause_reason_bitmap": 0, "pause_first_pause_rip": 0, "pause_last_pause_rip": 0, "pause_expected_pause_rip": 0});
     let pause_defaults_b = json!({"pause_pause1_rip": 0, "pause_pause2_rip": 0, "pause_vmcall_rip": 0, "pause_guest_rip_set": 0, "pause_guest_rsp_set": 0, "pause_vmxon_rc": 0, "pause_vmclear_rc": 0, "pause_vmptrld_rc": 0, "pause_vm_launch_rc": 0, "pause_vm_resume_rc": 0, "pause_vm_instruction_error": 0, "pause_fields_written": 0, "pause_fields_verified": 0, "pause_failed_field": 0, "pause_cr4_before": 0, "pause_cr4_after": 0, "pause_start_tick": 0, "pause_end_tick": 0, "pause_last_step": 0, "pause_flags": 0, "pause_reserved0": 0, "pause_reserved1": 0, "pause_reserved2": 0});
     let pause_flags_a = json!({"pause_attempted": false, "pause_launched": false, "pause_running": false, "pause_success": false, "pause_stop_requested": false, "pause_exit_pause": false, "pause_vmxoff_done": false, "pause_cr4_restored": false, "pause_not_ready": false, "pause_vmxe_already_set": false, "pause_thread_failed": false, "pause_cleanup_ok": false, "pause_control_configured": false, "pause_exit_vmcall": false, "pause_unsupported": false, "pause_fail_vmlaunch": false, "pause_fail_vmresume": false, "pause_timeout": false});
     let pause_flags_b = json!({"pause_entry_failure": false, "pause_unexpected_exit": false, "pause_vmcs_fault": false, "pause_control_mismatch": false, "pause_rip_mismatch": false, "pause_policy_active": false, "pause_persistent_loop": false, "pause_auto_stopped": false, "pause_user_stopped": false, "pause_vmcall_rip_match": false, "pause_round_complete": false, "pause_pause_count_match": false, "pause_step_match": false, "pause_control_path_ok": false, "pause_pause1_rip_match": false, "pause_pause2_rip_match": false, "pause_final_round_match": false});
     let io_defaults_b = json!({"io_bitmap_byte_value": 0, "io_read_qualification": 0, "io_write_qualification": 0, "io_read_rax_before": 0, "io_read_rax_after": 0, "io_emulated_read": 0, "io_write_attempt_rax": 0, "io_observed_rax": 0, "io_observed_rbx": 0, "io_observed_rdx": 0, "io_write_blocked_count": 0, "io_gpr_checks": 0, "io_gpr_mismatches": 0, "io_first_exit_reason": 0, "io_last_exit_reason": 0, "io_reason_bitmap": 0, "io_last_guest_rip": 0, "io_last_qualification": 0, "io_vmxon_rc": 0, "io_vmclear_rc": 0, "io_vmptrld_rc": 0, "io_vm_launch_rc": 0, "io_vm_resume_rc": 0, "io_vm_instruction_error": 0, "io_fields_written": 0, "io_fields_verified": 0, "io_failed_field": 0, "io_cr4_before": 0, "io_cr4_after": 0, "io_start_tick": 0, "io_end_tick": 0, "io_last_step": 0, "io_flags": 0});
     if let Some(o) = out.as_object_mut() {
-        for defaults in [&persist_defaults_a, &persist_defaults_b, &protect_defaults_a, &protect_defaults_b, &guard_defaults_a, &guard_defaults_b, &msr_defaults_a, &msr_defaults_b, &io_defaults_a, &io_defaults_b, &cr_defaults_a, &cr_defaults_b, &cr_flags_defaults, &ex_defaults_a, &ex_defaults_b, &ex_flags_defaults, &inj_defaults_a, &inj_defaults_b, &inj_defaults_c, &inj_flags_defaults, &mtf_defaults_a, &mtf_defaults_b, &mtf_flags_defaults, &pause_defaults_a, &pause_defaults_b, &pause_flags_a, &pause_flags_b, &mwait_defaults_a, &mwait_defaults_b, &mwait_flags_a, &mwait_flags_b, &hlt_defaults_a, &hlt_defaults_b, &hlt_flags_a, &hlt_flags_b, &rdtsc_defaults_a, &rdtsc_defaults_b, &rdtsc_flags_defaults, &rdtsc_flags_b, &timer_defaults_a, &timer_defaults_b, &timer_flags_a, &timer_flags_b, &wbinvd_defaults_a, &wbinvd_defaults_b, &wbinvd_flags_a, &wbinvd_flags_b, &xsetbv_defaults_a, &xsetbv_defaults_b, &xsetbv_flags_a, &xsetbv_flags_b, &rdseed_defaults_a, &rdseed_defaults_b, &rdseed_flags_a, &rdseed_flags_b] {
+        for defaults in [&persist_defaults_a, &persist_defaults_b, &protect_defaults_a, &protect_defaults_b, &guard_defaults_a, &guard_defaults_b, &msr_defaults_a, &msr_defaults_b, &io_defaults_a, &io_defaults_b, &cr_defaults_a, &cr_defaults_b, &cr_flags_defaults, &ex_defaults_a, &ex_defaults_b, &ex_flags_defaults, &inj_defaults_a, &inj_defaults_b, &inj_defaults_c, &inj_flags_defaults, &mtf_defaults_a, &mtf_defaults_b, &mtf_flags_defaults, &pause_defaults_a, &pause_defaults_b, &pause_flags_a, &pause_flags_b, &mwait_defaults_a, &mwait_defaults_b, &mwait_flags_a, &mwait_flags_b, &hlt_defaults_a, &hlt_defaults_b, &hlt_flags_a, &hlt_flags_b, &rdtsc_defaults_a, &rdtsc_defaults_b, &rdtsc_flags_defaults, &rdtsc_flags_b, &timer_defaults_a, &timer_defaults_b, &timer_flags_a, &timer_flags_b, &wbinvd_defaults_a, &wbinvd_defaults_b, &wbinvd_flags_a, &wbinvd_flags_b, &xsetbv_defaults_a, &xsetbv_defaults_b, &xsetbv_flags_a, &xsetbv_flags_b, &rdseed_defaults_a, &rdseed_defaults_b, &rdseed_flags_a, &rdseed_flags_b, &rdrand_defaults_a, &rdrand_defaults_b, &rdrand_flags_a, &rdrand_flags_b] {
             if let Some(d) = defaults.as_object() {
                 for (k, v) in d {
                     o.insert(k.clone(), v.clone());
@@ -4609,6 +4697,104 @@ pub fn kernel_status() -> Value {
                         }));
                     }
                 }
+
+                // 阶段二十六：读取最近一次 RDRAND 退出拦截自检结果。
+                if let Some(rdrand) = read_rdrand_raw() {
+                    let f = rdrand.flags;
+                    if let Some(o) = out.as_object_mut() {
+                        o.insert("stage".into(), json!(rdrand.stage));
+                        o.insert("mode".into(), json!("hvm-rdrand-exit"));
+                        o.insert("rdrand_available".into(), json!(true));
+                        o.insert("rdrand_version".into(), json!(rdrand.version));
+                        o.insert("rdrand_stage".into(), json!(rdrand.stage));
+                        o.insert("rdrand_attempted".into(), json!(rdrand.attempted));
+                        o.insert("rdrand_launched".into(), json!(rdrand.launched));
+                        o.insert("rdrand_running".into(), json!(rdrand.running));
+                        o.insert("rdrand_success".into(), json!(rdrand.success));
+                        o.insert("rdrand_stop_requested".into(), json!(rdrand.stop_requested));
+                        o.insert("rdrand_stop_reason".into(), json!(rdrand.stop_reason));
+                        o.insert("rdrand_iterations".into(), json!(rdrand.iterations));
+                        o.insert("rdrand_target_iterations".into(), json!(rdrand.target_iterations));
+                        o.insert("rdrand_rdrand_exits".into(), json!(rdrand.rdrand_exits));
+                        o.insert("rdrand_vmcall_exits".into(), json!(rdrand.vmcall_exits));
+                        o.insert("rdrand_exit_count".into(), json!(rdrand.exit_count));
+                        o.insert("rdrand_exits_handled".into(), json!(rdrand.exits_handled));
+                        o.insert("rdrand_entries".into(), json!(rdrand.entries));
+                        o.insert("rdrand_step_in_round".into(), json!(rdrand.step_in_round));
+                        o.insert("rdrand_control_base".into(), json!(rdrand.control_base));
+                        o.insert("rdrand_control_rdrand".into(), json!(rdrand.control_rdrand));
+                        o.insert("rdrand_control_readback".into(), json!(rdrand.control_readback));
+                        o.insert("rdrand_post_exit_control".into(), json!(rdrand.post_exit_control));
+                        o.insert("rdrand_post_exit_readback".into(), json!(rdrand.post_exit_readback));
+                        o.insert("rdrand_last_exit_reason".into(), json!(rdrand.last_exit_reason));
+                        o.insert("rdrand_first_exit_reason".into(), json!(rdrand.first_exit_reason));
+                        o.insert("rdrand_reason_bitmap".into(), json!(rdrand.reason_bitmap));
+                        o.insert("rdrand_first_rdrand_rip".into(), json!(rdrand.first_rdrand_rip));
+                        o.insert("rdrand_last_rdrand_rip".into(), json!(rdrand.last_rdrand_rip));
+                        o.insert("rdrand_expected_rdrand_rip".into(), json!(rdrand.expected_rdrand_rip));
+                        o.insert("rdrand_rdrand1_rip".into(), json!(rdrand.rdrand1_rip));
+                        o.insert("rdrand_rdrand2_rip".into(), json!(rdrand.rdrand2_rip));
+                        o.insert("rdrand_vmcall_rip".into(), json!(rdrand.vmcall_rip));
+                        o.insert("rdrand_guest_rip_set".into(), json!(rdrand.guest_rip_set));
+                        o.insert("rdrand_guest_rsp_set".into(), json!(rdrand.guest_rsp_set));
+                        o.insert("rdrand_vmxon_rc".into(), json!(rdrand.vmxon_rc));
+                        o.insert("rdrand_vmclear_rc".into(), json!(rdrand.vmclear_rc));
+                        o.insert("rdrand_vmptrld_rc".into(), json!(rdrand.vmptrld_rc));
+                        o.insert("rdrand_vm_launch_rc".into(), json!(rdrand.vm_launch_rc));
+                        o.insert("rdrand_vm_resume_rc".into(), json!(rdrand.vm_resume_rc));
+                        o.insert("rdrand_vm_instruction_error".into(), json!(rdrand.vm_instruction_error));
+                        o.insert("rdrand_fields_written".into(), json!(rdrand.fields_written));
+                        o.insert("rdrand_fields_verified".into(), json!(rdrand.fields_verified));
+                        o.insert("rdrand_failed_field".into(), json!(rdrand.failed_field));
+                        o.insert("rdrand_cr4_before".into(), json!(rdrand.cr4_before));
+                        o.insert("rdrand_cr4_after".into(), json!(rdrand.cr4_after));
+                        o.insert("rdrand_start_tick".into(), json!(rdrand.start_tick));
+                        o.insert("rdrand_end_tick".into(), json!(rdrand.end_tick));
+                        o.insert("rdrand_last_step".into(), json!(rdrand.last_step));
+                        o.insert("rdrand_reserved0".into(), json!(rdrand.reserved0));
+                        o.insert("rdrand_reserved1".into(), json!(rdrand.reserved1));
+                        o.insert("rdrand_reserved2".into(), json!(rdrand.reserved2));
+                        o.insert("rdrand_flags".into(), json!(f));
+                        o.insert("rdrand_launched".into(), json!((f & (1 << 0)) != 0));
+                        o.insert("rdrand_exit_rdrand".into(), json!((f & (1 << 1)) != 0));
+                        o.insert("rdrand_vmxoff_done".into(), json!((f & (1 << 2)) != 0));
+                        o.insert("rdrand_cr4_restored".into(), json!((f & (1 << 3)) != 0));
+                        o.insert("rdrand_not_ready".into(), json!((f & (1 << 4)) != 0));
+                        o.insert("rdrand_vmxe_already_set".into(), json!((f & (1 << 5)) != 0));
+                        o.insert("rdrand_thread_failed".into(), json!((f & (1 << 6)) != 0));
+                        o.insert("rdrand_cleanup_ok".into(), json!((f & (1 << 7)) != 0));
+                        o.insert("rdrand_control_configured".into(), json!((f & (1 << 8)) != 0));
+                        o.insert("rdrand_exit_vmcall".into(), json!((f & (1 << 9)) != 0));
+                        o.insert("rdrand_unsupported".into(), json!((f & (1 << 10)) != 0));
+                        o.insert("rdrand_fail_vmlaunch".into(), json!((f & (1 << 11)) != 0));
+                        o.insert("rdrand_fail_vmresume".into(), json!((f & (1 << 12)) != 0));
+                        o.insert("rdrand_timeout".into(), json!((f & (1 << 13)) != 0));
+                        o.insert("rdrand_entry_failure".into(), json!((f & (1 << 14)) != 0));
+                        o.insert("rdrand_unexpected_exit".into(), json!((f & (1 << 15)) != 0));
+                        o.insert("rdrand_vmcs_fault".into(), json!((f & (1 << 16)) != 0));
+                        o.insert("rdrand_control_mismatch".into(), json!((f & (1 << 17)) != 0));
+                        o.insert("rdrand_rip_mismatch".into(), json!((f & (1 << 18)) != 0));
+                        o.insert("rdrand_policy_active".into(), json!((f & (1 << 19)) != 0));
+                        o.insert("rdrand_persistent_loop".into(), json!((f & (1 << 20)) != 0));
+                        o.insert("rdrand_auto_stopped".into(), json!((f & (1 << 21)) != 0));
+                        o.insert("rdrand_user_stopped".into(), json!((f & (1 << 22)) != 0));
+                        o.insert("rdrand_vmcall_rip_match".into(), json!((f & (1 << 23)) != 0));
+                        o.insert("rdrand_round_complete".into(), json!((f & (1 << 24)) != 0));
+                        o.insert("rdrand_rdrand_count_match".into(), json!((f & (1 << 25)) != 0));
+                        o.insert("rdrand_step_match".into(), json!((f & (1 << 26)) != 0));
+                        o.insert("rdrand_control_path_ok".into(), json!((f & (1 << 27)) != 0));
+                        o.insert("rdrand_rdrand1_rip_match".into(), json!((f & (1 << 28)) != 0));
+                        o.insert("rdrand_rdrand2_rip_match".into(), json!((f & (1 << 29)) != 0));
+                        o.insert("rdrand_final_round_match".into(), json!((f & (1 << 30)) != 0));
+                        o.insert("note".into(), json!(if rdrand.success != 0 {
+                            "HVM 驱动在线（阶段二十六：RDRAND 退出拦截自检成功，二级控制 bit11 生效，客户机每轮 RDRAND/RDRAND/VMCALL 触发 RDRAND 退出（原因 60）并校验逐条 RIP，VMCALL（原因 18）后重置，16 轮共 32 次 RDRAND 退出，已清理并恢复 CR4；仅专用线程驻留，未拦截系统进程）"
+                        } else if rdrand.attempted != 0 {
+                            "HVM 驱动在线（阶段二十六：RDRAND 退出拦截自检未成功，请查看二级控制回读、RDRAND RIP 与清理状态）"
+                        } else {
+                            "HVM 驱动在线（阶段二十六：RDRAND 退出拦截自检入口就绪，尚未在真机触发）"
+                        }));
+                    }
+                }
             }
         }
     }
@@ -4653,9 +4839,9 @@ pub fn kernel_driver(action: &str) -> Result<Value, String> {
                 "installed": true,
                 "started": started,
                 "driver_file": file,
-                "stage": 25,
+                "stage": 26,
                 "note": if started {
-                    "HVM 驱动已加载（阶段二十五：支持管理员显式触发的 RDSEED 退出拦截自检；默认加载不执行 VMXON/VMLAUNCH）"
+                    "HVM 驱动已加载（阶段二十六：支持管理员显式触发的 RDRAND 退出拦截自检；默认加载不执行 VMXON/VMLAUNCH）"
                 } else {
                     "HVM 能力探测驱动已登记为按需服务，但未能立即启动；请确认管理员权限与测试签名后手动 sc start QWGuardHvm"
                 },
@@ -6639,6 +6825,167 @@ pub fn kernel_driver(action: &str) -> Result<Value, String> {
             out["control_path_ok"] = json!((f & (1 << 27)) != 0);
             out["rdseed1_rip_match"] = json!((f & (1 << 28)) != 0);
             out["rdseed2_rip_match"] = json!((f & (1 << 29)) != 0);
+            out["final_round_match"] = json!((f & (1 << 30)) != 0);
+            out["note"] = json!(note);
+            Ok(out)
+        } else if action == "rdrand" || action == "rdrandloop" {
+            crate::security::require_admin("运行 HVM RDRAND 退出拦截自检")?;
+            let h = crate::kdrv::open_named("QWGuardHvm")?;
+            let mut magic: u64 = QW_HVM_RDRAND_MAGIC;
+            let r = unsafe {
+                crate::kdrv::ioctl(
+                    h,
+                    QW_HVM_IOCTL_RUN_RDRAND,
+                    &mut magic as *mut u64 as *mut core::ffi::c_void,
+                    8,
+                    std::ptr::null_mut(),
+                    0,
+                )
+            };
+            crate::kdrv::close(h);
+            r.map_err(|e| format!("运行 RDRAND 退出拦截自检失败：{e}"))?;
+            let rdrand = read_rdrand_raw().unwrap_or_default();
+            let f = rdrand.flags;
+            let ok = rdrand.success != 0;
+            let note = if ok {
+                format!(
+                    "RDRAND 退出拦截成功：{} 轮共 {} 次 RDRAND 退出（原因 60）与 {} 次 VMCALL（原因 18），二级控制 0x{:x} 回读 0x{:x}，RDRAND RIP 0x{:x}/0x{:x} 匹配，已清理并恢复 CR4（仅专用线程驻留，未拦截系统进程）",
+                    rdrand.iterations, rdrand.rdrand_exits, rdrand.vmcall_exits,
+                    rdrand.control_rdrand, rdrand.control_readback, rdrand.rdrand1_rip, rdrand.rdrand2_rip
+                )
+            } else if (f & (1 << 4)) != 0 {
+                "RDRAND 退出自检未执行：硬件/固件/客户机内存前提不满足".to_string()
+            } else if (f & (1 << 5)) != 0 {
+                "RDRAND 退出自检未执行：CR4.VMXE 已为 1，拒绝干扰现有 hypervisor".to_string()
+            } else if (f & (1 << 10)) != 0 {
+                "RDRAND 退出自检未执行：当前 CPU 二级控制不允许 RDRAND exiting（bit11）".to_string()
+            } else if (f & (1 << 11)) != 0 {
+                format!(
+                    "VMLAUNCH 返回失败：VM_INSTRUCTION_ERROR=0x{:x}，CR4 恢复={}",
+                    rdrand.vm_instruction_error,
+                    if (f & (1 << 3)) != 0 { "是" } else { "否" }
+                )
+            } else if (f & (1 << 17)) != 0 {
+                format!(
+                    "RDRAND 二级控制位回读不一致：原始 0x{:x}、启用目标 0x{:x}、回读 0x{:x}、退出后回读 0x{:x}，字段 0x{:x}",
+                    rdrand.control_base, rdrand.control_rdrand, rdrand.control_readback,
+                    rdrand.post_exit_readback, rdrand.failed_field
+                )
+            } else if (f & (1 << 18)) != 0 {
+                format!(
+                    "RDRAND 退出 RIP 不符：观测 0x{:x}、期望 0x{:x}，本轮步进 {}，VMCALL 0x{:x}",
+                    rdrand.last_rdrand_rip, rdrand.expected_rdrand_rip, rdrand.step_in_round, rdrand.vmcall_rip
+                )
+            } else if (f & (1 << 14)) != 0 {
+                format!(
+                    "RDRAND 入口失败：首退出原因原始值 0x{:x}，步骤 {}",
+                    rdrand.last_exit_reason, rdrand.last_step
+                )
+            } else if (f & (1 << 15)) != 0 {
+                format!(
+                    "RDRAND 循环中出现意外退出：原因 {}（位图 0x{:x}），已完成 {} 轮",
+                    rdrand.last_exit_reason, rdrand.reason_bitmap, rdrand.iterations
+                )
+            } else if (f & (1 << 12)) != 0 {
+                format!(
+                    "RDRAND 循环中 VMRESUME 返回失败：RFLAGS=0x{:x}，VM_INSTRUCTION_ERROR=0x{:x}，已完成 {} 轮",
+                    rdrand.vm_resume_rc, rdrand.vm_instruction_error, rdrand.iterations
+                )
+            } else if (f & (1 << 13)) != 0 {
+                format!(
+                    "RDRAND 退出自检等待超时：当前 {} 轮、RDRAND 退出 {} 次，清理={}",
+                    rdrand.iterations, rdrand.rdrand_exits,
+                    if (f & (1 << 7)) != 0 { "成功" } else { "未完成" }
+                )
+            } else {
+                format!(
+                    "RDRAND 退出自检未成功：步骤 {}，flags=0x{:x}，轮次 {}/{}，RDRAND 退出 {}，VMCALL {}，步进 {}，清理={}",
+                    rdrand.last_step, f, rdrand.iterations, rdrand.target_iterations,
+                    rdrand.rdrand_exits, rdrand.vmcall_exits, rdrand.step_in_round,
+                    if (f & (1 << 7)) != 0 { "成功" } else { "未完成" }
+                )
+            };
+            let mut out = json!({
+                "stage": rdrand.stage,
+                "attempted": rdrand.attempted != 0,
+                "running": rdrand.running != 0,
+                "success": ok,
+                "iterations": rdrand.iterations,
+                "target_iterations": rdrand.target_iterations,
+                "rdrand_exits": rdrand.rdrand_exits,
+                "vmcall_exits": rdrand.vmcall_exits,
+                "exit_count": rdrand.exit_count,
+                "exits_handled": rdrand.exits_handled,
+                "entries": rdrand.entries,
+                "step_in_round": rdrand.step_in_round
+            });
+            out["launched"] = json!(rdrand.launched);
+            out["stop_requested"] = json!(rdrand.stop_requested);
+            out["stop_reason"] = json!(rdrand.stop_reason);
+            out["control_base"] = json!(rdrand.control_base);
+            out["control_rdrand"] = json!(rdrand.control_rdrand);
+            out["control_readback"] = json!(rdrand.control_readback);
+            out["post_exit_control"] = json!(rdrand.post_exit_control);
+            out["post_exit_readback"] = json!(rdrand.post_exit_readback);
+            out["last_exit_reason"] = json!(rdrand.last_exit_reason);
+            out["first_exit_reason"] = json!(rdrand.first_exit_reason);
+            out["reason_bitmap"] = json!(rdrand.reason_bitmap);
+            out["first_rdrand_rip"] = json!(rdrand.first_rdrand_rip);
+            out["last_rdrand_rip"] = json!(rdrand.last_rdrand_rip);
+            out["expected_rdrand_rip"] = json!(rdrand.expected_rdrand_rip);
+            out["rdrand1_rip"] = json!(rdrand.rdrand1_rip);
+            out["rdrand2_rip"] = json!(rdrand.rdrand2_rip);
+            out["vmcall_rip"] = json!(rdrand.vmcall_rip);
+            out["guest_rip_set"] = json!(rdrand.guest_rip_set);
+            out["guest_rsp_set"] = json!(rdrand.guest_rsp_set);
+            out["vmxon_rc"] = json!(rdrand.vmxon_rc);
+            out["vmclear_rc"] = json!(rdrand.vmclear_rc);
+            out["vmptrld_rc"] = json!(rdrand.vmptrld_rc);
+            out["vm_launch_rc"] = json!(rdrand.vm_launch_rc);
+            out["vm_resume_rc"] = json!(rdrand.vm_resume_rc);
+            out["vm_instruction_error"] = json!(rdrand.vm_instruction_error);
+            out["fields_written"] = json!(rdrand.fields_written);
+            out["fields_verified"] = json!(rdrand.fields_verified);
+            out["failed_field"] = json!(rdrand.failed_field);
+            out["cr4_before"] = json!(rdrand.cr4_before);
+            out["cr4_after"] = json!(rdrand.cr4_after);
+            out["start_tick"] = json!(rdrand.start_tick);
+            out["end_tick"] = json!(rdrand.end_tick);
+            out["last_step"] = json!(rdrand.last_step);
+            out["reserved0"] = json!(rdrand.reserved0);
+            out["reserved1"] = json!(rdrand.reserved1);
+            out["reserved2"] = json!(rdrand.reserved2);
+            out["flags"] = json!(f);
+            out["launched"] = json!((f & (1 << 0)) != 0);
+            out["exit_rdrand"] = json!((f & (1 << 1)) != 0);
+            out["vmxoff_done"] = json!((f & (1 << 2)) != 0);
+            out["cr4_restored"] = json!((f & (1 << 3)) != 0);
+            out["not_ready"] = json!((f & (1 << 4)) != 0);
+            out["vmxe_already_set"] = json!((f & (1 << 5)) != 0);
+            out["thread_failed"] = json!((f & (1 << 6)) != 0);
+            out["cleanup_ok"] = json!((f & (1 << 7)) != 0);
+            out["control_configured"] = json!((f & (1 << 8)) != 0);
+            out["exit_vmcall"] = json!((f & (1 << 9)) != 0);
+            out["unsupported"] = json!((f & (1 << 10)) != 0);
+            out["fail_vmlaunch"] = json!((f & (1 << 11)) != 0);
+            out["fail_vmresume"] = json!((f & (1 << 12)) != 0);
+            out["timeout"] = json!((f & (1 << 13)) != 0);
+            out["entry_failure"] = json!((f & (1 << 14)) != 0);
+            out["unexpected_exit"] = json!((f & (1 << 15)) != 0);
+            out["vmcs_fault"] = json!((f & (1 << 16)) != 0);
+            out["control_mismatch"] = json!((f & (1 << 17)) != 0);
+            out["rip_mismatch"] = json!((f & (1 << 18)) != 0);
+            out["policy_active"] = json!((f & (1 << 19)) != 0);
+            out["persistent_loop"] = json!((f & (1 << 20)) != 0);
+            out["auto_stopped"] = json!((f & (1 << 21)) != 0);
+            out["user_stopped"] = json!((f & (1 << 22)) != 0);
+            out["vmcall_rip_match"] = json!((f & (1 << 23)) != 0);
+            out["round_complete"] = json!((f & (1 << 24)) != 0);
+            out["rdrand_count_match"] = json!((f & (1 << 25)) != 0);
+            out["step_match"] = json!((f & (1 << 26)) != 0);
+            out["control_path_ok"] = json!((f & (1 << 27)) != 0);
+            out["rdrand1_rip_match"] = json!((f & (1 << 28)) != 0);
+            out["rdrand2_rip_match"] = json!((f & (1 << 29)) != 0);
             out["final_round_match"] = json!((f & (1 << 30)) != 0);
             out["note"] = json!(note);
             Ok(out)
