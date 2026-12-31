@@ -1,7 +1,12 @@
-name: Publish Windows installer asset
+name: Publish release assets
 
 on:
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag"
+        required: true
+        default: "v1.4.0"
 
 permissions:
   contents: write
@@ -10,24 +15,58 @@ permissions:
 jobs:
   publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ inputs.tag }}
     steps:
-      - name: Download verified #43 installer
-        uses: actions/download-artifact@v4
-        with:
-          name: qwguard-windows-x64-task4-installer
-          run-id: 49064906217
-          repository: QW351784/QWGuard
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          path: dist
-
-      - name: Verify installer
+      - name: Resolve latest successful artifacts
         run: |
-          ls -lh dist
-          test -f dist/QWGuard-Setup-task4.exe
-          sha256sum dist/QWGuard-Setup-task4.exe
+          set -euo pipefail
+          mkdir -p dist
+          latest_run() {
+            gh run list --repo "$GH_REPO" --workflow "$1" --limit 20 \
+              --json databaseId,conclusion,headSha --jq '.[] | select(.conclusion=="success") | .databaseId' | head -1
+          }
+          TASK4_RUN=$(latest_run build-windows-task4.yml)
+          WIN_RUN=$(latest_run build-windows.yml)
+          MULTI_RUN=$(latest_run build-multiplatform.yml)
+          echo "TASK4_RUN=$TASK4_RUN WIN_RUN=$WIN_RUN MULTI_RUN=$MULTI_RUN" | tee runs.env
+          test -n "$TASK4_RUN" && test -n "$WIN_RUN" && test -n "$MULTI_RUN"
+          gh run download "$TASK4_RUN" --repo "$GH_REPO" -n qwguard-windows-x64-task4-installer -D dist/task4
+          gh run download "$WIN_RUN" --repo "$GH_REPO" -n QWGuard-windows-x64 -D dist/win
+          gh run download "$MULTI_RUN" --repo "$GH_REPO" -n qwguard-linux-x64-pkg -D dist/linux
+          gh run download "$MULTI_RUN" --repo "$GH_REPO" -n qwguard-macos-x64-pkg -D dist/macos-x64
+          gh run download "$MULTI_RUN" --repo "$GH_REPO" -n qwguard-macos-arm64-pkg -D dist/macos-arm64
+          find dist -maxdepth 2 -type f -printf '%p %s bytes\n' | sort
 
-      - name: Upload to v1.4.0 release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload v1.4.0 dist/QWGuard-Setup-task4.exe --clobber --repo QW351784/QWGuard
+      - name: Stage release files
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          cp dist/task4/QWGuard-Setup-task4.exe "release/QWGuard-Setup-task4-${TAG#v}.exe"
+          cp dist/win/QWGuard-Setup-1.4.0.exe "release/QWGuard-Setup-${TAG#v}.exe"
+          cp -f dist/linux/* release/
+          cp -f dist/macos-x64/* release/
+          cp -f dist/macos-arm64/* release/
+          { echo "--- task4 signing mode ---"; cat dist/task4/task4-signing-mode.txt 2>/dev/null || true; echo "--- windows signing mode ---"; cat dist/win/windows-signing-mode.txt 2>/dev/null || true; } > release/SIGNING-MODE.txt
+          (cd release && sha256sum QWGuard-* > SHA256SUMS.txt)
+          ls -lh release
+          cat release/SHA256SUMS.txt
+
+      - name: Create release if missing
+        run: |
+          set -euo pipefail
+          if ! gh release view "$TAG" --repo "$GH_REPO" >/dev/null 2>&1; then
+            gh release create "$TAG" --repo "$GH_REPO" --target main --title "QW 安全电脑管家 ${TAG#v}" --notes "## QW 安全电脑管家 ${TAG#v}
+          - 包含阶段三十三 HVM 自检驱动与 XSETBV 主控位修正、重复 HLT 分派清理
+          - Windows x64 安装包、Linux x64 包、macOS x64/arm64 包
+          - 签名状态见 SIGNING-MODE.txt 与 SHA256SUMS.txt；未配置 EV 证书时为测试签名或未签名，正式 EV/WHQL/ELAM 签名与真机验收仍待完成"
+          fi
+
+      - name: Upload assets
+        run: |
+          set -euo pipefail
+          gh release upload "$TAG" release/* --repo "$GH_REPO" --clobber
+          gh release view "$TAG" --repo "$GH_REPO" --json assets --jq '.assets[] | [.name,.size] | @tsv'
