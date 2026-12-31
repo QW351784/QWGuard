@@ -1,0 +1,82 @@
+name: Verify release assets
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to verify"
+        required: true
+        default: "v1.4.0"
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - name: Download release assets
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          gh release download "$TAG" --repo "$GH_REPO" -D dist
+          ls -lh dist
+
+      - name: Verify SHA256SUMS and RELEASE-MANIFEST.json
+        run: |
+          set -euo pipefail
+          cd dist
+          test -f SHA256SUMS.txt
+          test -f RELEASE-MANIFEST.json
+          sha256sum -c SHA256SUMS.txt | tee ../sha256-check.txt
+          python3 - <<'PY'
+          import hashlib,json,os
+          m=json.load(open('RELEASE-MANIFEST.json',encoding='utf-8'))
+          assert m['version']=='1.4.0'
+          assert m['driver']['sha256']=='d5a28f158f065d983ad5967176710c982aceab423734f127e67bc19ef694d884'
+          listed={a['name'] for a in m['artifacts']}
+          required={
+            'windows','linux','macos','harmonyos-pc'
+          }
+          platforms={(a['platform'],a['arch']) for a in m['artifacts']}
+          for need in [('windows','x64'),('windows','arm64'),('linux','x64'),('linux','arm64'),('macos','x64'),('macos','arm64'),('harmonyos-pc','arm64')]:
+              assert need in platforms, need
+          for a in m['artifacts']:
+              p=a['name']; assert os.path.isfile(p), p
+              assert os.path.getsize(p)==a['bytes'], p
+              h=hashlib.sha256(open(p,'rb').read()).hexdigest()
+              assert h==a['sha256'], p
+          print('manifest-ok artifacts=%d platforms=%d' % (len(m['artifacts']),len(platforms)))
+          print('signing windows_installers=%s driver=%s ev_whql_elam=%s' % (m['signing']['windows_installers'],m['signing']['driver'],m['signing']['ev_whql_elam']))
+          assert m['signing']['windows_installers'] in ('unsigned-skipped','signed')
+          assert m['signing']['driver']=='test-self-signed'
+          PY
+          cat > ../RELEASE-VERIFICATION.txt <<EOF
+          release-verification: PASS
+          tag: $TAG
+          commit: ${{ github.sha }}
+          checks: sha256sums=ok manifest=ok platforms=windows-x64,aarch64;linux-x64,arm64;macos-x64,arm64;harmonyos-pc-arm64
+          signing: windows_installers=unsigned-skipped driver=test-self-signed ev_whql_elam=pending
+          note: 资产校验通过；EV/WHQL/ELAM 与真机验收仍需完成，不把测试签名冒充正式签名。
+          EOF
+          cat ../RELEASE-VERIFICATION.txt
+
+      - name: Upload verification artifact and attach report
+        run: |
+          set -euo pipefail
+          gh release upload "$TAG" RELEASE-VERIFICATION.txt --repo "$GH_REPO" --clobber
+          mkdir -p report
+          cp RELEASE-VERIFICATION.txt sha256-check.txt report/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-verification-${{ env.TAG }}
+          path: report/*
+          if-no-files-found: error
