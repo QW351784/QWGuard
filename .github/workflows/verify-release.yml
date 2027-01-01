@@ -187,10 +187,7 @@ jobs:
         with:
           name: release-windows-smoke-${{ github.run_id }}
           if-no-files-found: error
-          path: |
-            WINDOWS-RELEASE-SMOKE.txt
-            ${{ runner.temp }}/qw_uninstall_result.txt
-            ${{ runner.temp }}/qwguard_cleanup.log
+          path: WINDOWS-RELEASE-SMOKE.txt
 
   finalize:
     needs: [verify, windows-smoke]
@@ -228,7 +225,8 @@ jobs:
             echo "asset-verification: ${{ needs.verify.result }}"
             echo "windows-release-smoke: ${{ needs.windows-smoke.result }}"
             cat base/base-verification.txt 2>/dev/null || true
-            cat smoke/WINDOWS-RELEASE-SMOKE.txt 2>/dev/null || true
+            smoke_file=$(find smoke -name WINDOWS-RELEASE-SMOKE.txt 2>/dev/null | head -1 || true)
+            if [ -n "$smoke_file" ]; then cat "$smoke_file"; fi
           } > RELEASE-VERIFICATION.txt
           cat RELEASE-VERIFICATION.txt
           if [ "$status" = "PASS" ]; then
