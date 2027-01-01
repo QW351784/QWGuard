@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PROFILE_FILE = ROOT / "platform" / "profiles.toml"
 
 PLATFORMS = {"windows", "linux", "macos", "harmonyos"}
-ARCHES = {"x64", "arm64"}
+ARCHES = {"x86", "x64", "arm64"}
 STATUSES = {"ready", "shell", "planned", "blocked"}
 RENDER_ENGINES = {
     "impeller-d3d12",
@@ -22,6 +22,7 @@ RENDER_ENGINES = {
     "vulkan",
     "metal",
     "arkui",
+    "gdi",
 }
 FALLBACKS = {"none", "d3d11", "opengl"}
 

@@ -10,6 +10,7 @@ on:
       - "shells/shared/**"
       - "native/src/**"
       - "native/Cargo.toml"
+      - "installer/linux/package-shell.sh"
       - ".github/workflows/build-linux-gtk4.yml"
   workflow_dispatch:
 
@@ -28,51 +29,124 @@ jobs:
         include:
           - os: ubuntu-24.04
             arch: x64
+            rust_target: ""
+            deb_arch: amd64
           - os: ubuntu-24.04-arm
             arch: arm64
+            rust_target: ""
+            deb_arch: arm64
+          - os: ubuntu-24.04
+            arch: x86
+            rust_target: i686-unknown-linux-gnu
+            deb_arch: i386
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install GTK4
+      - name: Install GTK4 (x86 增加 i386 多架构依赖)
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libgtk-4-dev pkg-config
+          if [ "${{ matrix.arch }}" = "x86" ]; then
+            sudo dpkg --add-architecture i386
+            sudo apt-get update
+            sudo apt-get install -y gcc-multilib libgtk-4-dev:i386 pkg-config
+          else
+            sudo apt-get update
+            sudo apt-get install -y libgtk-4-dev pkg-config
+          fi
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
+
+      - name: Add Rust target
+        if: matrix.rust_target != ''
+        run: rustup target add ${{ matrix.rust_target }}
 
       - name: Rust cache
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: native -> target
+          key: gtk4-${{ matrix.arch }}
           cache-on-failure: true
+
+      - name: Setup 32-bit linker wrapper
+        if: matrix.arch == 'x86'
+        run: |
+          printf '#!/bin/sh\nexec gcc -m32 "$@"\n' | sudo tee /usr/local/bin/gcc-m32 >/dev/null
+          sudo chmod +x /usr/local/bin/gcc-m32
 
       - name: Build Rust core
         working-directory: native
-        run: cargo build --release
+        run: |
+          set -euo pipefail
+          if [ "${{ matrix.arch }}" = "x86" ]; then
+            export CC_i686_unknown_linux_gnu=gcc
+            export CFLAGS_i686_unknown_linux_gnu=-m32
+            export CARGO_TARGET_I686_UNKNOWN_LINUX_GNU_LINKER=gcc-m32
+          fi
+          if [ -n "${{ matrix.rust_target }}" ]; then
+            cargo build --release --locked --lib --target "${{ matrix.rust_target }}"
+          else
+            cargo build --release --locked --lib
+          fi
 
       - name: Build GTK4 shell
         working-directory: shells/linux-gtk4
-        env:
-          QW_CORE_DIR: ${{ github.workspace }}/native/target/release
-        run: cargo build --release
+        run: |
+          set -euo pipefail
+          CORE_DIR="$GITHUB_WORKSPACE/native/target/release"
+          if [ -n "${{ matrix.rust_target }}" ]; then
+            CORE_DIR="$GITHUB_WORKSPACE/native/target/${{ matrix.rust_target }}/release"
+          fi
+          export QW_CORE_DIR="$CORE_DIR"
+          if [ "${{ matrix.arch }}" = "x86" ]; then
+            export PKG_CONFIG_ALLOW_CROSS=1
+            export PKG_CONFIG_PATH="/usr/lib/i386-linux-gnu/pkgconfig:/usr/share/pkgconfig"
+            export CARGO_TARGET_I686_UNKNOWN_LINUX_GNU_LINKER=gcc-m32
+          fi
+          if [ -n "${{ matrix.rust_target }}" ]; then
+            cargo build --release --locked --target "${{ matrix.rust_target }}"
+          else
+            cargo build --release --locked
+          fi
 
-      - name: Stage runtime
+      - name: Stage and verify runtime
         working-directory: shells/linux-gtk4
         run: |
-          cp ../../native/target/release/libtoolkit_native.so target/release/
-          ls -l target/release/qwguard-gtk4 target/release/libtoolkit_native.so
-          file target/release/qwguard-gtk4 target/release/libtoolkit_native.so | tee /tmp/gtk4-file.txt
-          grep -q "ELF 64-bit" /tmp/gtk4-file.txt
-          LD_LIBRARY_PATH=target/release ldd target/release/qwguard-gtk4 | tee /tmp/gtk4-ldd.txt
+          set -euo pipefail
+          OUT="$GITHUB_WORKSPACE/stage/linux-gtk4-${{ matrix.arch }}"
+          mkdir -p "$OUT"
+          if [ -n "${{ matrix.rust_target }}" ]; then
+            TARGET_DIR="target/${{ matrix.rust_target }}/release"
+            CORE_DIR="$GITHUB_WORKSPACE/native/target/${{ matrix.rust_target }}/release"
+          else
+            TARGET_DIR="target/release"
+            CORE_DIR="$GITHUB_WORKSPACE/native/target/release"
+          fi
+          cp "$TARGET_DIR/qwguard-gtk4" "$OUT/qwguard-gtk4"
+          cp "$CORE_DIR/libtoolkit_native.so" "$OUT/libtoolkit_native.so"
+          file "$OUT/qwguard-gtk4" "$OUT/libtoolkit_native.so" | tee /tmp/gtk4-file.txt
+          if [ "${{ matrix.arch }}" = "x86" ]; then
+            grep -q "ELF 32-bit" /tmp/gtk4-file.txt
+            grep -q "Intel 80386" /tmp/gtk4-file.txt
+          else
+            grep -q "ELF 64-bit" /tmp/gtk4-file.txt
+          fi
+          LD_LIBRARY_PATH="$OUT" ldd "$OUT/qwguard-gtk4" | tee /tmp/gtk4-ldd.txt
           grep -q "libtoolkit_native.so" /tmp/gtk4-ldd.txt
+
+      - name: Package tar.gz + deb
+        run: |
+          set -euo pipefail
+          bash installer/linux/package-shell.sh \
+            "stage/linux-gtk4-${{ matrix.arch }}/qwguard-gtk4" \
+            "stage/linux-gtk4-${{ matrix.arch }}/libtoolkit_native.so" \
+            1.4.0 "${{ matrix.deb_arch }}" dist
 
       - uses: actions/upload-artifact@v4
         with:
           name: qwguard-linux-gtk4-${{ matrix.arch }}
           if-no-files-found: error
           path: |
-            shells/linux-gtk4/target/release/qwguard-gtk4
-            shells/linux-gtk4/target/release/libtoolkit_native.so
+            stage/linux-gtk4-${{ matrix.arch }}/*
+            dist/*

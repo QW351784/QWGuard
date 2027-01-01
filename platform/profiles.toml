@@ -42,6 +42,34 @@ status = "ready"
 default = true
 
 [[profiles]]
+id = "windows-x86-win32"
+platform = "windows"
+arch = "x86"
+languages = ["rust", "cpp"]
+app_framework = "win32"
+ui_framework = "win32"
+render_engine = "gdi"
+render_fallback = "none"
+status = "ready"
+default = true
+edition = "multi-language"
+min_windows = "8"
+
+[[profiles]]
+id = "windows-x64-win32"
+platform = "windows"
+arch = "x64"
+languages = ["rust", "cpp"]
+app_framework = "win32"
+ui_framework = "win32"
+render_engine = "gdi"
+render_fallback = "none"
+status = "ready"
+default = false
+edition = "multi-language"
+min_windows = "8"
+
+[[profiles]]
 id = "linux-x64-flutter"
 platform = "linux"
 arch = "x64"
@@ -76,6 +104,19 @@ render_engine = "vulkan"
 render_fallback = "opengl"
 status = "ready"
 default = true
+
+[[profiles]]
+id = "linux-x86-gtk4"
+platform = "linux"
+arch = "x86"
+languages = ["rust"]
+app_framework = "gtk-rs"
+ui_framework = "gtk4-libadwaita"
+render_engine = "vulkan"
+render_fallback = "opengl"
+status = "ready"
+default = true
+edition = "multi-language"
 
 [[profiles]]
 id = "macos-x64-flutter"
