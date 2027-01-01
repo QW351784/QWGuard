@@ -3,6 +3,8 @@
 Flutter（UI）+ Impeller（渲染）+ Rust（底层 DLL）实现的 Windows 安全管家。
 
 > **最新发布：v1.4.0（2026-12-31）** — https://github.com/QW351784/QWGuard/releases/tag/v1.4.0
+>
+> **多编程语言版 32 位兼容发布：v1.4.0-multilang（2027-01-02）** — Windows 8+ x86/x64 安装器与便携包、Linux amd64/arm64/i386 tar.gz 与 deb：https://github.com/QW351784/QWGuard/releases/tag/v1.4.0-multilang
 > 已上传 Windows x64 安装器（标准版/task4 版）、Windows ARM64 安装器、Linux amd64/arm64 tar.gz/deb、macOS x64/arm64 zip/dmg、HarmonyOS PC arm64 HAP，并附 `RELEASE-MANIFEST.json`、`SHA256SUMS.txt`、`RELEASE-VERIFICATION.txt` 与签名状态文件；发布校验门禁已通过，且已在 Windows runner 对已发布标准版与 task4 两个安装器实跑安装、注册表落盘、启动存活与卸载清理并 PASS。
 > 本次交付范围已完成（表 1-4、两项已知缺陷修复、v1.4.0 发布与发布验收）；付费 EV/WHQL/ELAM 证书、真实硬件/真机验收、厂商私有云协议样本等条件项已移出本次范围，不计入剩余进度。安装器为 `unsigned-skipped`、驱动为 CI 测试签名的事实保留说明。
 
