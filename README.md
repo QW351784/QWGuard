@@ -8,9 +8,8 @@ Flutter（UI）+ Impeller（渲染）+ Rust（底层 DLL）实现的 Windows 安
 
 ## 两个版本
 
-- **纯 Rust 版（Rust + Flutter）**：Rust 核心 + Flutter/Dart 界面，不启用其他语言原生壳；Windows 安装器为 `QWGuard-Setup-1.4.0.exe`。
+- **纯 Rust 版（Rust + Flutter）**：沿用既有设计——Rust 核心 + Flutter 界面（Dart/平台 runner），不启用其他语言原生壳；Windows 安装器为 `QWGuard-Setup-1.4.0.exe`。
 - **多编程语言版**：在 Rust 核心基础上按平台选用 WinUI3（C#/.NET）、SwiftUI（Swift）、GTK4（Rust）、ArkTS/ArkUI（HarmonyOS PC）等原生壳，配置见 `platform/profiles.toml`。
-- **附加工具**：`qwguard_pure` 是可选单文件控制台工具，不替代上面两个版本；构建命令：`cargo build --release --bin qwguard_pure --manifest-path native/Cargo.toml`。
 
 目录：
 - `app/` Flutter 工程（Windows/Linux/macOS 平台目录已生成）
