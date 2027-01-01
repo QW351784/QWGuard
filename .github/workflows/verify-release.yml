@@ -13,6 +13,8 @@ on:
 permissions:
   contents: write
   actions: read
+  id-token: write
+  attestations: write
 
 jobs:
   verify:
@@ -126,8 +128,43 @@ jobs:
           if-no-files-found: error
           path: WINDOWS-RELEASE-SMOKE-*.txt
 
+  attest:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - name: Download release assets
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          gh release download "$TAG" --repo "$GH_REPO" --dir dist
+
+      - name: Attest release binaries with GitHub build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/QWGuard-*
+
+      - name: Verify provenance attestations
+        run: |
+          set -euo pipefail
+          count=0
+          for f in dist/QWGuard-*; do
+            [ -f "$f" ] || continue
+            gh attestation verify "$f" --repo "$GH_REPO" >/dev/null
+            count=$((count + 1))
+          done
+          echo "attested-and-verified=$count"
+          if [ "$count" -lt 10 ]; then
+            echo "expected at least 10 release binaries, got $count" >&2
+            exit 1
+          fi
+
   finalize:
-    needs: [verify, windows-smoke]
+    needs: [verify, windows-smoke, attest]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -154,7 +191,7 @@ jobs:
         run: |
           set -uo pipefail
           status=PASS
-          if [ "${{ needs.verify.result }}" != "success" ] || [ "${{ needs.windows-smoke.result }}" != "success" ]; then
+          if [ "${{ needs.verify.result }}" != "success" ] || [ "${{ needs.windows-smoke.result }}" != "success" ] || [ "${{ needs.attest.result }}" != "success" ]; then
             status=FAIL
           fi
           smoke_count=$(find smoke -name 'WINDOWS-RELEASE-SMOKE-*.txt' 2>/dev/null | wc -l)
@@ -165,6 +202,7 @@ jobs:
             echo "release-verification: $status"
             echo "asset-verification: ${{ needs.verify.result }}"
             echo "windows-release-smoke: ${{ needs.windows-smoke.result }}"
+            echo "provenance-attestation: ${{ needs.attest.result }}"
             echo "windows-smoke-reports: $smoke_count/2"
             cat base/base-verification.txt 2>/dev/null || true
             while IFS= read -r smoke_file; do
