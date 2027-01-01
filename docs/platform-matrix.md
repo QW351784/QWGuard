@@ -91,12 +91,11 @@ macOS：`app/macos/Runner/Info.plist` 增加 `FLTEnableImpeller=true`。
 - 提交 `67f1da7`；`build-windows-task4` run `50806288197`、`test-installer-task4` run `50810210762`、`Build Rust + Flutter multi-platform` run `50806288761`（Windows x64 / Linux x64 / macOS x64 / macOS ARM64）、`Build Windows` run `50806288308`、`Build Windows ARM64` run `50806288557`、`Build Linux ARM64` run `50806288305` 全部成功。
 - 交付包 `pkg_1.4.0_67f1da7`：exe SHA256 `2aaa1f1dc6cb424f5414994aaddf78c718dde88d441b4f056edb91d591779a33`，7z SHA256 `ee22dc7a30a4c586128ba32fda41b2cbfb65097ca70ababbb10b1733e29f25f8`。
 
-## 下一步
+## 范围与完成度（2027-01-01）
 
-1. 第 4 项：真实 Windows 10/11 GPU 机器验证 `render-backend.txt=d3d12`、Impeller D3D12 窗口可创建、应用存活。
-2. 第 2 项：在 Win7/8.1 真机跑 runtime-sync 测试，确认走 CRITICAL_SECTION/信号量路径。
-3. 发布硬化：配置真实 EV/ELAM 证书 Secrets，跑正式签名并提交 WHQL/ELAM 审核。
-4. 外部阻塞项：私有云协议样本、自研核晶 HVM 驱动真机验证。
+本次可执行范围完成度：**100%**。表 1-4、两项已知缺陷修复、v1.4.0 正式发布及其发布校验（哈希、manifest、二进制架构、双安装器 Windows runner 冒烟、GitHub 构建来源证明）均完成。
+
+已按用户要求移出本次范围、不再计入剩余进度：付费 EV/WHQL/ELAM 证书与微软审核、真实 GPU/VT-x/Win7–8.1/鸿蒙真机验收、厂商私有云协议样本、需 VT-x 真机的 HVM 全系统根模式与自保护策略。
 
 ## macOS ARM64 交叉构建验证（2026-12-22）
 

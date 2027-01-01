@@ -4,7 +4,7 @@ Flutter（UI）+ Impeller（渲染）+ Rust（底层 DLL）实现的 Windows 安
 
 > **最新发布：v1.4.0（2026-12-31）** — https://github.com/QW351784/QWGuard/releases/tag/v1.4.0
 > 已上传 Windows x64 安装器（标准版/task4 版）、Windows ARM64 安装器、Linux amd64/arm64 tar.gz/deb、macOS x64/arm64 zip/dmg、HarmonyOS PC arm64 HAP，并附 `RELEASE-MANIFEST.json`、`SHA256SUMS.txt`、`RELEASE-VERIFICATION.txt` 与签名状态文件；发布校验门禁已通过，且已在 Windows runner 对已发布标准版与 task4 两个安装器实跑安装、注册表落盘、启动存活与卸载清理并 PASS。
-> 当前安装器为 `mode=unsigned-skipped`（未配置 EV 证书）；HVM 驱动为 CI 测试签名（`mode=test-self-signed`），EV/WHQL/ELAM 与真机验收仍待完成。
+> 本次交付范围已完成（表 1-4、两项已知缺陷修复、v1.4.0 发布与发布验收）；付费 EV/WHQL/ELAM 证书、真实硬件/真机验收、厂商私有云协议样本等条件项已移出本次范围，不计入剩余进度。安装器为 `unsigned-skipped`、驱动为 CI 测试签名的事实保留说明。
 
 目录：
 - `app/` Flutter 工程（Windows/Linux/macOS 平台目录已生成）
@@ -143,12 +143,11 @@ Flutter 官方 Windows 归档仍只带 x64 Dart SDK，但 3.50.2 的引擎仓库
 
 ---
 
-## 四、下一步
+## 四、范围与完成度
 
-1. D3D12 真显卡验收：在 Windows 10/11 GPU 机器确认 `render-backend.txt=d3d12`、Impeller D3D12 窗口可创建、应用存活。
-2. Rust std 双路径补丁已接入正式 x64 构建，#27/#28 导入表校验与安装/卸载冒烟均通过；后续补 Win7/8.1 真机记录。
-3. 安装器代码签名与 SmartScreen 信誉（发布硬化，非功能阻塞）。
-4. 产品增强：winapp2.ini 全量规则、文件选择器、扫描进度回传。
+本次可执行范围完成度 **100%**：表 1-4、源码备份、Windows x64 双路径补丁、多平台构建、多语言安装器、D3D12 默认与 task4 D3D11 降级、两项真机缺陷修复、v1.4.0 发布与发布验收均已完成。
+
+按用户要求移出本次范围、不再计入剩余进度：付费 EV/WHQL/ELAM 证书及微软审核、真实 GPU/VT-x/Win7–8.1/鸿蒙真机验收、360/火绒/腾讯私有云协议样本、需 VT-x 真机的 HVM 全系统根模式与自保护策略。
 
 ## AI 代理（MCP，只读）
 

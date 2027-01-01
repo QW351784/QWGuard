@@ -10,7 +10,9 @@
 6. **新增自动化探针**：`installer/test-hvm-status.ps1` 在 `windows-latest` 上从 `hvm.rs` 提取并执行 `STATUS_SCRIPT`，校验 VBS/HVCI 状态 JSON 字段，接入 `Test installer render probe`。
 7. **既有已集成能力**：360/火绒/腾讯/YARA 逆向得出的启动项与持久化查杀、YARA-X 26 条内置规则 + 自定义规则导入/热重载/在线更新、winapp2.ini 兼容清理、24 类清理、云查杀多源聚合、防御体检、系统加固体检与修复、实时防护/行为拦截、反注入扫描与处置、文档防勒索快照、U 盘自动运行清理/快速查杀、文件粉碎、弹窗拦截、断网修复、漏洞扫描、MBR/文件关联/图标修复、PE 感染型专杀、自动垃圾清理、DNS 优化，以及内核进程拦截/自保护、注册表 HIPS、Minifilter 文件 HIPS、WFP IP 拦截、ELAM 驱动框架。
 
-## 仍受外部条件阻塞（不能伪造为已完成）
+## 已移出本次范围的条件项（不计入剩余进度，不伪造为已通过）
+
+以下项目因付费证书、微软审核、真实硬件或私有协议样本等条件无法在当前环境完成，已按用户要求移出本次范围；保留事实记录，不阻塞发布，不冒充已通过。
 
 | 项目 | 现状 | 阻塞原因 / 所需条件 |
 | --- | --- | --- |
@@ -30,6 +32,6 @@
 - 2027-01-01：发布冒烟扩展到两个 Windows 安装器（run `53126272115`，`windows-smoke-reports: 2/2`）：`QWGuard-Setup-1.4.0.exe` 标准版（`render_backend=d3d12`）与 `QWGuard-Setup-task4-1.4.0.exe`（`render_backend=d3d11`）均通过安装、注册表回读、启动存活与卸载清理，结果已写入 Release 的 `RELEASE-VERIFICATION.txt`。
 - 2027-01-01：macOS SwiftUI 工作流改为在 `macos-15-intel` 交叉构建 x64/arm64（run `53125667172` 双 job success），ARM64 链接改用 arm64 Rust 产物目录，不再依赖容量不足的 `macos-26` ARM64 runner。
 
-## 下一步
+## 范围结论
 
-- 对外部阻塞项，待提供协议样本/证书/真机测试环境后继续；不在当前环境伪造通过。
+以上范围外项不再阻塞本次发布；本次可执行代码、构建与发布校验项均已完成，范围完成度 100%。

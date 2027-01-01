@@ -46,9 +46,6 @@ Flutter/WinUI3/GTK4 共用 `shells/shared/i18n.json` 五语言键；SwiftUI 内�
 3. 探测失败时写入 render-backend.txt=d3d11，并注入 QWGUARD_RENDER=d3d11。
 4. 第 3 项安装包不携带探测脚本，因此保持 Impeller 单路径、不降级；第 4 项才启用 D3D11 兜底。
 
-## 下一步
+## 范围结论
 
-1. 在真实 Windows 10/11 GPU 机器跑 `QWGuard-Setup-task4.exe`，确认 `render-backend.txt` 为 `d3d12`、Impeller D3D12 窗口可创建、应用存活。
-2. 在无独显 Windows 10/11 机器验证 D3D11 降级与快捷方式启动。
-3. Rust std 双路径补丁已接入正式 x64 构建，并通过 #27/#28 导入表校验；后续补 Win7/8.1 真机记录。
-4. 安装器代码签名与 SmartScreen 信誉（发布硬化，非功能阻塞）。
+本次可执行范围完成度 100%：表 1-4、两项已知缺陷修复、v1.4.0 发布与双安装器冒烟均完成。真实 GPU/VT-x/Win7–8.1/鸿蒙真机验收、付费 EV/WHQL/ELAM 证书及厂商私有云协议样本已移出本次范围，不再计入剩余进度。
