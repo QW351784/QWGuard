@@ -26,10 +26,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-26-intel
+          - os: macos-15-intel
             arch: x64
-          - os: macos-26
+            rust_target: ""
+            swift_triple: ""
+          - os: macos-15-intel
             arch: arm64
+            rust_target: aarch64-apple-darwin
+            swift_triple: arm64-apple-macosx14.0
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
@@ -44,28 +48,58 @@ jobs:
           workspaces: native -> target
           cache-on-failure: true
 
+      - name: Add Rust cross target
+        if: matrix.rust_target != ''
+        run: rustup target add ${{ matrix.rust_target }}
+
       - name: Build Rust core
-        run: cargo build --release --manifest-path native/Cargo.toml
+        run: |
+          if [ -n "${{ matrix.rust_target }}" ]; then
+            cargo build --release --manifest-path native/Cargo.toml --target "${{ matrix.rust_target }}"
+          else
+            cargo build --release --manifest-path native/Cargo.toml
+          fi
 
       - name: Build SwiftUI shell
         working-directory: shells/macos-swiftui
         env:
           LIBRARY_PATH: ${{ github.workspace }}/native/target/release
         run: |
-          swift build -c release
-          cp "$GITHUB_WORKSPACE/native/target/release/libtoolkit_native.dylib" .build/release/
-          otool -L .build/release/QWGuardSwiftUI | head -20
+          set -e
+          if [ -n "${{ matrix.swift_triple }}" ]; then
+            BIN=$(swift build -c release --triple "${{ matrix.swift_triple }}" --show-bin-path)
+            swift build -c release --triple "${{ matrix.swift_triple }}"
+          else
+            BIN=$(swift build -c release --show-bin-path)
+            swift build -c release
+          fi
+          RUST_OUT="$GITHUB_WORKSPACE/native/target/release"
+          if [ -n "${{ matrix.rust_target }}" ]; then
+            RUST_OUT="$GITHUB_WORKSPACE/native/target/${{ matrix.rust_target }}/release"
+          fi
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          cp "$BIN/QWGuardSwiftUI" "$GITHUB_WORKSPACE/dist/"
+          cp "$RUST_OUT/libtoolkit_native.dylib" "$GITHUB_WORKSPACE/dist/"
+          otool -L "$GITHUB_WORKSPACE/dist/QWGuardSwiftUI" | head -20
 
       - name: Verify architecture
-        working-directory: shells/macos-swiftui
         run: |
-          file .build/release/QWGuardSwiftUI | tee /tmp/swiftui-file.txt
+          set -e
+          file dist/QWGuardSwiftUI | tee /tmp/swiftui-file.txt
           grep -q "Mach-O 64-bit" /tmp/swiftui-file.txt
+          lipo -archs dist/QWGuardSwiftUI | tee /tmp/swiftui-arch.txt
+          lipo -archs dist/libtoolkit_native.dylib | tee /tmp/rust-arch.txt
+          if [ "${{ matrix.arch }}" = "arm64" ]; then
+            grep -qw arm64 /tmp/swiftui-arch.txt
+            grep -qw arm64 /tmp/rust-arch.txt
+          else
+            grep -qw x86_64 /tmp/swiftui-arch.txt
+          fi
 
       - uses: actions/upload-artifact@v4
         with:
           name: qwguard-macos-swiftui-${{ matrix.arch }}
           if-no-files-found: error
           path: |
-            shells/macos-swiftui/.build/release/QWGuardSwiftUI
-            shells/macos-swiftui/.build/release/libtoolkit_native.dylib
+            dist/QWGuardSwiftUI
+            dist/libtoolkit_native.dylib
