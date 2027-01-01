@@ -9,8 +9,12 @@
 #define _UNICODE
 #endif
 
+#ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef _WIN32_WINNT
 #define _WIN32_WINNT 0x0602
+#endif
 #define WINVER 0x0602
 
 #include <windows.h>
@@ -150,9 +154,9 @@ HWND MakeControl(const wchar_t* cls, const std::wstring& text, DWORD style, DWOR
 
 HWND MakeLabel(const std::wstring& text, int x, int y, int w, int h, int id = 0,
                DWORD extra = 0, HFONT font = nullptr, HWND parent = nullptr) {
-    HWND h = MakeControl(L"STATIC", text, SS_LEFT | SS_NOPREFIX | extra, 0, x, y, w, h, id, parent);
-    if (h && font) SendMessageW(h, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
-    return h;
+    HWND label = MakeControl(L"STATIC", text, SS_LEFT | SS_NOPREFIX | extra, 0, x, y, w, h, id, parent);
+    if (label && font) SendMessageW(label, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+    return label;
 }
 
 HWND MakeButton(const std::wstring& text, int x, int y, int w, int h, int id, HWND parent = nullptr) {
