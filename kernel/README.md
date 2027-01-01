@@ -4,7 +4,7 @@
 
 - 进程创建回调（`PsSetCreateProcessNotifyRoutineEx2`）：记录每个新建进程（PID、父 PID、镜像路径、是否被拦截）。
 - 内核态拦截：用户态通过 IOCTL 下发“文件名子串”黑名单（最多 32 条），命中时把 `CreationStatus` 置为 `STATUS_ACCESS_DENIED`，进程创建在内核阶段直接被拒绝。
-- 进程自我保护：`ObRegisterCallbacks` 预操作回调，保护用户态下发的 QWGuard PID，剥离其它进程打开该 PID 时的 `PROCESS_TERMINATE` / `PROCESS_VM_WRITE` 权限；用户态安装驱动后自动保护当前 QWGuard 进程。
+- 进程自我保护：`ObRegisterCallbacks` 预操作回调，保护用户态下发的 QWGuard PID，在句柄创建与句柄复制两条路径上剥离其它进程的 `PROCESS_TERMINATE`、`PROCESS_CREATE_THREAD`、`PROCESS_VM_OPERATION`、`PROCESS_VM_READ`、`PROCESS_VM_WRITE`、`PROCESS_DUP_HANDLE`、`PROCESS_SET_INFORMATION`、`PROCESS_SUSPEND_RESUME` 权限；用户态安装驱动后自动保护当前 QWGuard 进程。
 - 控制设备：`\Device\QWGuardKernel`（符号链接 `\DosDevices\QWGuardKernel`，用户态打开 `\\.\QWGuardKernel`）。
 
 ## IOCTL 约定（METHOD_BUFFERED）

@@ -15,8 +15,19 @@
 #include <ntddk.h>
 
 // 内核头不引入用户态 winnt.h 的进程权限位，这里按 WDK 定义手写。
-#define QW_PROCESS_TERMINATE 0x0001UL
-#define QW_PROCESS_VM_WRITE  0x0020UL
+// 进程句柄保护掩码：阻止其它进程结束、注入、读写内存、挂起、复制句柄或改属性。
+#define QW_PROCESS_TERMINATE        0x0001UL
+#define QW_PROCESS_CREATE_THREAD    0x0002UL
+#define QW_PROCESS_VM_OPERATION     0x0008UL
+#define QW_PROCESS_VM_READ          0x0010UL
+#define QW_PROCESS_VM_WRITE         0x0020UL
+#define QW_PROCESS_DUP_HANDLE       0x0040UL
+#define QW_PROCESS_SET_INFORMATION  0x0200UL
+#define QW_PROCESS_SUSPEND_RESUME   0x0800UL
+#define QW_PROCESS_PROTECT_MASK \
+    (QW_PROCESS_TERMINATE | QW_PROCESS_CREATE_THREAD | QW_PROCESS_VM_OPERATION | \
+     QW_PROCESS_VM_READ | QW_PROCESS_VM_WRITE | QW_PROCESS_DUP_HANDLE | \
+     QW_PROCESS_SET_INFORMATION | QW_PROCESS_SUSPEND_RESUME)
 // 部分 WDK 头只声明了 ObRegisterCallbacks，这里补上成对的反注册函数声明。
 VOID ObUnRegisterCallbacks(_In_ PVOID RegistrationHandle);
 
@@ -84,8 +95,8 @@ static LARGE_INTEGER g_reg_cookie;
 static BOOLEAN g_reg_registered;
 static UNICODE_STRING g_reg_altitude = RTL_CONSTANT_STRING(L"321001");
 
-// 自我保护：阻止其它进程通过 OpenProcess 获取 ProtectedPid 的 PROCESS_TERMINATE / VM_WRITE 权限。
-// 对内核/同驱动发起的句柄复制同样生效，但不会阻止进程自身退出。
+// 自我保护：阻止其它进程通过 OpenProcess/句柄复制取得 ProtectedPid 的结束、创建线程、
+// 内存读写/操作、挂起、复制句柄和修改进程属性权限；不会阻止进程自身退出。
 static OB_PREOP_CALLBACK_STATUS QwPreOperation(
     _In_ PVOID RegistrationContext,
     _In_ POB_PRE_OPERATION_INFORMATION Info)
@@ -105,7 +116,11 @@ static OB_PREOP_CALLBACK_STATUS QwPreOperation(
     if (pid != protected_pid) {
         return OB_PREOP_SUCCESS;
     }
-    Info->Parameters->CreateHandleInformation.DesiredAccess &= ~(QW_PROCESS_TERMINATE | QW_PROCESS_VM_WRITE);
+    if (Info->Operation == OB_OPERATION_HANDLE_CREATE) {
+        Info->Parameters->CreateHandleInformation.DesiredAccess &= ~QW_PROCESS_PROTECT_MASK;
+    } else if (Info->Operation == OB_OPERATION_HANDLE_DUPLICATE) {
+        Info->Parameters->DuplicateHandleInformation.DesiredAccess &= ~QW_PROCESS_PROTECT_MASK;
+    }
     return OB_PREOP_SUCCESS;
 }
 
