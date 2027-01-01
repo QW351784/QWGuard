@@ -26,6 +26,7 @@
 - `Test task4 installer` 实跑日志确认 `uninstall-result: OK: Protection removed; install folder and registry cleaned`、`uninstall-cleanup-ok=true`。
 - `Test installer render probe` 输出 `PASS hvm-status-probe vbs_status=2 hvci_enabled= locked=False launch_auto=True`；三个 Windows 工作流在无 EV 证书时输出 `release artifact signing skipped: QWGUARD_SIGN_PFX_BASE64 not configured` 并写入跳过模式文件。
 - `044ed81`：macOS SwiftUI x64（34分30秒）与 arm64（5分53秒，容量重跑）均 success，并上传 `qwguard-macos-swiftui-x64`、`qwguard-macos-swiftui-arm64`。
+- 2027-01-01：`Verify release assets`（run `53112571374`）新增已发布安装包冒烟：下载 Release 的 `QWGuard-Setup-task4-1.4.0.exe`，在 `windows-latest` 实跑静默安装、卸载注册项落盘/版本回读、应用启动 25 秒存活、静默卸载及目录/注册表/Run 项清理全部通过，`RELEASE-VERIFICATION.txt` 输出 `windows-release-smoke: PASS`。
 
 ## 下一步
 
