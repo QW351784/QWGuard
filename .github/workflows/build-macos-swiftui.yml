@@ -62,20 +62,19 @@ jobs:
 
       - name: Build SwiftUI shell
         working-directory: shells/macos-swiftui
-        env:
-          LIBRARY_PATH: ${{ github.workspace }}/native/target/release
         run: |
           set -e
+          RUST_OUT="$GITHUB_WORKSPACE/native/target/release"
+          if [ -n "${{ matrix.rust_target }}" ]; then
+            RUST_OUT="$GITHUB_WORKSPACE/native/target/${{ matrix.rust_target }}/release"
+          fi
+          export LIBRARY_PATH="$RUST_OUT"
           if [ -n "${{ matrix.swift_triple }}" ]; then
             BIN=$(swift build -c release --triple "${{ matrix.swift_triple }}" --show-bin-path)
             swift build -c release --triple "${{ matrix.swift_triple }}"
           else
             BIN=$(swift build -c release --show-bin-path)
             swift build -c release
-          fi
-          RUST_OUT="$GITHUB_WORKSPACE/native/target/release"
-          if [ -n "${{ matrix.rust_target }}" ]; then
-            RUST_OUT="$GITHUB_WORKSPACE/native/target/${{ matrix.rust_target }}/release"
           fi
           mkdir -p "$GITHUB_WORKSPACE/dist"
           cp "$BIN/QWGuardSwiftUI" "$GITHUB_WORKSPACE/dist/"
