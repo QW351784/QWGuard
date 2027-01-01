@@ -88,7 +88,7 @@ if ($run -and (($run.PSObject.Properties.Name -contains 'QW安全电脑管家') 
 
 $sha = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
 $lines = @(
-    "$Label: PASS",
+    "${Label}: PASS",
     "tag: v$Version",
     "asset: $asset",
     "sha256: $sha",
