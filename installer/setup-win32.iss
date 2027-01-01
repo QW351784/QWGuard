@@ -13,7 +13,7 @@
 #define MyAppVersion "1.4.0"
 #define MyAppPublisher "QW"
 #define MyAppExeName "QWGuard.Win32.exe"
-#define MyAppId "{C3A2E6D1-6B0B-4C55-9D6F-8A5D3B7F2C10}"
+#define MyAppId "{{C3A2E6D1-6B0B-4C55-9D6F-8A5D3B7F2C10}"
 
 [Setup]
 AppId={#MyAppId}
@@ -38,8 +38,8 @@ RestartApplications=no
 SetupLogging=yes
 
 [Languages]
-Name: "chinesesimplified"; MessagesFile: "ChineseSimplified.isl"
-Name: "chinesetraditional"; MessagesFile: "ChineseTraditional.isl"
+Name: "chinesesimplified"; MessagesFile: "languages\ChineseSimplified.isl"
+Name: "chinesetraditional"; MessagesFile: "languages\ChineseTraditional.isl"
 Name: "en"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
