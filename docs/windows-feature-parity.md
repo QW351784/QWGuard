@@ -27,6 +27,8 @@
 - `Test installer render probe` 输出 `PASS hvm-status-probe vbs_status=2 hvci_enabled= locked=False launch_auto=True`；三个 Windows 工作流在无 EV 证书时输出 `release artifact signing skipped: QWGUARD_SIGN_PFX_BASE64 not configured` 并写入跳过模式文件。
 - `044ed81`：macOS SwiftUI x64（34分30秒）与 arm64（5分53秒，容量重跑）均 success，并上传 `qwguard-macos-swiftui-x64`、`qwguard-macos-swiftui-arm64`。
 - 2027-01-01：`Verify release assets`（run `53112571374`）新增已发布安装包冒烟：下载 Release 的 `QWGuard-Setup-task4-1.4.0.exe`，在 `windows-latest` 实跑静默安装、卸载注册项落盘/版本回读、应用启动 25 秒存活、静默卸载及目录/注册表/Run 项清理全部通过，`RELEASE-VERIFICATION.txt` 输出 `windows-release-smoke: PASS`。
+- 2027-01-01：发布冒烟扩展到两个 Windows 安装器（run `53126272115`，`windows-smoke-reports: 2/2`）：`QWGuard-Setup-1.4.0.exe` 标准版（`render_backend=d3d12`）与 `QWGuard-Setup-task4-1.4.0.exe`（`render_backend=d3d11`）均通过安装、注册表回读、启动存活与卸载清理，结果已写入 Release 的 `RELEASE-VERIFICATION.txt`。
+- 2027-01-01：macOS SwiftUI 工作流改为在 `macos-15-intel` 交叉构建 x64/arm64（run `53125667172` 双 job success），ARM64 链接改用 arm64 Rust 产物目录，不再依赖容量不足的 `macos-26` ARM64 runner。
 
 ## 下一步
 
