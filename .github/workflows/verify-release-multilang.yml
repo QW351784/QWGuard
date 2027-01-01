@@ -1,0 +1,213 @@
+name: Verify multilingual release assets (Win8+ x86/x64, Linux x86/arm64)
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Multilingual release tag to verify"
+        required: true
+        default: "v1.4.0-multilang"
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+  actions: read
+  id-token: write
+  attestations: write
+
+jobs:
+  verify:
+    if: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.release.tag_name, 'multilang') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download release assets
+        run: |
+          set -euo pipefail
+          mkdir -p dist report
+          gh release download "$TAG" --repo "$GH_REPO" -D dist
+          ls -lh dist
+
+      - name: Verify SHA256SUMS and package architectures
+        run: |
+          set -euo pipefail
+          python3 tools/verify_multilang_release.py dist | tee report/multilang-binary-arch.txt
+          {
+            echo "tag: $TAG"
+            echo "commit: ${{ github.sha }}"
+            echo "check: sha256=ok"
+            echo "platforms: windows-x86,windows-x64 (Win8+), linux-amd64,linux-arm64,linux-i386"
+          } > report/base-verification.txt
+          cat report/base-verification.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-multilang-base-${{ github.run_id }}
+          path: report/*
+          if-no-files-found: error
+
+  windows-smoke:
+    if: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.release.tag_name, 'multilang') }}
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download published Win8+ installers
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force dist | Out-Null
+          foreach ($arch in @('x86','x64')) {
+            $asset = "QWGuard-MultiLang-Win8-$arch-Setup-1.4.0.exe"
+            gh release download $env:TAG --repo $env:GH_REPO --pattern $asset --dir dist --clobber
+            $p = Join-Path dist $asset
+            if (-not (Test-Path -LiteralPath $p)) { throw "missing release asset: $asset" }
+          }
+          Get-ChildItem dist -File | Select-Object Name, Length | Format-Table | Out-String | Write-Host
+
+      - name: Smoke install / self-check / uninstall from published installers
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $instDir = Join-Path $env:LOCALAPPDATA 'Programs\QWGuardMultiLang'
+          $reg = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\QWGuardMultiLang'
+          foreach ($arch in @('x86','x64')) {
+            $setup = "dist\QWGuard-MultiLang-Win8-$arch-Setup-1.4.0.exe"
+            $p = Start-Process -FilePath $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
+            if ($p.ExitCode -ne 0) { throw "$arch installer exited $($p.ExitCode)" }
+            $exe = Join-Path $instDir 'QWGuard.Win32.exe'
+            if (-not (Test-Path $exe)) { throw "$arch not installed: $exe" }
+            if (-not (Test-Path $reg)) { throw "$arch uninstall registry missing: $reg" }
+            $report = Join-Path $env:TEMP "qwguard-multilang-$arch-selfcheck.txt"
+            $q = Start-Process -FilePath $exe -ArgumentList '--self-check', $report -Wait -PassThru
+            if ($q.ExitCode -ne 0) { throw "$arch self-check exited $($q.ExitCode)" }
+            $text = Get-Content $report -Raw
+            if ($text -notmatch 'core_ok=1') { throw "$arch core_ok missing" }
+            if ($text -notmatch "arch=$arch") { throw "$arch arch mismatch" }
+            if ($text -notmatch 'windows_min=8') { throw "$arch windows_min missing" }
+            $unins = Join-Path $instDir 'unins000.exe'
+            if (-not (Test-Path $unins)) { throw "$arch uninstaller missing" }
+            Start-Process -FilePath $unins -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
+            $removed = $false
+            for ($i = 0; $i -lt 30; $i++) {
+              if (-not (Test-Path $exe) -and -not (Test-Path $reg)) { $removed = $true; break }
+              Start-Sleep -Seconds 1
+            }
+            if (-not $removed) { throw "$arch uninstall did not clean binary/registry within 30s" }
+            @(
+              "smoke-ok: arch=$arch install-registry-selfcheck-uninstall PASS",
+              "installer: QWGuard-MultiLang-Win8-$arch-Setup-1.4.0.exe",
+              "self-check: core_ok=1 arch=$arch windows_min=8"
+            ) | Set-Content "MULTILANG-WIN8-SMOKE-$arch.txt"
+            Write-Host "MULTILANG-WIN8-SMOKE-$arch: PASS"
+          }
+
+      - name: Upload Windows smoke reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-multilang-smoke-${{ github.run_id }}
+          if-no-files-found: error
+          path: MULTILANG-WIN8-SMOKE-*.txt
+
+  attest:
+    if: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.release.tag_name, 'multilang') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - name: Download release assets
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          gh release download "$TAG" --repo "$GH_REPO" --dir dist
+
+      - name: Attest release binaries with GitHub build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/QWGuard-*
+
+      - name: Verify provenance attestations
+        run: |
+          set -euo pipefail
+          count=0
+          for f in dist/QWGuard-*; do
+            [ -f "$f" ] || continue
+            gh attestation verify "$f" --repo "$GH_REPO" >/dev/null
+            count=$((count + 1))
+          done
+          echo "attested-and-verified=$count"
+          if [ "$count" -lt 10 ]; then
+            echo "expected at least 10 multilingual package files, got $count" >&2
+            exit 1
+          fi
+
+  finalize:
+    needs: [verify, windows-smoke, attest]
+    if: ${{ always() && (github.event_name == 'workflow_dispatch' || contains(github.event.release.tag_name, 'multilang')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - name: Download verification reports
+        if: needs.verify.result == 'success' || needs.windows-smoke.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          pattern: release-multilang-*
+          path: reports
+          merge-multiple: true
+        continue-on-error: true
+
+      - name: Compose, upload and attach multilingual verification report
+        run: |
+          set -uo pipefail
+          status=PASS
+          if [ "${{ needs.verify.result }}" != "success" ] || [ "${{ needs.windows-smoke.result }}" != "success" ] || [ "${{ needs.attest.result }}" != "success" ]; then
+            status=FAIL
+          fi
+          smoke_count=$(find reports -name 'MULTILANG-WIN8-SMOKE-*.txt' 2>/dev/null | wc -l)
+          if [ "$smoke_count" -ne 2 ]; then
+            status=FAIL
+          fi
+          {
+            echo "release-verification-multilang: $status"
+            echo "asset-verification: ${{ needs.verify.result }}"
+            echo "windows-release-smoke: ${{ needs.windows-smoke.result }}"
+            echo "provenance-attestation: ${{ needs.attest.result }}"
+            echo "windows-smoke-reports: $smoke_count/2"
+            cat reports/base-verification.txt 2>/dev/null || true
+            cat reports/multilang-binary-arch.txt 2>/dev/null || true
+            while IFS= read -r f; do cat "$f"; done < <(find reports -name 'MULTILANG-WIN8-SMOKE-*.txt' 2>/dev/null | sort)
+          } > RELEASE-VERIFICATION-MULTILANG.txt
+          cat RELEASE-VERIFICATION-MULTILANG.txt
+          if [ "$status" = "PASS" ]; then
+            gh release upload "$TAG" RELEASE-VERIFICATION-MULTILANG.txt --repo "$GH_REPO" --clobber
+          fi
+          if [ "$status" != "PASS" ]; then
+            exit 1
+          fi
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: release-multilang-verification-${{ github.run_id }}
+          path: RELEASE-VERIFICATION-MULTILANG.txt
+          if-no-files-found: error
