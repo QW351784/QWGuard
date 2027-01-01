@@ -43,9 +43,6 @@ jobs:
           assert m['version']=='1.4.0'
           assert m['driver']['sha256']=='d5a28f158f065d983ad5967176710c982aceab423734f127e67bc19ef694d884'
           listed={a['name'] for a in m['artifacts']}
-          required={
-            'windows','linux','macos','harmonyos-pc'
-          }
           platforms={(a['platform'],a['arch']) for a in m['artifacts']}
           for need in [('windows','x64'),('windows','arm64'),('linux','x64'),('linux','arm64'),('macos','x64'),('macos','arm64'),('harmonyos-pc','arm64')]:
               assert need in platforms, need
@@ -59,24 +56,194 @@ jobs:
           assert m['signing']['windows_installers'] in ('unsigned-skipped','signed')
           assert m['signing']['driver']=='test-self-signed'
           PY
-          cat > ../RELEASE-VERIFICATION.txt <<EOF
-          release-verification: PASS
+          mkdir -p ../report
+          cp ../sha256-check.txt ../report/
+          cat > ../report/base-verification.txt <<EOF
           tag: $TAG
           commit: ${{ github.sha }}
           checks: sha256sums=ok manifest=ok platforms=windows-x64,aarch64;linux-x64,arm64;macos-x64,arm64;harmonyos-pc-arm64
           signing: windows_installers=unsigned-skipped driver=test-self-signed ev_whql_elam=pending
           note: 资产校验通过；EV/WHQL/ELAM 与真机验收仍需完成，不把测试签名冒充正式签名。
           EOF
-          cat ../RELEASE-VERIFICATION.txt
+          cat ../report/base-verification.txt
 
-      - name: Upload verification artifact and attach report
-        run: |
-          set -euo pipefail
-          gh release upload "$TAG" RELEASE-VERIFICATION.txt --repo "$GH_REPO" --clobber
-          mkdir -p report
-          cp RELEASE-VERIFICATION.txt sha256-check.txt report/
       - uses: actions/upload-artifact@v4
         with:
-          name: release-verification-${{ env.TAG }}
+          name: release-base-${{ github.run_id }}
+          path: report/*
+          if-no-files-found: error
+
+  windows-smoke:
+    needs: verify
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - name: Download published Windows task4 installer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Force dist | Out-Null
+          $ver = $env:TAG.TrimStart("v")
+          $asset = "QWGuard-Setup-task4-$ver.exe"
+          gh release download $env:TAG --repo $env:GH_REPO --pattern $asset --dir dist --clobber
+          $path = Join-Path dist $asset
+          if (-not (Test-Path -LiteralPath $path)) { throw "missing release asset: $asset" }
+          Get-Item -LiteralPath $path | Select-Object Name, Length | Format-Table | Out-String | Write-Host
+
+      - name: Install, verify registry/backend, launch and uninstall cleanup
+        shell: pwsh
+        timeout-minutes: 15
+        run: |
+          $ErrorActionPreference = "Continue"
+          $ver = $env:TAG.TrimStart("v")
+          $asset = "QWGuard-Setup-task4-$ver.exe"
+          $exe = Join-Path ((Resolve-Path dist).Path) $asset
+          $dir = Join-Path $env:RUNNER_TEMP "QWGuardReleaseSmoke"
+          Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+          $p = Start-Process -FilePath $exe -ArgumentList "--silent", "--dir=$dir" -PassThru -NoNewWindow
+          $deadline = (Get-Date).AddMinutes(4)
+          $ok = $false
+          while ((Get-Date) -lt $deadline) {
+            Start-Sleep -Seconds 5
+            if ((Test-Path -LiteralPath (Join-Path $dir "QWGuard.exe")) -and (Test-Path -LiteralPath (Join-Path $dir "render-backend.txt"))) { $ok = $true; break }
+            $setupErr = Join-Path $env:TEMP "qw_setup_error.txt"
+            if (Test-Path -LiteralPath $setupErr) { "setup-error: $(Get-Content -LiteralPath $setupErr -Raw)"; break }
+          }
+          "install-ok=$ok"
+          if (-not $ok) {
+            Get-Process | Where-Object { $_.ProcessName -match 'QWGuard|qw_setup|dxdiag|system_toolbox' } |
+              ForEach-Object { try { $_.Kill() } catch { } }
+            throw "release installer did not finish within 4 minutes"
+          }
+          $uninstKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\QWGuard"
+          if (-not (Test-Path -LiteralPath $uninstKey)) { throw "uninstall registry key missing after release install" }
+          $u = Get-ItemProperty -Path $uninstKey
+          "uninstall-registry=$($u.DisplayName)|$($u.DisplayVersion)"
+          if ($u.DisplayName -ne "QW 安全电脑管家") { throw "unexpected DisplayName: $($u.DisplayName)" }
+          if ($u.DisplayVersion -ne $ver) { throw "unexpected DisplayVersion: $($u.DisplayVersion)" }
+          $uninstTarget = $u.UninstallString.Trim()
+          if ($uninstTarget.StartsWith('"')) {
+            $endQuote = $uninstTarget.IndexOf('"', 1)
+            if ($endQuote -gt 0) { $uninstTarget = $uninstTarget.Substring(1, $endQuote - 1) }
+          } else {
+            $uninstTarget = ($uninstTarget -split ' ')[0]
+          }
+          if (-not (Test-Path -LiteralPath $uninstTarget)) { throw "uninstaller missing: $uninstTarget" }
+          $backend = (Get-Content -LiteralPath (Join-Path $dir "render-backend.txt") -Raw).Trim()
+          "render-backend=$backend"
+          if ($backend -notin @("d3d12", "d3d11")) { throw "invalid render backend: $backend" }
+          $app = Start-Process -FilePath (Join-Path $dir "QWGuard.exe") -WorkingDirectory $dir -PassThru
+          Start-Sleep -Seconds 25
+          if ($app.HasExited) { throw "installed app exited early, code=$($app.ExitCode)" }
+          "app-alive-after-25s=true"
+          try { $app.Kill() } catch { }
+          try { $app.WaitForExit(10000) } catch { }
+          $resultFile = Join-Path $env:TEMP "qw_uninstall_result.txt"
+          Remove-Item -LiteralPath $resultFile -Force -ErrorAction SilentlyContinue
+          $up = Start-Process -FilePath $uninstTarget -ArgumentList "--uninstall", "--silent" -PassThru
+          if (-not $up.WaitForExit(120000)) {
+            try { $up.Kill() } catch { }
+            throw "uninstaller timed out after 120s"
+          }
+          "uninstall-exit=$($up.ExitCode)"
+          if ($up.ExitCode -ne 0) {
+            if (Test-Path -LiteralPath $resultFile) { throw "uninstall failed: $(Get-Content -LiteralPath $resultFile -Raw)" }
+            throw "uninstall failed with exit code $($up.ExitCode)"
+          }
+          $deadline = (Get-Date).AddSeconds(30)
+          while ((Get-Date) -lt $deadline -and (Test-Path -LiteralPath (Join-Path $dir "QWGuard.exe"))) {
+            Start-Sleep -Seconds 2
+          }
+          if (Test-Path -LiteralPath (Join-Path $dir "QWGuard.exe")) { throw "installed app still exists after uninstall" }
+          if (Test-Path -LiteralPath $uninstKey) { throw "uninstall registry key still exists after uninstall" }
+          $runKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
+          $run = Get-ItemProperty -Path $runKey -ErrorAction SilentlyContinue
+          if ($run -and (($run.PSObject.Properties.Name -contains 'QW安全电脑管家') -or ($run.PSObject.Properties.Name -contains 'QWGuard'))) {
+            throw "autostart Run entry still exists after uninstall"
+          }
+          "uninstall-cleanup-ok=true"
+          $sha = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          $lines = @(
+            "windows-release-smoke: PASS",
+            "tag: $($env.TAG)",
+            "asset: $asset",
+            "sha256: $sha",
+            "registry_persisted: OK",
+            "render_backend: $backend",
+            "app_alive_after_25s: true",
+            "uninstall_exit: 0",
+            "uninstall_cleanup: OK"
+          )
+          Set-Content -LiteralPath "WINDOWS-RELEASE-SMOKE.txt" -Value $lines -Encoding utf8
+          Get-Content -LiteralPath "WINDOWS-RELEASE-SMOKE.txt"
+
+      - name: Upload Windows release smoke report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-windows-smoke-${{ github.run_id }}
+          if-no-files-found: error
+          path: |
+            WINDOWS-RELEASE-SMOKE.txt
+            ${{ runner.temp }}/qw_uninstall_result.txt
+            ${{ runner.temp }}/qwguard_cleanup.log
+
+  finalize:
+    needs: [verify, windows-smoke]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - name: Download base verification report
+        if: needs.verify.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: release-base-${{ github.run_id }}
+          path: base
+
+      - name: Download Windows smoke report
+        if: needs.windows-smoke.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: release-windows-smoke-${{ github.run_id }}
+          path: smoke
+
+      - name: Compose, upload and attach verification report
+        run: |
+          set -uo pipefail
+          status=PASS
+          if [ "${{ needs.verify.result }}" != "success" ] || [ "${{ needs.windows-smoke.result }}" != "success" ]; then
+            status=FAIL
+          fi
+          {
+            echo "release-verification: $status"
+            echo "asset-verification: ${{ needs.verify.result }}"
+            echo "windows-release-smoke: ${{ needs.windows-smoke.result }}"
+            cat base/base-verification.txt 2>/dev/null || true
+            cat smoke/WINDOWS-RELEASE-SMOKE.txt 2>/dev/null || true
+          } > RELEASE-VERIFICATION.txt
+          cat RELEASE-VERIFICATION.txt
+          if [ "$status" = "PASS" ]; then
+            gh release upload "$TAG" RELEASE-VERIFICATION.txt --repo "$GH_REPO" --clobber
+          fi
+          mkdir -p report
+          cp RELEASE-VERIFICATION.txt report/
+          cp base/sha256-check.txt report/ 2>/dev/null || true
+          if [ "$status" != "PASS" ]; then
+            exit 1
+          fi
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: release-verification-${{ github.run_id }}
           path: report/*
           if-no-files-found: error
