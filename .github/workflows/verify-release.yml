@@ -169,7 +169,7 @@ jobs:
           $sha = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
           $lines = @(
             "windows-release-smoke: PASS",
-            "tag: $($env.TAG)",
+            "tag: v$ver",
             "asset: $asset",
             "sha256: $sha",
             "registry_persisted: OK",
