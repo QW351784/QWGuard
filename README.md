@@ -8,8 +8,13 @@ Flutter（UI）+ Impeller（渲染）+ Rust（底层 DLL）实现的 Windows 安
 
 ## 两个版本
 
-- **纯 Rust 版（Rust + Flutter）**：沿用既有设计——Rust 核心 + Flutter 界面（Dart/平台 runner），不启用其他语言原生壳；Windows 安装器为 `QWGuard-Setup-1.4.0.exe`。
-- **多编程语言版**：在 Rust 核心基础上按平台选用 WinUI3（C#/.NET）、SwiftUI（Swift）、GTK4（Rust）、ArkTS/ArkUI（HarmonyOS PC）等原生壳，配置见 `platform/profiles.toml`。
+- **纯 Rust 版（Rust + Flutter）**：沿用既有设计——Rust 核心 + Flutter 界面（Dart/平台 runner），不启用其他语言原生壳；Windows 安装器为 `QWGuard-Setup-1.4.0.exe`。平台：Windows 10/11 x64/ARM64、Linux x64/ARM64、macOS x64/ARM64（Flutter 官方只支持 64 位，不含 Win8/32 位/鸿蒙 PC）。
+- **多编程语言版**：在 Rust 核心基础上按平台选用原生壳，配置见 `platform/profiles.toml`。
+  - **Windows 8 / 8.1 / 10 / 11**：`x86 (32 位)` 与 `x64` 使用 **C++ Win32 兼容壳**（`shells/windows-win32`，静态 CRT，不依赖 .NET/WinUI3/Flutter 运行时；默认 GDI 原生控件），安装器 `QWGuard-MultiLang-Win8-x86-Setup-1.4.0.exe` / `QWGuard-MultiLang-Win8-x64-Setup-1.4.0.exe`，另有便携 zip。
+  - **Windows 10/11 x64/ARM64**：C# / .NET 10 WinUI3 壳（`shells/windows-winui3`），保留 D3D12 默认、D3D11 降级。
+  - **Linux x86 (32 位) / x64 / ARM64**：Rust GTK4 原生壳（`shells/linux-gtk4`），提供 tar.gz + deb（x86 为 `i386` 包）。
+  - **macOS x64/ARM64**：Rust + Swift SwiftUI 壳（`shells/macos-swiftui`，macOS 14+）；macOS 无 32 位系统支持。
+  - **HarmonyOS PC ARM64**：Rust 核心 + ArkTS/ArkUI 壳（`shells/harmonyos-pc`），HAP 已随 v1.4.0 发布，未真机验证。
 
 目录：
 - `app/` Flutter 工程（Windows/Linux/macOS 平台目录已生成）

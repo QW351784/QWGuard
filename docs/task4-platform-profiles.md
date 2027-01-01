@@ -1,5 +1,12 @@
 # 第 4 项：多语言、多平台、多 UI 框架选型
 
+## 2027-01-02 多编程语言版 32 位与 Windows 8+ 兼容扩展
+
+- **Windows 兼容档位**：新增 `shells/windows-win32`（C++17 Win32 原生壳，GDI 控件、静态 CRT `/MT`、Rust 核心通过 `GetProcAddress` 动态加载）。`windows-x86-win32`（`x86` 32 位）与 `windows-x64-win32` 打包为 `QWGuard-MultiLang-Win8-{x86,x64}-Setup-1.4.0.exe` 及便携 zip，manifest 声明 Windows 8/8.1/10/11 `supportedOS`，`MinVersion=6.2`；Rust 核心用 `i686-win7-windows-msvc` / `x86_64-pc-windows-msvc` + `build-std` 双路径同步补丁（Win10/11 走动态解析 SRWLOCK，Win8/旧系统走 CRITICAL_SECTION + 信号量），PE 子系统版本 ≤ 6.2，导入表无静态 SRW/CondVar。
+- **Linux 32 位**：`linux-x86-gtk4` 使用 `i686-unknown-linux-gnu`，Ubuntu 24.04 安装 `libgtk-4-dev:i386` + `gcc-multilib`，产出 `QWGuard-MultiLang-Linux-i386-1.4.0.tar.gz` 与 `.deb`（`Architecture: i386`）。
+- **Windows 10/11 64 位档位**：WinUI3（C#/.NET 10）继续覆盖 x64/ARM64，不替代 Win8 兼容档；纯 Rust + Flutter 主版保持 64 位多平台（Flutter Windows 仅 x64/ARM64、不支持 Win8/32 位）。
+- **32 位范围**：Windows x86（Win8+）与 Linux i386；macOS 自 10.15 起无 32 位运行环境，SwiftUI 需 macOS 14+；HarmonyOS PC 当前仅 ARM64。
+
 更新时间：2026-12-19（版本 1.4.0）
 
 1.4.0 核对：`platform/profiles.toml` 全部档位 ready，含 Windows 安装器 `default_renderer = d3d12`、`fallback_renderer = d3d11`；Flutter 档为 Impeller 单渲染（D3D12，不设兜底），WinUI3/GTK4/SwiftUI 档与五语言字典均已就绪。剩余仅真机验收与发布签名。
@@ -28,8 +35,9 @@
 | 平台 | 架构 | 语言 | 应用框架 | UI 框架 | 渲染引擎 | 降级 |
 |---|---|---|---|---|---|---|
 | Windows 10/11 | x64/ARM64 | Rust + C# | .NET 10 | WinUI 3 | D3D12 | D3D11 |
-| Windows 10/11（Flutter 档） | x64 | Rust + Dart | Flutter | Flutter Widgets | Impeller / D3D12 | D3D11 |
-| Linux | x64/ARM64 | Rust | gtk-rs | GTK4 + libadwaita | Vulkan | OpenGL |
+| Windows 10/11（Flutter 档） | x64/ARM64 | Rust + Dart | Flutter | Flutter Widgets | Impeller / D3D12 | D3D11 |
+| Windows 8/8.1/10/11（兼容档） | x86/x64 | Rust + C++ | Win32 | Win32 原生控件 | GDI | 无 |
+| Linux | x86/x64/ARM64 | Rust | gtk-rs | GTK4 + libadwaita | Vulkan | OpenGL |
 | macOS | x64/ARM64 | Rust + Swift | SwiftUI | SwiftUI | Metal | 无 |
 
 说明：第 4 项不是把第 3 项的 Flutter UI 改掉，而是在同一 Rust 核心之上增加平台原生档位；每个平台只选一个默认档，安装包按平台分发。

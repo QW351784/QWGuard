@@ -105,9 +105,9 @@ jobs:
             export CARGO_TARGET_I686_UNKNOWN_LINUX_GNU_LINKER=gcc-m32
           fi
           if [ -n "${{ matrix.rust_target }}" ]; then
-            cargo build --release --locked --target "${{ matrix.rust_target }}"
+            cargo build --release --target "${{ matrix.rust_target }}"
           else
-            cargo build --release --locked
+            cargo build --release
           fi
 
       - name: Stage and verify runtime
