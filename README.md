@@ -6,6 +6,11 @@ Flutter（UI）+ Impeller（渲染）+ Rust（底层 DLL）实现的 Windows 安
 > 已上传 Windows x64 安装器（标准版/task4 版）、Windows ARM64 安装器、Linux amd64/arm64 tar.gz/deb、macOS x64/arm64 zip/dmg、HarmonyOS PC arm64 HAP，并附 `RELEASE-MANIFEST.json`、`SHA256SUMS.txt`、`RELEASE-VERIFICATION.txt` 与签名状态文件；发布校验门禁已通过，且已在 Windows runner 对已发布标准版与 task4 两个安装器实跑安装、注册表落盘、启动存活与卸载清理并 PASS。
 > 本次交付范围已完成（表 1-4、两项已知缺陷修复、v1.4.0 发布与发布验收）；付费 EV/WHQL/ELAM 证书、真实硬件/真机验收、厂商私有云协议样本等条件项已移出本次范围，不计入剩余进度。安装器为 `unsigned-skipped`、驱动为 CI 测试签名的事实保留说明。
 
+## 两个版本
+
+- **多语言 GUI 版**：Rust 核心 + Flutter/Dart 界面 + 平台 runner/原生壳，安装器为 `QWGuard-Setup-1.4.0.exe`。
+- **纯 Rust 版**：单文件 `QWGuardPure`，只依赖 Rust 标准库与 Rust 核心 crate，不依赖 Flutter/Dart、C++ runner、C# 或 ArkTS；支持 `info / scan / clean / processes / network / security / kernel` 与交互菜单，内建简体中文、繁體中文、English、日本語、한국어五语界面。构建命令：`cargo build --release --bin qwguard_pure --manifest-path native/Cargo.toml`。
+
 目录：
 - `app/` Flutter 工程（Windows/Linux/macOS 平台目录已生成）
 - `native/` Rust 底层（已编译验证，导出 7 个 FFI 函数）

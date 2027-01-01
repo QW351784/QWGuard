@@ -134,11 +134,24 @@ jobs:
           $dumpbin = Get-ChildItem "${env:ProgramFiles}\Microsoft Visual Studio" -Recurse -Filter dumpbin.exe -ErrorAction SilentlyContinue | Select-Object -First 1
           if (-not $dumpbin) { throw 'dumpbin.exe not found' }
           $bad = 0
-          foreach ($f in @('native\target\x86_64-win7-windows-msvc\release\toolkit_native.dll', 'native\target\x86_64-win7-windows-msvc\release\qw_setup.exe')) {
+          foreach ($f in @('native\target\x86_64-win7-windows-msvc\release\toolkit_native.dll', 'native\target\x86_64-win7-windows-msvc\release\qw_setup.exe', 'native\target\x86_64-win7-windows-msvc\release\qwguard_pure.exe')) {
             $hit = & $dumpbin.FullName /imports $f | Select-String -Pattern 'AcquireSRWLock|ReleaseSRWLock|TryAcquireSRWLock|SleepConditionVariable|WakeConditionVariable|WakeAllConditionVariable|InitializeConditionVariable'
             if ($hit) { Write-Host "FAIL: $f"; $hit; $bad = 1 } else { Write-Host "OK: $f 无双路径上游静态导入" }
           }
           if ($bad) { throw 'static SRW/CondVar import found' }
+
+      - name: Stage pure Rust edition
+        shell: pwsh
+        run: |
+          $pure = 'native\target\x86_64-win7-windows-msvc\release\qwguard_pure.exe'
+          if (-not (Test-Path $pure)) { throw 'missing pure Rust executable' }
+          New-Item -ItemType Directory -Force pure-rust | Out-Null
+          $dst = 'pure-rust\QWGuardPure-windows-x64.exe'
+          Copy-Item $pure $dst -Force
+          $h = (Get-FileHash $dst -Algorithm SHA256).Hash.ToLower()
+          "$h  QWGuardPure-windows-x64.exe" | Set-Content pure-rust\SHA256SUMS.txt -Encoding ascii
+          Get-ChildItem pure-rust | Select-Object Name, Length
+          Get-Content pure-rust\SHA256SUMS.txt
 
       - name: Scaffold Windows runner
         working-directory: app
@@ -279,3 +292,12 @@ jobs:
             SHA256SUMS.txt
             windows-signing-mode.txt
           if-no-files-found: warn
+
+      - name: Upload pure Rust edition
+        uses: actions/upload-artifact@v4
+        with:
+          name: QWGuard-Pure-Rust-windows-x64
+          path: |
+            pure-rust/QWGuardPure-windows-x64.exe
+            pure-rust/SHA256SUMS.txt
+          if-no-files-found: error
