@@ -111,7 +111,7 @@ jobs:
               "installer: QWGuard-MultiLang-Win8-$arch-Setup-1.4.0.exe",
               "self-check: core_ok=1 arch=$arch windows_min=8"
             ) | Set-Content "MULTILANG-WIN8-SMOKE-$arch.txt"
-            Write-Host "MULTILANG-WIN8-SMOKE-$arch: PASS"
+            Write-Host "MULTILANG-WIN8-SMOKE-${arch}: PASS"
           }
 
       - name: Upload Windows smoke reports
