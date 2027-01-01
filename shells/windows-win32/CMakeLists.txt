@@ -31,4 +31,6 @@ target_link_libraries(QWGuard.Win32 PRIVATE comctl32 shell32 gdi32 user32)
 # 不依赖 VC++ 运行库 DLL（/MT 静态链接），Windows 8 干净系统也可直接运行。
 set_target_properties(QWGuard.Win32 PROPERTIES
   OUTPUT_NAME "QWGuard.Win32"
+  LINK_FLAGS "/MANIFEST:NO"
+  VS_GLOBAL_GenerateManifest "false"
 )
