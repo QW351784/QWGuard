@@ -23,6 +23,8 @@ jobs:
       GH_REPO: ${{ github.repository }}
       TAG: ${{ github.event.release.tag_name || inputs.tag }}
     steps:
+      - uses: actions/checkout@v4
+
       - name: Download release assets
         run: |
           set -euo pipefail
@@ -65,6 +67,12 @@ jobs:
           note: 资产校验通过；EV/WHQL/ELAM 与真机验收仍需完成，不把测试签名冒充正式签名。
           EOF
           cat ../report/base-verification.txt
+
+      - name: Verify release binary architectures
+        run: |
+          set -euo pipefail
+          python3 tools/verify_release_binaries.py dist | tee report/binary-arch.txt
+          echo 'binary_arch: ok' >> report/base-verification.txt
 
       - uses: actions/upload-artifact@v4
         with:
@@ -170,6 +178,7 @@ jobs:
           mkdir -p report
           cp RELEASE-VERIFICATION.txt report/
           cp base/sha256-check.txt report/ 2>/dev/null || true
+          cp base/binary-arch.txt report/ 2>/dev/null || true
           if [ "$status" != "PASS" ]; then
             exit 1
           fi
