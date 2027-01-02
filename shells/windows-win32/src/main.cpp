@@ -206,13 +206,15 @@ void SetStatus(int id, const std::wstring& text) {
     if (h) SetWindowTextW(h, text.c_str());
 }
 
+BOOL CALLBACK EnumChildCollect(HWND child, LPARAM lparam) {
+    reinterpret_cast<std::vector<HWND>*>(lparam)->push_back(child);
+    return TRUE;
+}
+
 void DestroyContentChildren() {
     if (!g_content) return;
     std::vector<HWND> children;
-    EnumChildWindows(g_content, [](HWND child, LPARAM lparam) -> BOOL {
-        reinterpret_cast<std::vector<HWND>*>(lparam)->push_back(child);
-        return TRUE;
-    }, reinterpret_cast<LPARAM>(&children));
+    EnumChildWindows(g_content, EnumChildCollect, reinterpret_cast<LPARAM>(&children));
     for (HWND child : children) DestroyWindow(child);
 }
 

@@ -246,7 +246,7 @@ jobs:
           cp build-xp/QWGuard.Win32.exe "$stage/"
           cp shells/shared/i18n.json "$stage/"
           cp shells/windows-win32/README.md "$stage/README-win32.md"
-          ${{ matrix.prefix }}-g++ -std=c++17 -O2 -Wall -DUNICODE -D_UNICODE -DWIN32_LEAN_AND_MEAN \
+          ${{ matrix.prefix }}-g++-win32 -std=c++17 -O2 -Wall -DUNICODE -D_UNICODE -DWIN32_LEAN_AND_MEAN \
             -D_WIN32_WINNT=${{ matrix.winver }} -DWINVER=${{ matrix.winver }} \
             -shared -o "$stage/toolkit_native.dll" \
             shells/windows-win32/legacy_core/legacy_core.cpp \
