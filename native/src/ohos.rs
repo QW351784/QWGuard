@@ -705,6 +705,7 @@ mod tests {
 
     #[test]
     fn state_dir_uses_sandbox_override_and_validates_input() {
+        let _state_guard = crate::STATE_DIR_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let bad = parse(&invoke("set_state_dir", Some("{\"path\":\"relative\"}")));
         assert_eq!(bad["success"], false);
         let root = parse(&invoke("set_state_dir", Some("{\"path\":\"/\"}")));
