@@ -70,6 +70,7 @@ if(MINGW)
   )
   target_link_options(QWGuard.Win32 PRIVATE
     -municode -static -static-libgcc -static-libstdc++
+    -Wl,--allow-multiple-definition
     -Wl,--subsystem,windows:${QWGUARD_SUBSYSTEM}
   )
 elseif(MSVC)
