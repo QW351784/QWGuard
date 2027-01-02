@@ -8501,6 +8501,34 @@ Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.DeviceName} |
           PageTitle(
             title: I18n.t('tools'),
             subtitle: I18n.t('系统小工具按需接入，全部带 QW 前缀'),
+            trailing: Padding(
+              padding: const EdgeInsets.only(left: 12),
+              child: LiquidGlass(
+                radius: 18,
+                forceGlass: true,
+                blur: false,
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                onTap: () => showPluginCenter(context),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.extension_rounded,
+                      size: 16,
+                      color: Color(0xFF2F7BFF),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      I18n.t('pluginBtn'),
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           ),
           const SizedBox(height: 14),
           Container(
@@ -10644,6 +10672,19 @@ class _SettingsPageState extends State<SettingsPage> {
                     ),
                   ),
                 ),
+                _section(I18n.t('configDataSection')),
+                _actionRow(
+                  Icons.enhanced_encryption_rounded,
+                  I18n.t('configExportTitle'),
+                  I18n.t('configExportSub'),
+                  _exportConfigDialog,
+                ),
+                _actionRow(
+                  Icons.settings_backup_restore_rounded,
+                  I18n.t('configImportTitle'),
+                  I18n.t('configImportSub'),
+                  _importConfigDialog,
+                ),
                 _section(I18n.t('作者与项目')),
                 _authorRow(),
                 const SizedBox(height: 30),
@@ -10652,6 +10693,41 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         ],
       ),
+    );
+  }
+
+  Future<void> _exportConfigDialog() async {
+    final r = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (_) => const _ConfigExportDialog(),
+    );
+    if (r == null || !mounted) return;
+    final d = (r['data'] as Map?)?.cast<String, dynamic>() ?? {};
+    _alert(
+      context,
+      I18n.t('导出成功'),
+      '${I18n.t('configExportOkPrefix')}${d['path'] ?? ''}\n'
+      '${I18n.ts('configExportOkSummary', {
+        'n': '${d['file_count'] ?? 0}',
+        'b': _prettyBytes((d['bytes'] as num?) ?? 0),
+      })}',
+    );
+  }
+
+  Future<void> _importConfigDialog() async {
+    final r = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (_) => const _ConfigImportDialog(),
+    );
+    if (r == null || !mounted) return;
+    final d = (r['data'] as Map?)?.cast<String, dynamic>() ?? {};
+    _alert(
+      context,
+      I18n.t('configImportDoneTitle'),
+      I18n.ts('configImportDoneBody', {
+        'n': '${d['restored'] ?? 0}',
+        'b': _prettyBytes((d['bytes'] as num?) ?? 0),
+      }),
     );
   }
 
@@ -11810,6 +11886,938 @@ class _DeadPixelTestPageState extends State<_DeadPixelTestPage> {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+// ===================== 配置加密导出 / 导入（.qwbk） =====================
+
+const _configSections = <String>[
+  'settings',
+  'security',
+  'quarantine',
+  'rules',
+  'backups',
+  'other',
+];
+
+String _configSectionLabel(String key) {
+  switch (key) {
+    case 'settings':
+      return I18n.t('configSection_settings');
+    case 'security':
+      return I18n.t('configSection_security');
+    case 'quarantine':
+      return I18n.t('configSection_quarantine');
+    case 'rules':
+      return I18n.t('configSection_rules');
+    case 'backups':
+      return I18n.t('configSection_backups');
+    default:
+      return I18n.t('configSection_other');
+  }
+}
+
+String _prettyBytes(num b) {
+  final v = b.toDouble();
+  if (v < 1024) return '${v.toStringAsFixed(0)} B';
+  if (v < 1024 * 1024) return '${(v / 1024).toStringAsFixed(1)} KB';
+  if (v < 1024 * 1024 * 1024) {
+    return '${(v / 1024 / 1024).toStringAsFixed(1)} MB';
+  }
+  return '${(v / 1024 / 1024 / 1024).toStringAsFixed(2)} GB';
+}
+
+String _defaultBackupPath() {
+  final home =
+      Platform.environment['USERPROFILE'] ??
+      Platform.environment['HOME'] ??
+      Directory.current.path;
+  final n = DateTime.now();
+  String p2(int v) => v.toString().padLeft(2, '0');
+  final name =
+      'QWGuard-config-${n.year}${p2(n.month)}${p2(n.day)}-${p2(n.hour)}${p2(n.minute)}.qwbk';
+  return '$home${Platform.pathSeparator}$name';
+}
+
+Future<Map<String, dynamic>> _collectFlutterPrefs() async {
+  final sp = await SharedPreferences.getInstance();
+  final out = <String, dynamic>{};
+  for (final k in sp.getKeys()) {
+    final v = sp.get(k);
+    if (v is String || v is num || v is bool || v is List<String>) {
+      out[k] = v;
+    }
+  }
+  return out;
+}
+
+Future<void> _applyFlutterPrefs(dynamic rawPrefs) async {
+  if (rawPrefs is! Map) return;
+  final sp = await SharedPreferences.getInstance();
+  for (final e in rawPrefs.entries) {
+    final k = e.key.toString();
+    final v = e.value;
+    if (v is bool) {
+      await sp.setBool(k, v);
+    } else if (v is int) {
+      await sp.setInt(k, v);
+    } else if (v is double) {
+      await sp.setDouble(k, v);
+    } else if (v is String) {
+      await sp.setString(k, v);
+    } else if (v is List) {
+      await sp.setStringList(k, v.map((x) => x.toString()).toList());
+    }
+  }
+}
+
+class _ConfigExportDialog extends StatefulWidget {
+  const _ConfigExportDialog();
+
+  @override
+  State<_ConfigExportDialog> createState() => _ConfigExportDialogState();
+}
+
+class _ConfigExportDialogState extends State<_ConfigExportDialog> {
+  late final TextEditingController _path;
+  final _pwd = TextEditingController();
+  final _pwd2 = TextEditingController();
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _path = TextEditingController(text: _defaultBackupPath());
+  }
+
+  @override
+  void dispose() {
+    _path.dispose();
+    _pwd.dispose();
+    _pwd2.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (_busy) return;
+    final path = _path.text.trim();
+    final pwd = _pwd.text;
+    if (path.isEmpty) {
+      setState(() => _error = I18n.t('请选择备份保存路径'));
+      return;
+    }
+    if (pwd.length < 6) {
+      setState(() => _error = I18n.t('备份密码至少 6 位'));
+      return;
+    }
+    if (pwd != _pwd2.text) {
+      setState(() => _error = I18n.t('两次输入的密码不一致'));
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final prefs = await _collectFlutterPrefs();
+      final r = Api.configBackupExport(path, pwd, prefs);
+      if (!mounted) return;
+      if (r['success'] == true) {
+        Navigator.of(context).pop(r);
+      } else {
+        setState(() {
+          _busy = false;
+          _error = '${r['message'] ?? I18n.t('导出失败')}';
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = '$e';
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return QDialog(
+      icon: Icons.enhanced_encryption_rounded,
+      title: I18n.t('configExportDialogTitle'),
+      body: I18n.t('configExportDialogBody'),
+      okText: I18n.t('configExportBtn'),
+      cancelText: I18n.t('取消'),
+      onOk: _submit,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: _path,
+            decoration: InputDecoration(
+              labelText: I18n.t('configExportPathHint'),
+              isDense: true,
+            ),
+            style: const TextStyle(fontSize: 12.5),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _pwd,
+            obscureText: true,
+            decoration: InputDecoration(
+              labelText: I18n.t('configExportPwdHint'),
+              isDense: true,
+            ),
+            style: const TextStyle(fontSize: 12.5),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _pwd2,
+            obscureText: true,
+            decoration: InputDecoration(
+              labelText: I18n.t('configExportPwdConfirm'),
+              isDense: true,
+            ),
+            style: const TextStyle(fontSize: 12.5),
+            onSubmitted: (_) => _submit(),
+          ),
+          if (_busy)
+            const Padding(
+              padding: EdgeInsets.only(top: 12),
+              child: LinearProgressIndicator(minHeight: 2),
+            ),
+          if (_error != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Text(
+                _error!,
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  color: Color(0xFFFF453A),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ConfigImportDialog extends StatefulWidget {
+  const _ConfigImportDialog();
+
+  @override
+  State<_ConfigImportDialog> createState() => _ConfigImportDialogState();
+}
+
+class _ConfigImportDialogState extends State<_ConfigImportDialog> {
+  final _path = TextEditingController();
+  final _pwd = TextEditingController();
+  Map<String, dynamic>? _meta;
+  final Set<String> _selected = <String>{};
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _path.dispose();
+    _pwd.dispose();
+    super.dispose();
+  }
+
+  Future<void> _inspect() async {
+    if (_busy) return;
+    final path = _path.text.trim();
+    final pwd = _pwd.text;
+    if (path.isEmpty || pwd.isEmpty) {
+      setState(() => _error = I18n.t('请填写备份路径和密码'));
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final r = Api.configBackupInspect(path, pwd);
+      if (!mounted) return;
+      if (r['success'] == true) {
+        final d = (r['data'] as Map?)?.cast<String, dynamic>() ?? {};
+        final sections = (d['sections'] as List?) ?? const [];
+        final sel = <String>{};
+        for (final s in sections) {
+          if (s is Map && ((s['count'] as num?) ?? 0) > 0) {
+            final k = '${s['key']}';
+            if (_configSections.contains(k)) sel.add(k);
+          }
+        }
+        setState(() {
+          _busy = false;
+          _meta = d;
+          _selected
+            ..clear()
+            ..addAll(sel);
+        });
+      } else {
+        setState(() {
+          _busy = false;
+          _error = '${r['message'] ?? I18n.t('备份校验失败')}';
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = '$e';
+        });
+      }
+    }
+  }
+
+  Future<void> _import() async {
+    if (_busy) return;
+    if (_selected.isEmpty) {
+      setState(() => _error = I18n.t('configImportNoSection'));
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final r = Api.configBackupImport(
+        _path.text.trim(),
+        _pwd.text,
+        _selected.toList(),
+      );
+      if (!mounted) return;
+      if (r['success'] == true) {
+        final d = (r['data'] as Map?)?.cast<String, dynamic>() ?? {};
+        await _applyFlutterPrefs(d['prefs']);
+        if (mounted) Navigator.of(context).pop(r);
+      } else {
+        setState(() {
+          _busy = false;
+          _error = '${r['message'] ?? I18n.t('导入失败')}';
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = '$e';
+        });
+      }
+    }
+  }
+
+  Widget _fields() {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        TextField(
+          controller: _path,
+          decoration: InputDecoration(
+            labelText: I18n.t('configImportPickPath'),
+            isDense: true,
+          ),
+          style: const TextStyle(fontSize: 12.5),
+        ),
+        const SizedBox(height: 10),
+        TextField(
+          controller: _pwd,
+          obscureText: true,
+          decoration: InputDecoration(
+            labelText: I18n.t('configExportPwdHint'),
+            isDense: true,
+          ),
+          style: const TextStyle(fontSize: 12.5),
+          onSubmitted: (_) => _inspect(),
+        ),
+      ],
+    );
+  }
+
+  Widget _picker() {
+    final meta = _meta ?? const <String, dynamic>{};
+    final sections = (meta['sections'] as List?) ?? const [];
+    final byKey = <String, Map>{
+      for (final s in sections)
+        if (s is Map) '${s['key']}': s,
+    };
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          I18n.ts('configImportPickBody', {
+            'v': '${meta['app_version'] ?? '?'}',
+            'n': '${meta['file_count'] ?? 0}',
+            'b': _prettyBytes((meta['total_bytes'] as num?) ?? 0),
+          }),
+          style: const TextStyle(fontSize: 11.5),
+        ),
+        const SizedBox(height: 8),
+        for (final key in _configSections)
+          Builder(
+            builder: (_) {
+              final info = byKey[key];
+              final count = (info?['count'] as num?)?.toInt() ?? 0;
+              if (count <= 0) return const SizedBox.shrink();
+              final bytes = (info?['bytes'] as num?) ?? 0;
+              return CheckboxListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                visualDensity: VisualDensity.compact,
+                controlAffinity: ListTileControlAffinity.leading,
+                value: _selected.contains(key),
+                title: Text(
+                  '${_configSectionLabel(key)} ($count)',
+                  style: const TextStyle(fontSize: 12.5),
+                ),
+                subtitle: Text(
+                  _prettyBytes(bytes),
+                  style: const TextStyle(fontSize: 10.5),
+                ),
+                onChanged: _busy
+                    ? null
+                    : (v) => setState(() {
+                        if (v == true) {
+                          _selected.add(key);
+                        } else {
+                          _selected.remove(key);
+                        }
+                      }),
+              );
+            },
+          ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final inspecting = _meta == null;
+    return QDialog(
+      icon: inspecting
+          ? Icons.lock_open_rounded
+          : Icons.fact_check_rounded,
+      title: inspecting
+          ? I18n.t('configImportDialogTitle')
+          : I18n.t('configImportPickTitle'),
+      body: inspecting
+          ? I18n.t('configImportDialogBody')
+          : '',
+      okText: inspecting
+          ? I18n.t('configImportVerify')
+          : I18n.t('configImportBtn'),
+      cancelText: I18n.t('取消'),
+      onOk: inspecting ? _inspect : _import,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (inspecting) _fields() else _picker(),
+          if (_busy)
+            const Padding(
+              padding: EdgeInsets.only(top: 12),
+              child: LinearProgressIndicator(minHeight: 2),
+            ),
+          if (_error != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Text(
+                _error!,
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  color: Color(0xFFFF453A),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+// ===================== QW 插件中心 =====================
+
+Future<void> showPluginCenter(BuildContext context) {
+  return showDialog<void>(
+    context: context,
+    builder: (_) => const _PluginCenterDialog(),
+  );
+}
+
+Future<Map<String, dynamic>?> showPluginImportDialog(BuildContext context) {
+  return showDialog<Map<String, dynamic>>(
+    context: context,
+    builder: (_) => const _PluginImportDialog(),
+  );
+}
+
+class _PluginImportDialog extends StatefulWidget {
+  const _PluginImportDialog();
+
+  @override
+  State<_PluginImportDialog> createState() => _PluginImportDialogState();
+}
+
+class _PluginImportDialogState extends State<_PluginImportDialog> {
+  final _path = TextEditingController();
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _path.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (_busy) return;
+    final path = _path.text.trim();
+    if (path.isEmpty) {
+      setState(() => _error = I18n.t('请选择插件包路径'));
+      return;
+    }
+    if (!await strictAuth(context, I18n.t('安装插件'))) return;
+    if (!mounted) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final r = Api.pluginsInstall(path);
+      if (!mounted) return;
+      if (r['success'] == true) {
+        Navigator.of(context).pop(r);
+      } else {
+        setState(() {
+          _busy = false;
+          _error = '${r['message'] ?? I18n.t('插件安装失败')}';
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = '$e';
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return QDialog(
+      icon: Icons.extension_rounded,
+      title: I18n.t('pluginImportTitle'),
+      body: I18n.t('pluginImportBody'),
+      okText: I18n.t('pluginInstallBtn'),
+      cancelText: I18n.t('取消'),
+      onOk: _submit,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: _path,
+            decoration: InputDecoration(
+              labelText: I18n.t('pluginImportPathHint'),
+              isDense: true,
+            ),
+            style: const TextStyle(fontSize: 12.5),
+            onSubmitted: (_) => _submit(),
+          ),
+          if (_busy)
+            const Padding(
+              padding: EdgeInsets.only(top: 12),
+              child: LinearProgressIndicator(minHeight: 2),
+            ),
+          if (_error != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Text(
+                _error!,
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  color: Color(0xFFFF453A),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PluginCenterDialog extends StatefulWidget {
+  const _PluginCenterDialog();
+
+  @override
+  State<_PluginCenterDialog> createState() => _PluginCenterDialogState();
+}
+
+class _PluginCenterDialogState extends State<_PluginCenterDialog> {
+  List<Map<String, dynamic>> _plugins = const [];
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    if (mounted) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
+    try {
+      final r = Api.pluginsList();
+      if (!mounted) return;
+      if (r['success'] == true) {
+        final d = (r['data'] as Map?)?.cast<String, dynamic>() ?? {};
+        final raw = (d['plugins'] as List?) ?? const [];
+        setState(() {
+          _loading = false;
+          _plugins = raw
+              .whereType<Map>()
+              .map((e) => e.cast<String, dynamic>())
+              .toList();
+        });
+      } else {
+        setState(() {
+          _loading = false;
+          _error = '${r['message'] ?? I18n.t('读取失败')}';
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _error = '$e';
+        });
+      }
+    }
+  }
+
+  Future<void> _import() async {
+    final r = await showPluginImportDialog(context);
+    if (r == null || !mounted) return;
+    final d = (r['data'] as Map?)?.cast<String, dynamic>() ?? {};
+    final p = (d['plugin'] as Map?)?.cast<String, dynamic>() ?? {};
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '${I18n.t('pluginInstallDone')}: ${p['name'] ?? ''} v${p['version'] ?? ''}',
+          ),
+        ),
+      );
+    }
+    await _load();
+  }
+
+  Future<void> _uninstall(Map<String, dynamic> p) async {
+    final name = '${p['name'] ?? p['id'] ?? ''}';
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => QDialog(
+        icon: Icons.delete_outline_rounded,
+        title: I18n.t('pluginUninstall'),
+        body: I18n.ts('pluginUninstallConfirm', {'name': name}),
+        okText: I18n.t('pluginUninstall'),
+        cancelText: I18n.t('取消'),
+      ),
+    );
+    if (ok != true || !mounted) return;
+    if (!await strictAuth(context, I18n.t('pluginUninstall'))) return;
+    final r = Api.pluginsUninstall('${p['id'] ?? ''}');
+    if (!mounted) return;
+    if (r['success'] == true) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(r['message']?.toString() ?? I18n.t('pluginUninstallDone'))),
+      );
+      await _load();
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('${r['message'] ?? I18n.t('卸载失败')}')),
+      );
+    }
+  }
+
+  Widget _pluginCard(Map<String, dynamic> p) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final name = '${p['name'] ?? p['id'] ?? ''}';
+    final version = '${p['version'] ?? ''}';
+    final desc = '${p['description'] ?? ''}'.trim();
+    final author = '${p['author'] ?? ''}'.trim();
+    final id = '${p['id'] ?? ''}'.trim();
+    final minApp = '${p['min_app_version'] ?? ''}'.trim();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: LiquidGlass(
+        radius: 20,
+        blur: false,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(12),
+                color: const Color(0xFF2F7BFF).withOpacity(isDark ? 0.22 : 0.12),
+              ),
+              child: const Icon(
+                Icons.extension_rounded,
+                size: 19,
+                color: Color(0xFF2F7BFF),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(999),
+                          color: const Color(0xFF2F7BFF).withOpacity(0.14),
+                        ),
+                        child: Text(
+                          I18n.ts('pluginVersion', {'v': version}),
+                          style: const TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFF2F7BFF),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (desc.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        desc,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: isDark
+                              ? Colors.white.withOpacity(0.72)
+                              : Colors.black.withOpacity(0.68),
+                        ),
+                      ),
+                    ),
+                  const SizedBox(height: 5),
+                  Text(
+                    [
+                      if (id.isNotEmpty) id,
+                      if (minApp.isNotEmpty)
+                        I18n.ts('pluginMinApp', {'v': minApp}),
+                      if (author.isNotEmpty)
+                        I18n.ts('pluginByAuthor', {'a': author}),
+                    ].join(' · '),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      color: isDark ? Colors.white38 : Colors.black45,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 4),
+            IconButton(
+              tooltip: I18n.t('pluginUninstall'),
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.delete_outline_rounded, size: 18),
+              onPressed: () => _uninstall(p),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _header() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Row(
+      children: [
+        const Icon(
+          Icons.extension_rounded,
+          size: 22,
+          color: Color(0xFF2F7BFF),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(
+            I18n.t('pluginCenterTitle'),
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+          ),
+        ),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(999),
+            color: (isDark ? Colors.white : Colors.black).withOpacity(0.07),
+          ),
+          child: Text(
+            I18n.ts('pluginInstalledCount', {'n': '${_plugins.length}'}),
+            style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
+          ),
+        ),
+        const SizedBox(width: 4),
+        IconButton(
+          visualDensity: VisualDensity.compact,
+          icon: const Icon(Icons.close_rounded, size: 20),
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+      ],
+    );
+  }
+
+  Widget _body() {
+    if (_loading) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(
+              width: 22,
+              height: 22,
+              child: CircularProgressIndicator(strokeWidth: 2.2),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              I18n.t('pluginLoading'),
+              style: const TextStyle(fontSize: 11.5),
+            ),
+          ],
+        ),
+      );
+    }
+    if (_error != null) {
+      return Center(
+        child: Text(
+          _error!,
+          style: const TextStyle(fontSize: 12, color: Color(0xFFFF453A)),
+        ),
+      );
+    }
+    if (_plugins.isEmpty) {
+      final isDark = Theme.of(context).brightness == Brightness.dark;
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.extension_off_rounded,
+              size: 34,
+              color: isDark ? Colors.white24 : Colors.black26,
+            ),
+            const SizedBox(height: 10),
+            Text(
+              I18n.t('pluginInstalledEmpty'),
+              style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              I18n.t('pluginInstalledEmptyHint'),
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 11.5,
+                color: isDark ? Colors.white38 : Colors.black45,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+    return ListView(
+      padding: const EdgeInsets.only(top: 2),
+      children: [for (final p in _plugins) _pluginCard(p)],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 620, maxHeight: 640),
+        child: LiquidGlass(
+          radius: 26,
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _header(),
+              const SizedBox(height: 12),
+              Center(
+                child: LiquidGlass(
+                  radius: 18,
+                  forceGlass: true,
+                  blur: false,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 10,
+                  ),
+                  onTap: _import,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.add_box_rounded,
+                        size: 17,
+                        color: Color(0xFF2F7BFF),
+                      ),
+                      const SizedBox(width: 7),
+                      Text(
+                        I18n.t('pluginImport'),
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Expanded(child: _body()),
+            ],
+          ),
         ),
       ),
     );

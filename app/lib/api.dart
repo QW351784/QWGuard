@@ -499,4 +499,50 @@ class Api {
       return {'success': false, 'message': e.toString()};
     }
   }
+
+  // ---- 加密配置备份/导入 ----
+  static Map<String, dynamic> configBackupExport(
+    String path,
+    String password,
+    Map<String, dynamic> prefs,
+  ) => _one(
+    'config_backup_export',
+    jsonEncode({'path': path, 'password': password, 'prefs': prefs}),
+    cap: 65536,
+  );
+
+  static Map<String, dynamic> configBackupInspect(
+    String path,
+    String password,
+  ) => _one(
+    'config_backup_inspect',
+    jsonEncode({'path': path, 'password': password}),
+    cap: 65536,
+  );
+
+  static Map<String, dynamic> configBackupImport(
+    String path,
+    String password,
+    List<String> sections,
+  ) => _one(
+    'config_backup_import',
+    jsonEncode({'path': path, 'password': password, 'sections': sections}),
+    cap: 131072,
+  );
+
+  // ---- QW 插件 ----
+  static Map<String, dynamic> pluginsList() =>
+      _buf('plugins_list', cap: 65536);
+
+  static Map<String, dynamic> pluginsInstall(String path) => _one(
+    'plugins_install',
+    jsonEncode({'path': path}),
+    cap: 32768,
+  );
+
+  static Map<String, dynamic> pluginsUninstall(String id) => _one(
+    'plugins_uninstall',
+    jsonEncode({'id': id}),
+    cap: 4096,
+  );
 }
