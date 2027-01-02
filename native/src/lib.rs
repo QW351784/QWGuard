@@ -4526,6 +4526,12 @@ fn rt_loop() {
                     }
                 }
             }
+            if let Some(hit) = crate::pyas_update::match_process(&exe, &cmdline) {
+                let pts = if hit.kill || hit.priority >= 150 { 9u32 } else { 6u32 };
+                score += pts;
+                category = "驱动规则".to_string();
+                detail = format!("{exe} | 命中 {} (Code {})", hit.name, hit.code);
+            }
             if score > 0 {
                 let mut killed = false;
                 if RT_BLOCK.load(Ordering::Relaxed) && score >= 6 && cfg!(windows) {

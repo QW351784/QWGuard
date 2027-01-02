@@ -51,6 +51,10 @@
 #define QWGUARD_EDITION_TEXT L"Windows XP 兼容版"
 #define QWGUARD_EDITION_SHORT L"Windows XP+"
 #define QWGUARD_WINDOWS_MIN_TEXT L"windows_min=5.1"
+#elif defined(QWGUARD_TARGET_VISTA)
+#define QWGUARD_EDITION_TEXT L"Windows Vista 兼容版"
+#define QWGUARD_EDITION_SHORT L"Windows Vista+"
+#define QWGUARD_WINDOWS_MIN_TEXT L"windows_min=6.0"
 #elif defined(QWGUARD_TARGET_WIN7)
 #define QWGUARD_EDITION_TEXT L"Windows 7 兼容版"
 #define QWGUARD_EDITION_SHORT L"Windows 7+"

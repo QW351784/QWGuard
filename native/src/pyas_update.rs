@@ -6,13 +6,15 @@
 //! - 两份 YARA 经 YARA-X 试编译通过后进入 `rules/yara_custom/` 并热重载；
 //! - 驱动规则 JSON 规范化后保存到 `rules/pyas_driver_rules.json`；
 //! - ONNX 模型与特征表保存到 `rules/pyas_model/` 并记录 SHA-256/大小；
-//! - 生成 `rules/pyas_import.json` 清单，供状态查询与审计取证。
+//! - 生成 `rules/pyas_import.json` 清单，供状态查询与审计取证；
+//! - 实时进程监控按 `DynamicRules` 的 Process/Execute 规则匹配新进程并产出命中事件。
 
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::ffi::c_char;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
 
 fn rules_dir() -> PathBuf {
     crate::ext::cfg_dir().join("rules")
@@ -298,6 +300,221 @@ pub extern "C" fn pyas_import_status(buf: *mut u8, len: usize) -> i32 {
     })
 }
 
+
+// ================= 驱动规则（DynamicRules）用户态匹配 =================
+
+/// 命中的驱动防护规则摘要。
+#[derive(Clone, Debug)]
+pub struct ProcessRuleHit {
+    pub name: String,
+    pub code: i64,
+    pub priority: i64,
+    pub kill: bool,
+}
+
+#[derive(Clone, Debug, Default)]
+struct DriverRule {
+    name: String,
+    code: i64,
+    category: String,
+    kill: bool,
+    priority: i64,
+    initiator: Vec<String>,
+    initiator_exclude: Vec<String>,
+    target: Vec<String>,
+    target_exclude: Vec<String>,
+    command_line: Vec<String>,
+    operations: Vec<String>,
+}
+
+fn str_vec(v: &Value, key: &str) -> Vec<String> {
+    v.get(key)
+        .and_then(|x| x.as_array())
+        .map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect())
+        .unwrap_or_default()
+}
+
+fn parse_driver_rules(v: &Value) -> Vec<DriverRule> {
+    let arr = v.get("DynamicRules").and_then(|x| x.as_array()).cloned().unwrap_or_default();
+    arr.iter()
+        .map(|r| DriverRule {
+            name: r.get("Name").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+            code: r.get("Code").and_then(|x| x.as_i64()).unwrap_or(0),
+            category: r.get("Category").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+            kill: r.get("Kill").and_then(|x| x.as_bool()).unwrap_or(false),
+            priority: r.get("Priority").and_then(|x| x.as_i64()).unwrap_or(0),
+            initiator: str_vec(r, "Initiator"),
+            initiator_exclude: str_vec(r, "InitiatorExclude"),
+            target: str_vec(r, "Target"),
+            target_exclude: str_vec(r, "TargetExclude"),
+            command_line: str_vec(r, "CommandLine"),
+            operations: str_vec(r, "Operations"),
+        })
+        .collect()
+}
+
+fn glob_match(pattern: &str, text: &str) -> bool {
+    let p = pattern.as_bytes();
+    let t = text.as_bytes();
+    let (mut pi, mut ti) = (0usize, 0usize);
+    let (mut star, mut mark) = (None, 0usize);
+    while ti < t.len() {
+        if pi < p.len() && (p[pi] == b'?' || p[pi] == t[ti]) {
+            pi += 1;
+            ti += 1;
+        } else if pi < p.len() && p[pi] == b'*' {
+            star = Some(pi);
+            pi += 1;
+            mark = ti;
+        } else if let Some(s) = star {
+            pi = s + 1;
+            mark += 1;
+            ti = mark;
+        } else {
+            return false;
+        }
+    }
+    while pi < p.len() && p[pi] == b'*' {
+        pi += 1;
+    }
+    pi == p.len()
+}
+
+/// 把 `C:\Windows\...` 归一成 `\device\harddiskvolume0\windows\...`，
+/// 使 PYAS 的 NT 设备路径规则在用户态也能匹配；通配符模式同样处理。
+fn norm_win_path(s: &str) -> String {
+    let low = s.replace('/', "\\").to_ascii_lowercase();
+    if low.starts_with("\\device\\") {
+        return low;
+    }
+    let b = low.as_bytes();
+    if b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && b[2] == b'\\' {
+        return format!("\\device\\harddiskvolume0{}", &low[2..]);
+    }
+    low
+}
+
+fn any_path_match(patterns: &[String], exe_norm: &str) -> bool {
+    patterns.iter().any(|p| glob_match(&norm_win_path(p), exe_norm))
+}
+
+fn evaluate_process(rules: &[DriverRule], exe: &str, cmdline: &str) -> Option<ProcessRuleHit> {
+    if rules.is_empty() || exe.is_empty() {
+        return None;
+    }
+    let exe_n = norm_win_path(exe);
+    let cl_n = cmdline.to_ascii_lowercase();
+    let mut best: Option<&DriverRule> = None;
+    for r in rules {
+        if !r.category.eq_ignore_ascii_case("process") {
+            continue;
+        }
+        // 用户态只能观察进程创建，忽略纯句柄/终止类规则
+        if !r.operations.is_empty()
+            && !r.operations.iter().any(|o| {
+                o.eq_ignore_ascii_case("execute") || o.eq_ignore_ascii_case("createprocess")
+            })
+        {
+            continue;
+        }
+        if any_path_match(&r.initiator_exclude, &exe_n) || any_path_match(&r.target_exclude, &exe_n) {
+            continue;
+        }
+        let has_init = !r.initiator.is_empty();
+        let has_target = !r.target.is_empty();
+        if has_init || has_target {
+            // 进程创建时无法取得父进程，Target 或 Initiator 匹配其一即可
+            let hit_target = has_target && any_path_match(&r.target, &exe_n);
+            let hit_init = has_init && any_path_match(&r.initiator, &exe_n);
+            if !hit_target && !hit_init {
+                continue;
+            }
+        }
+        if !r.command_line.is_empty()
+            && !r.command_line.iter().any(|p| glob_match(&p.to_ascii_lowercase(), &cl_n))
+        {
+            continue;
+        }
+        if !has_init && !has_target && r.command_line.is_empty() {
+            continue; // 没有任何可判定条件的规则不参与匹配
+        }
+        if best.map(|b| r.priority > b.priority).unwrap_or(true) {
+            best = Some(r);
+        }
+    }
+    best.map(|r| ProcessRuleHit {
+        name: r.name.clone(),
+        code: r.code,
+        priority: r.priority,
+        kill: r.kill,
+    })
+}
+
+static DRIVER_CACHE: OnceLock<Mutex<(u64, Vec<DriverRule>)>> = OnceLock::new();
+
+fn load_driver_rules() -> Vec<DriverRule> {
+    let path = rules_dir().join("pyas_driver_rules.json");
+    let mtime = fs::metadata(&path)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0);
+    let cache = DRIVER_CACHE.get_or_init(|| Mutex::new((u64::MAX, Vec::new())));
+    let mut g = cache.lock().unwrap_or_else(|e| e.into_inner());
+    if g.0 == mtime {
+        return g.1.clone();
+    }
+    let rules = fs::read_to_string(&path)
+        .ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .map(|v| parse_driver_rules(&v))
+        .unwrap_or_default();
+    *g = (mtime, rules.clone());
+    rules
+}
+
+/// 实时防护调用：匹配 PYAS 导入的 Process/Execute 驱动规则，返回命中摘要。
+pub fn match_process(exe: &str, cmdline: &str) -> Option<ProcessRuleHit> {
+    evaluate_process(&load_driver_rules(), exe, cmdline)
+}
+
+/// 供界面/CLI 调用的驱动规则进程匹配接口：返回 matched/name/code/priority。
+#[no_mangle]
+pub extern "C" fn pyas_check_process(
+    exe: *const c_char,
+    cmdline: *const c_char,
+    buf: *mut u8,
+    len: usize,
+) -> i32 {
+    let exe_s = crate::cstr(exe).unwrap_or_default();
+    let cmd_s = crate::cstr(cmdline).unwrap_or_default();
+    crate::ffi_guard!(buf, len, {
+        let loaded = load_driver_rules().len();
+        match match_process(&exe_s, &cmd_s) {
+            Some(h) => crate::ok(
+                buf,
+                len,
+                "命中 PYAS 驱动防护规则",
+                json!({
+                    "matched": true,
+                    "name": h.name,
+                    "code": h.code,
+                    "priority": h.priority,
+                    "kill": h.kill,
+                    "rules_loaded": loaded,
+                }),
+            ),
+            None => crate::ok(
+                buf,
+                len,
+                "未命中 PYAS 驱动防护规则",
+                json!({"matched": false, "rules_loaded": loaded}),
+            ),
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -329,4 +546,51 @@ mod tests {
         assert!(v["driver_rules"].as_u64().unwrap() >= 50, "{v}");
         assert_eq!(v["model"]["features"].as_u64().unwrap(), 5414);
     }
+    #[test]
+    fn driver_rule_matches_taskkill_command_and_normalizes_paths() {
+        let v: Value = serde_json::from_str(r#"{
+          "DynamicRules": [{
+            "Name": "Self_Antivirus_Protect_Command", "Code": 1001, "Category": "Process",
+            "Initiator": ["\\Device\\HarddiskVolume*\\Windows\\System32\\cmd.exe"],
+            "InitiatorExclude": ["*\\PYAS.exe"],
+            "Target": ["*\\taskkill.exe"],
+            "CommandLine": ["*taskkill*PYAS.exe*"],
+            "Operations": ["Execute"], "Priority": 170, "Kill": false
+          }]
+        }"#).unwrap();
+        let rules = parse_driver_rules(&v);
+        let hit = evaluate_process(&rules, r"C:\Windows\System32\taskkill.exe", "taskkill /F /PID 123 PYAS.exe").unwrap();
+        assert_eq!(hit.name, "Self_Antivirus_Protect_Command");
+        assert_eq!(hit.code, 1001);
+        assert!(evaluate_process(&rules, r"C:\Windows\System32\taskkill.exe", "taskkill /F /PID 123 notepad.exe").is_none());
+        assert!(evaluate_process(&rules, r"C:\PYAS.exe", "taskkill PYAS.exe").is_none());
+    }
+
+    #[test]
+    fn driver_rule_skips_handle_only_operations() {
+        let v: Value = serde_json::from_str(r#"{
+          "DynamicRules": [{
+            "Name": "HandleRule", "Code": 1002, "Category": "Process",
+            "Target": ["*\\cmd.exe"], "Operations": ["Terminate", "DuplicateHandle"], "Priority": 130
+          },{
+            "Name": "EfiMount", "Code": 1003, "Category": "Process",
+            "Target": ["*\\mountvol.exe"], "CommandLine": ["*mountvol* /S*"],
+            "Operations": ["Execute"], "Priority": 170
+          }]
+        }"#).unwrap();
+        let rules = parse_driver_rules(&v);
+        assert!(evaluate_process(&rules, r"C:\Windows\System32\cmd.exe", "").is_none());
+        let hit = evaluate_process(&rules, r"C:\Windows\System32\mountvol.exe", "mountvol /S").unwrap();
+        assert_eq!(hit.name, "EfiMount");
+    }
+
+    #[test]
+    fn glob_and_path_normalization() {
+        assert!(glob_match("*.exe", "C:\\a\\b.exe"));
+        assert!(glob_match("*\\taskkill.exe", "\\device\\harddiskvolume0\\windows\\system32\\taskkill.exe"));
+        assert!(!glob_match("*.exe", "C:\\a\\b.dll"));
+        assert_eq!(norm_win_path(r"C:\Windows\System32\cmd.exe"), r"\device\harddiskvolume0\windows\system32\cmd.exe");
+        assert_eq!(norm_win_path(r"\Device\HarddiskVolume2\Windows\cmd.exe"), r"\device\harddiskvolume2\windows\cmd.exe");
+    }
+
 }

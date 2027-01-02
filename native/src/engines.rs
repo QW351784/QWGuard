@@ -890,7 +890,7 @@ fn pe_checks(data: &[u8], out: &mut Vec<String>) {
 const YARA_BASIC_REV: &str = "// QW_BUILTIN_YARA_REV=4";
 
 const DEFAULT_YARA: &str = r#"// QW 引擎内置基础规则 · 原创 · 随 QW 安全电脑管家分发
-// QW_BUILTIN_YARA_REV=3
+// QW_BUILTIN_YARA_REV=4
 // 这些规则只匹配公开的行为特征，不针对任何具体家族
 
 import "macho"

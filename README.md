@@ -16,11 +16,11 @@ Flutter（UI）+ Impeller（渲染）+ Rust（底层 DLL）实现的 Windows 安
   - **Windows 10/11 x64/ARM64**：C# / .NET 10 WinUI3 壳（`shells/windows-winui3`），保留 D3D12 默认、D3D11 降级。
   - **Windows 7 SP1 x86/x64（Legacy 兼容线）**：`build-windows-legacy.yml` 的 `win7` 任务，C++ Win32 壳 + Rust 核心（`*-win7-windows-msvc`、`build-std`、静态 CRT、子系统 6.01）；Rust 核心按 `win7-compat` 特性构建，不含静态 SRW/CondVar，也不依赖 `d3dcompiler_47.dll`；产出便携 zip 与 Inno Setup 安装器（`MinVersion=6.1`）。
   - **Windows XP SP3 x86 / XP x64（Legacy 实验线）**：MinGW-w64 交叉编译 C++17 Win32 壳 + C++ 兼容核心 `legacy_core.cpp`（导出与 Rust 核心相同的 11 个 C ABI 函数），屏蔽 Vista+ 条件变量导入，PE 子系统 x86 5.01 / x64 5.02；目前只产出便携 zip，暂无 XP 安装器。
-  - **Windows Vista（NT 6.0）**：计划复用 Legacy 壳新增 NT 6.00 档位，尚未构建，不计为已完成。
+  - **Windows Vista（NT 6.0）x86/x64**：`build-windows-legacy.yml` 的 `vista` 任务，复用 MinGW C++17 Win32 壳与 Legacy 核心，PE 子系统 6.00，产出 `QWGuard-MultiLang-Vista-{x86,x64}` 便携 zip，并在 windows-latest 运行自检（`windows_min=6.0`）。
   - **Linux x86 (32 位) / x64 / ARM64**：Rust GTK4 原生壳（`shells/linux-gtk4`），提供 tar.gz + deb（x86 为 `i386` 包）。
   - **macOS x64/ARM64**：Rust + Swift SwiftUI 壳（`shells/macos-swiftui`，macOS 14+）；macOS 无 32 位系统支持。
   - **HarmonyOS PC ARM64**：Rust 核心 + ArkTS/ArkUI 壳（`shells/harmonyos-pc`），HAP 已随 v1.4.0 发布，未真机验证。
-  - **PYAS 3.7.7 本地规则/模型导入**：新增 FFI `pyas_import(path)` 与 `pyas_import_status()`（`native/src/pyas_update.rs`），从本机合法安装/解包的 PYAS 目录导入更新后的 YARA 扩展规则（A1/B1，经 YARA-X 试编译后热重载）、驱动防护规则 JSON（保存规范化副本并统计分类）及新版 ONNX 机学模型/特征表（保存到本机规则目录并记录 SHA-256）；另在 `DEFAULT_YARA` 增加 13 条自有写法规则覆盖 PYAS 3.7.7 新增行为，`QW_BUILTIN_YARA_REV=4`。不随仓库再分发第三方规则/模型文件。
+  - **PYAS 3.7.7 本地规则/模型导入**：新增 FFI `pyas_import(path)` 与 `pyas_import_status()`（`native/src/pyas_update.rs`），从本机合法安装/解包的 PYAS 目录导入更新后的 YARA 扩展规则（A1/B1，经 YARA-X 试编译后热重载）、驱动防护规则 JSON（保存规范化副本并统计分类）及新版 ONNX 机学模型/特征表（保存到本机规则目录并记录 SHA-256）；另在 `DEFAULT_YARA` 增加 13 条自有写法规则覆盖 PYAS 3.7.7 新增行为，`QW_BUILTIN_YARA_REV=4`；新增 `pyas_check_process(exe, cmdline)` FFI，实时防护在发现新进程时按导入的驱动规则 `DynamicRules` 的 Process/Execute 项匹配并生成事件（命中高优先级规则可自动结束进程）。不随仓库再分发第三方规则/模型文件。
 
 目录：
 - `app/` Flutter 工程（Windows/Linux/macOS 平台目录已生成）
