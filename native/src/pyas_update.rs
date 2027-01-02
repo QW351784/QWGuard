@@ -261,6 +261,8 @@ pub extern "C" fn pyas_import(path: *const c_char, buf: *mut u8, len: usize) -> 
                     "bytes": mlen,
                     "features_saved": feat_ok,
                     "features": feat_count,
+                    "inference": "纯 Rust TreeEnsembleClassifier + PE 特征提取（引擎 pyas_ml）",
+                    "inference_ready": true,
                 });
             }
         }

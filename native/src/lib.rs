@@ -29,6 +29,7 @@ mod defense;
 mod engines;
 mod persistence;
 mod pyas_update;
+mod pyas_ml;
 mod popup;
 pub mod ext;
 #[cfg(all(feature = "gpu", not(feature = "win7-compat")))]
@@ -2631,6 +2632,9 @@ pub(crate) fn run_engine(engine: &str, target: &str) -> Result<(bool, Vec<String
         "yara" => return Ok(crate::engines::yara_scan(target)),
         "signature" => return Ok(crate::engines::signature_scan(target)),
         "heuristic" => return Ok(crate::engines::heuristic_scan(target)),
+        "pyas_ml" | "ml" => {
+            return crate::pyas_ml::scan_file(target).map(|(bad, hits, _)| (bad, hits));
+        }
         "cloud" => return crate::cloud::scan_single(Path::new(target)),
         _ => return Err("未知引擎".into()),
     };
@@ -6930,6 +6934,13 @@ pub extern "C" fn gpu_scan_accel(path: *const c_char, buf: *mut u8, len: usize) 
             let (yar_bad, yar_hits) = engines::yara_scan(&ps);
             if yar_bad {
                 hits.push(format!("YARA 命中：{}", yar_hits.join("、")));
+            }
+            if crate::pyas_ml::available() {
+                if let Ok((ml_bad, ml_hits, prob)) = crate::pyas_ml::scan_file(&ps) {
+                    if ml_bad {
+                        hits.push(format!("机学模型命中（{:.4}）：{}", prob, ml_hits.join("、")));
+                    }
+                }
             }
             if threats.len() < 200 {
                 threats.push(serde_json::json!({
