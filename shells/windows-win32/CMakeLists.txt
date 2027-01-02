@@ -30,16 +30,19 @@ if(QWGUARD_TARGET_XP)
   endif()
   set(QWGUARD_RC app-legacy.rc)
   set(QWGUARD_TAG QWGUARD_TARGET_XP)
+  set(QWGUARD_EXTRA_SRC src/winxp_compat.cpp)
 elseif(QWGUARD_TARGET_WIN7)
   set(QWGUARD_WINVER 0x0601)
   set(QWGUARD_SUBSYSTEM 6.01)
   set(QWGUARD_RC app.rc)
   set(QWGUARD_TAG QWGUARD_TARGET_WIN7)
+  set(QWGUARD_EXTRA_SRC "")
 else()
   set(QWGUARD_WINVER 0x0602)
   set(QWGUARD_SUBSYSTEM 6.02)
   set(QWGUARD_RC app.rc)
   set(QWGUARD_TAG "")
+  set(QWGUARD_EXTRA_SRC "")
 endif()
 
 add_executable(QWGuard.Win32 WIN32
@@ -47,6 +50,7 @@ add_executable(QWGuard.Win32 WIN32
   src/core.cpp
   src/i18n.cpp
   src/json.cpp
+  ${QWGUARD_EXTRA_SRC}
   ${QWGUARD_RC}
 )
 

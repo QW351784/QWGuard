@@ -250,6 +250,7 @@ jobs:
             -D_WIN32_WINNT=${{ matrix.winver }} -DWINVER=${{ matrix.winver }} \
             -shared -o "$stage/toolkit_native.dll" \
             shells/windows-win32/legacy_core/legacy_core.cpp \
+            shells/windows-win32/src/winxp_compat.cpp \
             shells/windows-win32/legacy_core/legacy_core.def \
             -static -static-libgcc -static-libstdc++ \
             -Wl,--subsystem,windows:${{ matrix.subsys }} \
