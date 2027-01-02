@@ -71,7 +71,7 @@ jobs:
         shell: pwsh
         run: |
           $env:RUSTFLAGS = "-C target-feature=+crt-static -C link-arg=/SUBSYSTEM:WINDOWS,6.01"
-          cargo +nightly build --release --locked --lib --manifest-path native/Cargo.toml --features win7-compat --target ${{ matrix.rust_target }} -Z build-std=std,panic_abort
+          cargo +nightly build --release --locked --lib --manifest-path native/Cargo.toml --no-default-features --features win7-compat --target ${{ matrix.rust_target }} -Z build-std=std,panic_abort
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $dll = "native\target\${{ matrix.rust_target }}\release\toolkit_native.dll"
           if (-not (Test-Path $dll)) { throw "missing $dll" }

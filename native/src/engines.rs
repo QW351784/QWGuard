@@ -887,7 +887,7 @@ fn pe_checks(data: &[u8], out: &mut Vec<String>) {
 // ================= 规则库：内置默认 YARA + 本地哈希导入（全部离线） =================
 
 /// 内置的原创基础规则（自己写的，不是抄社区规则集，许可证干净）
-const YARA_BASIC_REV: &str = "// QW_BUILTIN_YARA_REV=3";
+const YARA_BASIC_REV: &str = "// QW_BUILTIN_YARA_REV=4";
 
 const DEFAULT_YARA: &str = r#"// QW 引擎内置基础规则 · 原创 · 随 QW 安全电脑管家分发
 // QW_BUILTIN_YARA_REV=3
@@ -1327,6 +1327,207 @@ rule QW_Macho_Unsigned_Exec_Rpath
         macho.has_import("_dlopen") and
         (macho.has_rpath("@executable_path/../Frameworks") or macho.has_rpath("@loader_path/../Frameworks")) and
         any of ($tmp, $var)
+}
+
+// ---- 2027-01-02 对照 PYAS 3.7.7 更新内容新增的原创规则（项目自有写法）----
+rule QW_PYAS377_RecoveryExtortion
+{
+    meta:
+        author = "QWGuard"
+        desc = "破坏系统恢复与卷影副本的勒索前置行为"
+        severity = 7
+    strings:
+        $a = "recoveryenabled no" ascii wide nocase
+        $b = "delete shadows" ascii wide nocase
+        $c = "wbadmin delete catalog" ascii wide nocase
+        $d = "bootstatuspolicy ignoreallfailures" ascii wide nocase
+    condition:
+        filesize < 50MB and 2 of ($a, $b, $c, $d)
+}
+
+rule QW_PYAS377_ScreenCaptureMail
+{
+    meta:
+        author = "QWGuard"
+        desc = "截屏并外发邮件的窃密组合特征"
+        severity = 6
+    strings:
+        $a = "System.Drawing" ascii wide nocase
+        $b = "SmtpClient" ascii wide nocase
+        $c = "BitBlt" ascii wide nocase
+        $d = "GetAsyncKeyState" ascii wide nocase
+    condition:
+        filesize < 50MB and 2 of ($a, $b, $c, $d)
+}
+
+rule QW_PYAS377_BrowserVaultAccess
+{
+    meta:
+        author = "QWGuard"
+        desc = "读取 Chromium/Gecko 浏览器凭据库"
+        severity = 6
+    strings:
+        $a = "Login Data" ascii wide
+        $b = "Local State" ascii wide nocase
+        $c = "os_crypt" ascii wide nocase
+        $d = "logins.json" ascii wide nocase
+        $e = "key4.db" ascii wide nocase
+    condition:
+        filesize < 50MB and 1 of ($a, $b) and 1 of ($c, $d, $e)
+}
+
+rule QW_PYAS377_SuspendedImageReplacement
+{
+    meta:
+        author = "QWGuard"
+        desc = "挂起进程并替换映像的注入手法"
+        severity = 7
+    strings:
+        $a = "NtCreateSection" ascii wide
+        $b = "NtUnmapViewOfSection" ascii wide
+        $c = "NtCreateThreadEx" ascii wide
+        $d = "CREATE_SUSPENDED" ascii wide
+    condition:
+        filesize < 50MB and 2 of ($a, $b, $c, $d)
+}
+
+rule QW_PYAS377_LNKConcealedScript
+{
+    meta:
+        author = "QWGuard"
+        desc = "LNK 隐藏窗口调用编码脚本"
+        severity = 6
+    strings:
+        $a = "powershell" ascii wide nocase
+        $b = "-enc" ascii wide nocase
+        $c = "-w hidden" ascii wide nocase
+        $d = "WScript.Shell" ascii wide nocase
+    condition:
+        filesize < 20MB and $a and 2 of ($b, $c, $d)
+}
+
+rule QW_PYAS377_WSHPipelineExecution
+{
+    meta:
+        author = "QWGuard"
+        desc = "WSH 管道串联 PowerShell 隐藏执行"
+        severity = 6
+    strings:
+        $a = "WScript.Shell" ascii wide nocase
+        $b = "powershell" ascii wide nocase
+        $c = "Run" ascii wide
+        $d = "hidden" ascii wide nocase
+    condition:
+        filesize < 20MB and $a and $b and 1 of ($c, $d)
+}
+
+rule QW_PYAS377_PSProtectionChange
+{
+    meta:
+        author = "QWGuard"
+        desc = "PowerShell 篡改 Defender 实时保护或排除项"
+        severity = 6
+    strings:
+        $a = "Set-MpPreference" ascii wide nocase
+        $b = "Add-MpPreference" ascii wide nocase
+        $c = "DisableRealtimeMonitoring" ascii wide nocase
+        $d = "ExclusionPath" ascii wide nocase
+    condition:
+        filesize < 20MB and 1 of ($a, $b) and 1 of ($c, $d)
+}
+
+rule QW_PYAS377_PSEncodedAssembly
+{
+    meta:
+        author = "QWGuard"
+        desc = "PowerShell 解码并加载 .NET 程序集"
+        severity = 7
+    strings:
+        $a = "FromBase64String" ascii wide nocase
+        $b = "Reflection.Assembly" ascii wide nocase
+        $c = "Load(" ascii wide
+        $d = "EncodedCommand" ascii wide nocase
+    condition:
+        filesize < 20MB and $a and $b and 1 of ($c, $d)
+}
+
+rule QW_PYAS377_JS_NumericEvaluatorNetwork
+{
+    meta:
+        author = "QWGuard"
+        desc = "JS 数值解码器结合网络请求加载"
+        severity = 5
+    strings:
+        $a = "ActiveXObject" ascii wide nocase
+        $b = "XMLHTTP" ascii wide nocase
+        $c = "eval(" ascii wide
+        $d = "fromCharCode" ascii wide
+    condition:
+        filesize < 10MB and $a and $b and 1 of ($c, $d)
+}
+
+rule QW_PYAS377_VBS_DynamicTempHost
+{
+    meta:
+        author = "QWGuard"
+        desc = "VBS 在临时目录生成并运行宿主脚本"
+        severity = 6
+    strings:
+        $a = "WScript.Shell" ascii wide nocase
+        $b = "TEMP" ascii wide nocase
+        $c = ".vbs" ascii wide nocase
+        $d = "Run" ascii wide
+        $e = "CreateObject" ascii wide nocase
+    condition:
+        filesize < 10MB and $a and $e and 2 of ($b, $c, $d)
+}
+
+rule QW_PYAS377_LinuxBulkArchExecution
+{
+    meta:
+        author = "QWGuard"
+        desc = "Linux 脚本批量解包并赋予执行权限"
+        severity = 5
+    strings:
+        $a = "/bin/sh" ascii
+        $b = "chmod +x" ascii
+        $c = "tar " ascii
+        $d = "/tmp/" ascii
+    condition:
+        filesize < 10MB and uint16(0) != 0x5A4D and $a and 2 of ($b, $c, $d)
+}
+
+rule QW_PYAS377_LNORemoteEval
+{
+    meta:
+        author = "QWGuard"
+        desc = "快捷方式经远程内容执行脚本"
+        severity = 6
+    strings:
+        $a = "mshta" ascii wide nocase
+        $b = "http://" ascii wide nocase
+        $c = "https://" ascii wide nocase
+        $d = "javascript:" ascii wide nocase
+        $e = "rundll32" ascii wide nocase
+    condition:
+        filesize < 10MB and 1 of ($b, $c, $d) and 1 of ($a, $e)
+}
+
+rule QW_PYAS377_InstallerPayloadChain
+{
+    meta:
+        author = "QWGuard"
+        desc = "安装器外壳内嵌持久化/破坏载荷特征"
+        severity = 5
+    strings:
+        $nsis = { EF BE AD DE 4E 75 6C 6C 73 6F 66 74 49 6E 73 74 }
+        $inno = "Inno Setup" ascii
+        $p1 = "CurrentVersion\\Run" ascii wide nocase
+        $p2 = "schtasks " ascii wide nocase
+        $p3 = "delete shadows" ascii wide nocase
+        $p4 = "CreateRemoteThread" ascii wide
+    condition:
+        filesize < 100MB and 1 of ($nsis, $inno) and 2 of ($p1, $p2, $p3, $p4)
 }
 "#;
 

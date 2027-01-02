@@ -28,11 +28,12 @@ mod netconn;
 mod defense;
 mod engines;
 mod persistence;
+mod pyas_update;
 mod popup;
 pub mod ext;
-#[cfg(not(feature = "win7-compat"))]
+#[cfg(all(feature = "gpu", not(feature = "win7-compat")))]
 mod gpu;
-#[cfg(feature = "win7-compat")]
+#[cfg(not(all(feature = "gpu", not(feature = "win7-compat"))))]
 #[path = "gpu_stub.rs"]
 mod gpu;
 mod hvm;

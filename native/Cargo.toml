@@ -41,7 +41,9 @@ ureq = { version = "2.10", default-features = true }
 
 
 [features]
-default = []
+default = ["gpu"]
+# GPU 加速查杀/烤机使用 wgpu（Win8+ 默认开启）
+gpu = ["dep:wgpu"]
 # Win7 兼容构建：不链接 wgpu DX12 后端，避免静态依赖 Win7 原版缺失的 d3dcompiler_47.dll
 win7-compat = []
 

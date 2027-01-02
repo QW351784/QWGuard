@@ -6,6 +6,9 @@
 - **Linux 32 位**：`linux-x86-gtk4` 使用 `i686-unknown-linux-gnu`，Ubuntu 24.04 安装 `libgtk-4-dev:i386` + `gcc-multilib`，产出 `QWGuard-MultiLang-Linux-i386-1.4.0.tar.gz` 与 `.deb`（`Architecture: i386`）。
 - **Windows 10/11 64 位档位**：WinUI3（C#/.NET 10）继续覆盖 x64/ARM64，不替代 Win8 兼容档；纯 Rust + Flutter 主版保持 64 位多平台（Flutter Windows 仅 x64/ARM64、不支持 Win8/32 位）。
 - **32 位范围**：Windows x86（Win8+）与 Linux i386；macOS 自 10.15 起无 32 位运行环境，SwiftUI 需 macOS 14+；HarmonyOS PC 当前仅 ARM64。
+- **Windows 7 SP1 兼容线（Legacy）**：`build-windows-legacy.yml` 的 `win7` job 使用 Rust `i686-win7-windows-msvc` / `x86_64-win7-windows-msvc` + `build-std` + 静态 CRT + 子系统 6.01，C++ Win32 壳；Rust 核心以 `--features win7-compat` 构建（`gpu_stub.rs` 替代 wgpu，屏蔽静态 SRW/CondVar 与 `d3dcompiler_47.dll` 导入，GPU 加速查杀回退 CPU）；产出 `QWGuard-MultiLang-Win7-{x86,x64}` 便携包与 `Setup-1.4.0.exe` 安装器（`MinVersion=6.1`）。
+- **Windows XP SP3 x86 / XP x64 兼容线（Legacy 实验）**：MinGW-w64 交叉编译（`i686-w64-mingw32-g++-win32` / `x86_64-w64-mingw32-g++-win32`），C++17 Win32 壳 + `legacy_core.cpp` C++ 兼容核心，导出 11 个 C ABI 函数；`winxp_compat.cpp` 本地替换条件变量导入，PE 子系统 x86 5.01 / x64 5.02，仅依赖 KERNEL32/USER32/GDI32/COMCTL32/SHELL32/ADVAPI32/msvcrt；`xp-smoke` 在 windows-latest 实跑自检 PASS；目前仅便携 zip，无 XP 安装器（Inno Setup 6 不支持 XP）。
+- **Windows Vista（NT 6.0）**：待复用 Legacy 壳增加 NT 6.00 档位，当前未构建，未计入完成。
 
 更新时间：2026-12-19（版本 1.4.0）
 
@@ -57,3 +60,9 @@ Flutter/WinUI3/GTK4 共用 `shells/shared/i18n.json` 五语言键；SwiftUI 内�
 ## 范围结论
 
 本次可执行范围完成度 100%：表 1-4、两项已知缺陷修复、v1.4.0 发布与双安装器冒烟均完成。真实 GPU/VT-x/Win7–8.1/鸿蒙真机验收、付费 EV/WHQL/ELAM 证书及厂商私有云协议样本已移出本次范围，不再计入剩余进度。
+
+
+## 2027-01-02 PYAS 3.7.7 更新内容移植
+
+- 新增 `native/src/pyas_update.rs`：`pyas_import(path)` 从用户本机 PYAS 安装/解包目录导入 3.7.7 的 `Rules_General_A1.yar`、`Rules_General_B1.yar`（经 YARA-X 编译校验后进入自定义规则并热重载）、`Rules_Driver_P1.json`（JSONC 尾逗号清洗后保存并分类统计）与 `Pefile_General_T1.onnx`/`features.json`（保存并记录 SHA-256/特征数）；`pyas_import_status()` 读取导入清单。第三方文件只在用户本机导入，不随 QWGuard 再分发。
+- `DEFAULT_YARA` 升级到 `QW_BUILTIN_YARA_REV=4`，新增 13 条 QW 自有规则，覆盖新版规则涉及的恢复破坏勒索、截屏邮件窃密、浏览器凭据库、挂起映像替换、LNK/WSH/PS 编码加载、Defender 排除项篡改、Linux 批量解包执行、安装器载荷链等行为。
