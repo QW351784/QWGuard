@@ -914,6 +914,7 @@ mod tests {
 
     #[test]
     fn export_inspect_import_roundtrip() {
+        let _state_guard = crate::STATE_DIR_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let base = std::env::temp_dir().join(format!("qwguard-cfgtest-{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
         let cfg = base.join("cfg");

@@ -2269,6 +2269,8 @@ fn now_unix_secs() -> u64 {
 }
 
 static STATE_DIR_OVERRIDE: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+#[cfg(test)]
+pub(crate) static STATE_DIR_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// 鸿蒙等沙箱平台可在启动时显式指定可写状态目录（filesDir 下），
 /// 避免依赖宿主进程的 HOME/XDG 环境变量。

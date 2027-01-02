@@ -507,6 +507,7 @@ mod tests {
 
     #[test]
     fn install_list_and_reject_downgrade() {
+        let _state_guard = crate::STATE_DIR_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let base = std::env::temp_dir().join(format!("qwguard-plugtest-{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
         fs::create_dir_all(base.join("cfg")).unwrap();
