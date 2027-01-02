@@ -85,7 +85,7 @@ static std::vector<std::string> SplitCodepoints(const std::string& s) {
 void I18n::Load(const std::wstring& dir) {
     dicts_.clear();
     hant_chars_.clear();
-    std::ifstream file(dir + L"\\i18n.json", std::ios::binary);
+    std::ifstream file(WideToUtf8(dir + L"\\i18n.json").c_str(), std::ios::binary);
     if (!file) return;
     std::ostringstream ss;
     ss << file.rdbuf();
