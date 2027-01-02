@@ -233,7 +233,7 @@ jobs:
             g++-mingw-w64-${{ matrix.pkg }} \
             binutils-mingw-w64-${{ matrix.pkg }} zip
       - name: Configure XP Win32 shell (MinGW cross)
-        run: cmake -S shells/windows-win32 -B build-xp -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE=shells/windows-win32/cmake/toolchain-${{ matrix.toolchain }}.cmake -DQWGUARD_TARGET_XP=ON
+        run: cmake -S shells/windows-win32 -B build-xp -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE=${{ github.workspace }}/shells/windows-win32/cmake/toolchain-${{ matrix.toolchain }}.cmake -DQWGUARD_TARGET_XP=ON
 
       - name: Build XP Win32 shell
         run: cmake --build build-xp --parallel
