@@ -30,6 +30,10 @@ mod engines;
 mod persistence;
 mod popup;
 pub mod ext;
+#[cfg(not(feature = "win7-compat"))]
+mod gpu;
+#[cfg(feature = "win7-compat")]
+#[path = "gpu_stub.rs"]
 mod gpu;
 mod hvm;
 mod installer;

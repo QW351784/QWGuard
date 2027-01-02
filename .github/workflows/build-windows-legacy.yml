@@ -71,7 +71,7 @@ jobs:
         shell: pwsh
         run: |
           $env:RUSTFLAGS = "-C target-feature=+crt-static -C link-arg=/SUBSYSTEM:WINDOWS,6.01"
-          cargo +nightly build --release --locked --lib --manifest-path native/Cargo.toml --target ${{ matrix.rust_target }} -Z build-std=std,panic_abort
+          cargo +nightly build --release --locked --lib --manifest-path native/Cargo.toml --features win7-compat --target ${{ matrix.rust_target }} -Z build-std=std,panic_abort
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $dll = "native\target\${{ matrix.rust_target }}\release\toolkit_native.dll"
           if (-not (Test-Path $dll)) { throw "missing $dll" }
@@ -84,12 +84,12 @@ jobs:
           $dll = "native\target\${{ matrix.rust_target }}\release\toolkit_native.dll"
           $dumpbin = (Get-Command dumpbin.exe).Source
           $imports = & $dumpbin /imports $dll
-          $badPattern = 'AcquireSRWLock|ReleaseSRWLock|TryAcquireSRWLock|SleepConditionVariable|WakeConditionVariable|WakeAllConditionVariable|InitializeConditionVariable'
+          $badPattern = 'AcquireSRWLock|ReleaseSRWLock|TryAcquireSRWLock|SleepConditionVariable|WakeConditionVariable|WakeAllConditionVariable|InitializeConditionVariable|d3dcompiler_47'
           $bad = $imports | Select-String -Pattern $badPattern
           if ($bad) { $bad; throw "static SRW/CondVar import found in $dll" }
           $crt = $imports | Select-String -Pattern 'VCRUNTIME|api-ms-win-crt|MSVCP'
           if ($crt) { $crt; throw "dynamic CRT import found in $dll" }
-          Write-Host "OK: Win7 baseline DLL imports clean (no SRW/CondVar, static CRT)"
+          Write-Host "OK: Win7 baseline DLL imports clean (no SRW/CondVar/d3dcompiler_47, static CRT)"
 
       - name: Configure Win7 Win32 shell
         run: cmake -S shells/windows-win32 -B build-win7 -A ${{ matrix.cmake_arch }} -DQWGUARD_TARGET_WIN7=ON
