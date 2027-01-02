@@ -39,8 +39,15 @@
 #ifndef FW_SEMIBOLD
 #define FW_SEMIBOLD 600
 #endif
+#ifndef _countof
+#define _countof(a) (sizeof(a) / sizeof((a)[0]))
+#endif
 
-#if defined(QWGUARD_TARGET_XP)
+#if defined(QWGUARD_TARGET_XP) && defined(_WIN64)
+#define QWGUARD_EDITION_TEXT L"Windows XP x64 兼容版"
+#define QWGUARD_EDITION_SHORT L"Windows XP x64+"
+#define QWGUARD_WINDOWS_MIN_TEXT L"windows_min=5.2"
+#elif defined(QWGUARD_TARGET_XP)
 #define QWGUARD_EDITION_TEXT L"Windows XP 兼容版"
 #define QWGUARD_EDITION_SHORT L"Windows XP+"
 #define QWGUARD_WINDOWS_MIN_TEXT L"windows_min=5.1"

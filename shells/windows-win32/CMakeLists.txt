@@ -16,6 +16,10 @@ endif()
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+if(MINGW)
+  set(CMAKE_RC_FLAGS "${CMAKE_RC_FLAGS} --codepage=65001")
+endif()
+
 if(QWGUARD_TARGET_XP)
   if(CMAKE_SIZEOF_VOID_P EQUAL 8)
     set(QWGUARD_WINVER 0x0502)
@@ -64,7 +68,6 @@ if(MINGW)
     -municode -static -static-libgcc -static-libstdc++
     -Wl,--subsystem,windows:${QWGUARD_SUBSYSTEM}
   )
-  set(CMAKE_RC_FLAGS "${CMAKE_RC_FLAGS} --codepage=65001")
 elseif(MSVC)
   target_compile_options(QWGuard.Win32 PRIVATE /utf-8 /W3 /EHsc)
   set_property(TARGET QWGuard.Win32 PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded")

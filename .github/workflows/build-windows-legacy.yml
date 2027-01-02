@@ -1,4 +1,4 @@
-name: Build Windows legacy shells (Win7 x86/x64)
+name: Build Windows legacy shells (Win7 / XP x86/x64)
 
 on:
   push:
@@ -201,3 +201,139 @@ jobs:
           name: qwguard-windows-multilang-win7-${{ matrix.arch }}
           if-no-files-found: error
           path: dist/
+
+  xp-build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86
+            toolchain: mingw32
+            pkg: i686
+            prefix: i686-w64-mingw32
+            winver: "0x0501"
+            subsys: "5.01"
+            machine: "0x014c"
+          - arch: x64
+            toolchain: mingw64
+            pkg: x86-64
+            prefix: x86_64-w64-mingw32
+            winver: "0x0502"
+            subsys: "5.02"
+            machine: "0x8664"
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install MinGW-w64 toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            g++-mingw-w64-${{ matrix.pkg }} \
+            binutils-mingw-w64-${{ matrix.pkg }} zip
+      - name: Configure XP Win32 shell (MinGW cross)
+        run: cmake -S shells/windows-win32 -B build-xp -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE=shells/windows-win32/cmake/toolchain-${{ matrix.toolchain }}.cmake -DQWGUARD_TARGET_XP=ON
+
+      - name: Build XP Win32 shell
+        run: cmake --build build-xp --parallel
+
+      - name: Build XP legacy core DLL
+        run: |
+          set -euo pipefail
+          stage="dist/QWGuard-MultiLang-WinXP-${{ matrix.arch }}"
+          mkdir -p "$stage"
+          cp build-xp/QWGuard.Win32.exe "$stage/"
+          cp shells/shared/i18n.json "$stage/"
+          cp shells/windows-win32/README.md "$stage/README-win32.md"
+          ${{ matrix.prefix }}-g++ -std=c++17 -O2 -Wall -DUNICODE -D_UNICODE -DWIN32_LEAN_AND_MEAN \
+            -D_WIN32_WINNT=${{ matrix.winver }} -DWINVER=${{ matrix.winver }} \
+            -shared -o "$stage/toolkit_native.dll" \
+            shells/windows-win32/legacy_core/legacy_core.cpp \
+            shells/windows-win32/legacy_core/legacy_core.def \
+            -static -static-libgcc -static-libstdc++ \
+            -Wl,--subsystem,windows:${{ matrix.subsys }} \
+            -ladvapi32 -lshell32 -luser32
+          ls -lh "$stage"
+
+      - name: Verify PE XP baseline and imports
+        run: |
+          set -euo pipefail
+          stage="dist/QWGuard-MultiLang-WinXP-${{ matrix.arch }}"
+          python3 - "$stage/QWGuard.Win32.exe" "$stage/toolkit_native.dll" "${{ matrix.machine }}" "${{ matrix.subsys }}" <<'PY'
+          import struct, sys
+          want_machine = int(sys.argv[3], 16)
+          want_subsys = tuple(int(x) for x in sys.argv[4].split('.'))
+          for path in sys.argv[1:3]:
+              data = open(path, 'rb').read()
+              pe = struct.unpack_from('<I', data, 0x3c)[0]
+              assert data[pe:pe+4] == b'PE\0\0', path
+              machine = struct.unpack_from('<H', data, pe + 4)[0]
+              opt = pe + 24
+              maj, minor = struct.unpack_from('<HH', data, opt + 48)
+              print(f'PE {path} machine=0x{machine:04x} subsystem={maj}.{minor}')
+              assert machine == want_machine, (hex(machine), hex(want_machine))
+              assert (maj, minor) <= want_subsys, ((maj, minor), want_subsys)
+          PY
+          deny='AcquireSRWLock|ReleaseSRWLock|TryAcquireSRWLock|SleepConditionVariable|WakeConditionVariable|WakeAllConditionVariable|InitializeConditionVariable|InitializeCriticalSectionEx|FlsAlloc|FlsFree|FlsSetValue|FlsGetValue|GetUserDefaultLocaleName|SetProcessDPIAware|GetTickCount64|GetSystemTimePreciseAsFileTime|LCMapStringEx|GetLocaleInfoEx|GetFileInformationByHandleEx|GetFinalPathNameByHandleW|CreateFile2|GetCurrentProcessorNumberEx|GetLogicalProcessorInformationEx|GetActiveProcessorCount|CreateWaitableTimerExW|GetUserDefaultLocaleName|api-ms-win-crt|VCRUNTIME|MSVCP'
+          for f in "$stage/QWGuard.Win32.exe" "$stage/toolkit_native.dll"; do
+            if ${{ matrix.prefix }}-objdump -p "$f" | grep -E "$deny"; then
+              echo "forbidden XP-incompatible import in $f"
+              exit 1
+            fi
+          done
+          echo "OK: XP baseline imports clean (no Vista+/Win8+ static imports)"
+
+      - name: Package XP portable zip
+        run: |
+          set -euo pipefail
+          cd dist
+          zip -r -9 "QWGuard-MultiLang-WinXP-1.4.0-${{ matrix.arch }}.zip" "QWGuard-MultiLang-WinXP-${{ matrix.arch }}"
+          ls -lh "QWGuard-MultiLang-WinXP-1.4.0-${{ matrix.arch }}.zip"
+
+      - name: Upload XP portable artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: qwguard-windows-multilang-winxp-${{ matrix.arch }}
+          if-no-files-found: error
+          path: |
+            dist/QWGuard-MultiLang-WinXP-${{ matrix.arch }}/
+            dist/QWGuard-MultiLang-WinXP-1.4.0-${{ matrix.arch }}.zip
+
+  xp-smoke:
+    needs: [xp-build]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86
+            min: 5.1
+          - arch: x64
+            min: 5.2
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: qwguard-windows-multilang-winxp-${{ matrix.arch }}
+          path: dist
+
+      - name: Smoke self-check on Windows runner
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $stage = "dist/QWGuard-MultiLang-WinXP-${{ matrix.arch }}"
+          $exe = Join-Path $stage 'QWGuard.Win32.exe'
+          $dll = Join-Path $stage 'toolkit_native.dll'
+          if (-not (Test-Path $exe)) { throw "missing $exe" }
+          if (-not (Test-Path $dll)) { throw "missing $dll" }
+          $report = Join-Path $env:TEMP "qwguard-winxp-${{ matrix.arch }}-check.txt"
+          $p = Start-Process -FilePath $exe -ArgumentList '--self-check', $report -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "XP shell self-check exited $($p.ExitCode)" }
+          $text = Get-Content $report -Raw
+          Write-Host $text
+          if ($text -notmatch 'core_loaded=1') { throw "XP core not loaded" }
+          if ($text -notmatch 'core_ok=1') { throw "XP core ping failed" }
+          if ($text -notmatch "arch=${{ matrix.arch }}") { throw "XP arch mismatch" }
+          if ($text -notmatch 'windows_min=${{ matrix.min }}') { throw "XP windows_min wrong" }
+          Write-Host "smoke-ok: XP portable ${{ matrix.arch }} self-check PASS"
