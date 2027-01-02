@@ -4934,6 +4934,16 @@ class I18n {
     '确认运行 MOV-DR 退出拦截自检': '确认运行 MOV-DR 退出拦截自检',
     '将在当前 CPU 真实执行 VMXON/VMPTRLD/VMLAUNCH，并在主控中启用 MOV DR exiting（bit23）；客户机每轮执行 mov rax,dr0（0F 21 C0）两次并 VMCALL，每条 MOV DR 触发 VM-exit（原因 29），处理函数校验退出 RIP 与主控回读并推进 RIP 后 VMRESUME，VMCALL（原因 18）校验轮次并重置 GuestRIP/GuestRSP，完成 16 轮共 32 次 MOVDR 退出后 VMCLEAR/VMXOFF、恢复 CR4；仅在该专用线程内短暂驻留根模式，不拦截系统进程，仅建议在支持 VT-x 且在 BIOS 开启 VT-x 的真机由管理员执行。': '将在当前 CPU 真实执行 VMXON/VMPTRLD/VMLAUNCH，并在主控中启用 MOV DR exiting（bit23）；客户机每轮执行 mov rax,dr0（0F 21 C0）两次并 VMCALL，每条 MOV DR 触发 VM-exit（原因 29），处理函数校验退出 RIP 与主控回读并推进 RIP 后 VMRESUME，VMCALL（原因 18）校验轮次并重置 GuestRIP/GuestRSP，完成 16 轮共 32 次 MOVDR 退出后 VMCLEAR/VMXOFF、恢复 CR4；仅在该专用线程内短暂驻留根模式，不拦截系统进程，仅建议在支持 VT-x 且在 BIOS 开启 VT-x 的真机由管理员执行。',
     '将在当前 CPU 真实执行 VMXON/VMPTRLD/VMLAUNCH，并在 Pin 主控中启用 VMX 抢占定时器（bit5）、向 VMCS 写入计数值 0x2000；客户机执行 jmp \$ 循环，每次抢占定时器到期触发 VM-exit（原因 52），处理函数校验退出 RIP 与 Pin 主控回读、重装计数值后 VMRESUME，累计 16 次退出后停止并 VMCLEAR/VMXOFF、恢复 CR4；仅在该专用线程内短暂驻留根模式，不拦截系统进程，仅建议在支持 VT-x 且在 BIOS 开启 VT-x 的真机由管理员执行。': '将在当前 CPU 真实执行 VMXON/VMPTRLD/VMLAUNCH，并在 Pin 主控中启用 VMX 抢占定时器（bit5）、向 VMCS 写入计数值 0x2000；客户机执行 jmp \$ 循环，每次抢占定时器到期触发 VM-exit（原因 52），处理函数校验退出 RIP 与 Pin 主控回读、重装计数值后 VMRESUME，累计 16 次退出后停止并 VMCLEAR/VMXOFF、恢复 CR4；仅在该专用线程内短暂驻留根模式，不拦截系统进程，仅建议在支持 VT-x 且在 BIOS 开启 VT-x 的真机由管理员执行。',
+    '两次输入的密码不一致': '两次输入的密码不一致',
+    '备份密码至少 6 位': '备份密码至少 6 位',
+    '备份校验失败': '备份校验失败',
+    '安装插件': '安装插件',
+    '导出失败': '导出失败',
+    '导出成功': '导出成功',
+    '插件安装失败': '插件安装失败',
+    '请填写备份路径和密码': '请填写备份路径和密码',
+    '请选择备份保存路径': '请选择备份保存路径',
+    '请选择插件包路径': '请选择插件包路径',
 
   };
   static const Map<String, String> _moreEn = {
@@ -6370,6 +6380,16 @@ class I18n {
     '确认运行 MOV-DR 退出拦截自检': 'Confirm MOV-DR exit interception self-test',
     '将在当前 CPU 真实执行 VMXON/VMPTRLD/VMLAUNCH，并在主控中启用 MOV DR exiting（bit23）；客户机每轮执行 mov rax,dr0（0F 21 C0）两次并 VMCALL，每条 MOV DR 触发 VM-exit（原因 29），处理函数校验退出 RIP 与主控回读并推进 RIP 后 VMRESUME，VMCALL（原因 18）校验轮次并重置 GuestRIP/GuestRSP，完成 16 轮共 32 次 MOVDR 退出后 VMCLEAR/VMXOFF、恢复 CR4；仅在该专用线程内短暂驻留根模式，不拦截系统进程，仅建议在支持 VT-x 且在 BIOS 开启 VT-x 的真机由管理员执行。': 'Will actually execute VMXON/VMPTRLD/VMLAUNCH on the current CPU and enable MOV DR exiting in primary controls (bit23); each round the guest executes mov rax,dr0 (0F 21 C0) twice and VMCALL. Each MOV DR access triggers a VM-exit (reason 29); the handler verifies the exit RIP and primary-control readback, advances RIP and resumes with VMRESUME. VMCALL (reason 18) checks the round count and resets GuestRIP/GuestRSP. After 16 rounds (32 MOV-DR exits) it performs VMCLEAR/VMXOFF and restores CR4; it stays briefly in root mode only on this dedicated thread, does not intercept system processes, and is only recommended on a real VT-x machine with VT-x enabled in BIOS run by an administrator.',
     '将在当前 CPU 真实执行 VMXON/VMPTRLD/VMLAUNCH，并在 Pin 主控中启用 VMX 抢占定时器（bit5）、向 VMCS 写入计数值 0x2000；客户机执行 jmp \$ 循环，每次抢占定时器到期触发 VM-exit（原因 52），处理函数校验退出 RIP 与 Pin 主控回读、重装计数值后 VMRESUME，累计 16 次退出后停止并 VMCLEAR/VMXOFF、恢复 CR4；仅在该专用线程内短暂驻留根模式，不拦截系统进程，仅建议在支持 VT-x 且在 BIOS 开启 VT-x 的真机由管理员执行。': 'Will actually execute VMXON/VMPTRLD/VMLAUNCH on the current CPU, enable the VMX preemption timer in pin-based controls (bit5), and write timer value 0x2000 to the VMCS; the guest runs a jmp \$ loop, and each preemption timer expiry triggers a VM-exit (reason 52). The handler verifies the exit RIP and pin-based control readback, rearms the timer value and resumes; after 16 exits it stops, performs VMCLEAR/VMXOFF and restores CR4; it stays briefly in root mode only on this dedicated thread, does not intercept system processes, and is only recommended on a real VT-x machine with VT-x enabled in BIOS run by an administrator.',
+    '两次输入的密码不一致': 'Passwords do not match',
+    '备份密码至少 6 位': 'Backup password must be at least 6 characters',
+    '备份校验失败': 'Backup verification failed',
+    '安装插件': 'Install plugin',
+    '导出失败': 'Export failed',
+    '导出成功': 'Export successful',
+    '插件安装失败': 'Plugin installation failed',
+    '请填写备份路径和密码': 'Enter the backup path and password',
+    '请选择备份保存路径': 'Choose where to save the backup',
+    '请选择插件包路径': 'Choose a plugin package path',
 
   };
   static const Map<String, String> _moreJa = {
@@ -6611,7 +6631,7 @@ class I18n {
     'pluginUninstallConfirm': '「{name}」を削除しますか？',
     'pluginUninstallDone': 'プラグインを削除しました',
     'pluginLoading': 'プラグインを読み込み中…',
-    'pluginVersion': 'v{v}',
+    'pluginVersion': '版 {v}',
     'pluginMinApp': 'アプリ {v}+ が必要',
     'pluginByAuthor': '作者：{a}',
     'sandboxItemGone': '隔離項目は存在しません',
@@ -7806,6 +7826,16 @@ class I18n {
     '确认运行 MOV-DR 退出拦截自检': 'MOV-DR 終了インターセプトセルフテストを確認',
     '将在当前 CPU 真实执行 VMXON/VMPTRLD/VMLAUNCH，并在主控中启用 MOV DR exiting（bit23）；客户机每轮执行 mov rax,dr0（0F 21 C0）两次并 VMCALL，每条 MOV DR 触发 VM-exit（原因 29），处理函数校验退出 RIP 与主控回读并推进 RIP 后 VMRESUME，VMCALL（原因 18）校验轮次并重置 GuestRIP/GuestRSP，完成 16 轮共 32 次 MOVDR 退出后 VMCLEAR/VMXOFF、恢复 CR4；仅在该专用线程内短暂驻留根模式，不拦截系统进程，仅建议在支持 VT-x 且在 BIOS 开启 VT-x 的真机由管理员执行。': '現在の CPU で実際に VMXON/VMPTRLD/VMLAUNCH を実行し、一次制御で MOV DR exiting（bit23）を有効にします。ゲストは各ラウンドで mov rax,dr0（0F 21 C0）を 2 回実行して VMCALL します。各 MOV DR アクセスが VM-exit（原因 29）を発生させ、ハンドラーは終了 RIP と一次制御の読み戻しを検証して RIP を進め、VMRESUME します。VMCALL（原因 18）はラウンド数を検証し GuestRIP/GuestRSP をリセットします。16 ラウンド（MOV-DR 終了 32 回）後に VMCLEAR/VMXOFF と CR4 復元を行います。この専用スレッド内でのみ一時的にルートモードに留まり、システムプロセスを横取りせず、BIOS で VT-x を有効にした実機で管理者が実行する場合にのみ推奨します。',
     '将在当前 CPU 真实执行 VMXON/VMPTRLD/VMLAUNCH，并在 Pin 主控中启用 VMX 抢占定时器（bit5）、向 VMCS 写入计数值 0x2000；客户机执行 jmp \$ 循环，每次抢占定时器到期触发 VM-exit（原因 52），处理函数校验退出 RIP 与 Pin 主控回读、重装计数值后 VMRESUME，累计 16 次退出后停止并 VMCLEAR/VMXOFF、恢复 CR4；仅在该专用线程内短暂驻留根模式，不拦截系统进程，仅建议在支持 VT-x 且在 BIOS 开启 VT-x 的真机由管理员执行。': '現在の CPU で実際に VMXON/VMPTRLD/VMLAUNCH を実行し、ピン制御の bit5 で VMX プリエンプショタイマーを有効にし、VMCS にタイマー値 0x2000 を書き込みます。ゲストは jmp \$ ループを実行し、プリエンプショタイマーが期限切れになるたびに VM-exit（原因 52）が発生します。ハンドラーは終了 RIP とピン制御の読み戻しを検証し、タイマー値を再設定して VMRESUME します。16 回の終了後に停止し、VMCLEAR/VMXOFF と CR4 復元を行います。この専用スレッド内でのみ一時的にルートモードに留まり、システムプロセスを横取りせず、BIOS で VT-x を有効にした実機で管理者が実行する場合にのみ推奨します。',
+    '两次输入的密码不一致': 'パスワードが一致しません',
+    '备份密码至少 6 位': 'パスワードは 6 文字以上必要です',
+    '备份校验失败': 'バックアップの検証に失敗しました',
+    '安装插件': 'プラグインをインストール',
+    '导出失败': 'エクスポート失敗',
+    '导出成功': 'エクスポート完了',
+    '插件安装失败': 'プラグインのインストールに失敗しました',
+    '请填写备份路径和密码': 'バックアップパスとパスワードを入力してください',
+    '请选择备份保存路径': 'バックアップの保存先を選択してください',
+    '请选择插件包路径': 'プラグインパッケージのパスを選択してください',
 
   };
   static const Map<String, String> _moreKo = {
@@ -8047,7 +8077,7 @@ class I18n {
     'pluginUninstallConfirm': '“{name}” 플러그인을 제거할까요?',
     'pluginUninstallDone': '플러그인 제거 완료',
     'pluginLoading': '설치된 플러그인 읽는 중…',
-    'pluginVersion': 'v{v}',
+    'pluginVersion': '버전 {v}',
     'pluginMinApp': '앱 {v}+ 필요',
     'pluginByAuthor': '작성자: {a}',
     'sandboxItemGone': '격리 항목이 없습니다',
@@ -9242,6 +9272,16 @@ class I18n {
     '确认运行 MOV-DR 退出拦截自检': 'MOV-DR 종료 가로채기 자가 점검 확인',
     '将在当前 CPU 真实执行 VMXON/VMPTRLD/VMLAUNCH，并在主控中启用 MOV DR exiting（bit23）；客户机每轮执行 mov rax,dr0（0F 21 C0）两次并 VMCALL，每条 MOV DR 触发 VM-exit（原因 29），处理函数校验退出 RIP 与主控回读并推进 RIP 后 VMRESUME，VMCALL（原因 18）校验轮次并重置 GuestRIP/GuestRSP，完成 16 轮共 32 次 MOVDR 退出后 VMCLEAR/VMXOFF、恢复 CR4；仅在该专用线程内短暂驻留根模式，不拦截系统进程，仅建议在支持 VT-x 且在 BIOS 开启 VT-x 的真机由管理员执行。': '현재 CPU에서 VMXON/VMPTRLD/VMLAUNCH를 실제로 실행하고 1차 제어에서 MOV DR exiting(bit23)을 활성화합니다. 게스트는 각 회차에서 mov rax,dr0(0F 21 C0)을 두 번 실행한 뒤 VMCALL합니다. 각 MOV DR 접근이 VM-exit(원인 29)를 발생시키며 핸들러는 종료 RIP와 1차 제어 읽기 값을 검증하고 RIP를 진행한 뒤 VMRESUME합니다. VMCALL(원인 18)은 회차를 검증하고 GuestRIP/GuestRSP를 재설정합니다. 16회(MOV-DR 종료 32회) 후 VMCLEAR/VMXOFF 및 CR4 복원을 수행합니다. 이 전용 스레드에서만 잠시 루트 모드에 머물며 시스템 프로세스를 가로채지 않으며, BIOS에서 VT-x를 켠 실제 장비에서 관리자가 실행하는 경우에만 권장합니다.',
     '将在当前 CPU 真实执行 VMXON/VMPTRLD/VMLAUNCH，并在 Pin 主控中启用 VMX 抢占定时器（bit5）、向 VMCS 写入计数值 0x2000；客户机执行 jmp \$ 循环，每次抢占定时器到期触发 VM-exit（原因 52），处理函数校验退出 RIP 与 Pin 主控回读、重装计数值后 VMRESUME，累计 16 次退出后停止并 VMCLEAR/VMXOFF、恢复 CR4；仅在该专用线程内短暂驻留根模式，不拦截系统进程，仅建议在支持 VT-x 且在 BIOS 开启 VT-x 的真机由管理员执行。': '현재 CPU에서 VMXON/VMPTRLD/VMLAUNCH를 실제로 실행하고 핀 제어 bit5에서 VMX 프리엠션 타이머를 활성화하며 VMCS에 타이머 값 0x2000을 씁니다. 게스트는 jmp \$ 루프를 실행하고 프리엠션 타이머가 만료될 때마다 VM-exit(원인 52)가 발생합니다. 핸들러는 종료 RIP와 핀 제어 읽기 값을 검증하고 타이머 값을 다시 설정한 뒤 VMRESUME합니다. 16회 종료 후 중지하고 VMCLEAR/VMXOFF 및 CR4 복원을 수행합니다. 이 전용 스레드에서만 잠시 루트 모드에 머물며 시스템 프로세스를 가로채지 않으며, BIOS에서 VT-x를 켠 실제 장비에서 관리자가 실행하는 경우에만 권장합니다.',
+    '两次输入的密码不一致': '비밀번호가 일치하지 않습니다',
+    '备份密码至少 6 位': '비밀번호는 6자 이상이어야 합니다',
+    '备份校验失败': '백업 검증 실패',
+    '安装插件': '플러그인 설치',
+    '导出失败': '내보내기 실패',
+    '导出成功': '내보내기 완료',
+    '插件安装失败': '플러그인 설치 실패',
+    '请填写备份路径和密码': '백업 경로와 비밀번호를 입력하세요',
+    '请选择备份保存路径': '백업 저장 경로를 선택하세요',
+    '请选择插件包路径': '플러그인 패키지 경로를 선택하세요',
 
   };
   // <<< MORE_I18N_END
