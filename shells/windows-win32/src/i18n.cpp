@@ -156,8 +156,16 @@ std::wstring I18n::T(const std::string& key, const std::wstring& fallback) const
 }
 
 std::string I18n::DetectLang() {
+    // GetUserDefaultLocaleName 是 Vista+ API；XP 上退回 GetUserDefaultUILanguage。
     wchar_t locale[LOCALE_NAME_MAX_LENGTH] = {};
-    if (GetUserDefaultLocaleName(locale, LOCALE_NAME_MAX_LENGTH) > 0) {
+    int localeLen = 0;
+    if (HMODULE k32 = GetModuleHandleW(L"kernel32.dll")) {
+        using GetLocaleNameFn = int(WINAPI*)(LPWSTR, int);
+        auto getLocaleName = reinterpret_cast<GetLocaleNameFn>(
+            GetProcAddress(k32, "GetUserDefaultLocaleName"));
+        if (getLocaleName) localeLen = getLocaleName(locale, LOCALE_NAME_MAX_LENGTH);
+    }
+    if (localeLen > 0) {
         std::wstring name(locale);
         for (auto& c : name) c = static_cast<wchar_t>(towlower(c));
         if (name.rfind(L"ja", 0) == 0) return "ja";

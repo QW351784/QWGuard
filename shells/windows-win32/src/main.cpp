@@ -15,7 +15,9 @@
 #ifndef _WIN32_WINNT
 #define _WIN32_WINNT 0x0602
 #endif
-#define WINVER 0x0602
+#ifndef WINVER
+#define WINVER _WIN32_WINNT
+#endif
 
 #include <windows.h>
 #include <commctrl.h>
@@ -33,6 +35,24 @@
 #include "core.h"
 #include "i18n.h"
 #include "json.h"
+
+#ifndef FW_SEMIBOLD
+#define FW_SEMIBOLD 600
+#endif
+
+#if defined(QWGUARD_TARGET_XP)
+#define QWGUARD_EDITION_TEXT L"Windows XP 兼容版"
+#define QWGUARD_EDITION_SHORT L"Windows XP+"
+#define QWGUARD_WINDOWS_MIN_TEXT L"windows_min=5.1"
+#elif defined(QWGUARD_TARGET_WIN7)
+#define QWGUARD_EDITION_TEXT L"Windows 7 兼容版"
+#define QWGUARD_EDITION_SHORT L"Windows 7+"
+#define QWGUARD_WINDOWS_MIN_TEXT L"windows_min=7"
+#else
+#define QWGUARD_EDITION_TEXT L"Windows 8+ 兼容版"
+#define QWGUARD_EDITION_SHORT L"Windows 8+"
+#define QWGUARD_WINDOWS_MIN_TEXT L"windows_min=8"
+#endif
 
 #pragma comment(lib, "comctl32.lib")
 #pragma comment(lib, "shell32.lib")
@@ -107,14 +127,24 @@ std::wstring Fmt(const wchar_t* fmt, ...) {
     wchar_t buf[1024] = {};
     va_list args;
     va_start(args, fmt);
+#ifdef __MINGW32__
+    _vsnwprintf(buf, _countof(buf) - 1, fmt, args);
+    buf[_countof(buf) - 1] = L'\0';
+#else
     _vsnwprintf_s(buf, _countof(buf), _TRUNCATE, fmt, args);
+#endif
     va_end(args);
     return buf;
 }
 
 std::wstring NumberText(double value, int decimals = 1) {
     wchar_t buf[64] = {};
+#ifdef __MINGW32__
+    _snwprintf(buf, _countof(buf) - 1, L"%.*f", decimals, value);
+    buf[_countof(buf) - 1] = L'\0';
+#else
     swprintf_s(buf, L"%.*f", decimals, value);
+#endif
     return buf;
 }
 
@@ -426,7 +456,7 @@ void BuildSettings() {
     std::wstring about =
         L"QW 安全电脑管家 1.4.0\n"
         L"多编程语言版 · Rust 核心 + C++ Win32 原生壳\n"
-        L"支持 Windows 8 / 8.1 / 10 / 11 · x86 (32 位) / x64\n"
+        L"支持 " QWGUARD_EDITION_SHORT L" · x86 (32 位) / x64\n"
         L"五语言：简体中文 / 繁體中文 / English / 日本語 / 한국어";
     MakeLabel(about, 16, 78, 788, 110);
     MakeLabel(g_i18n.T("language", L"语言") + L":", 16, 206, 100, 24);
@@ -464,7 +494,7 @@ void OnLanguageChanged() {
 void CreateChrome(HWND hwnd) {
     g_title = MakeLabel(L"", 24, 14, 760, 34, 0, 0, g_fontTitle, hwnd);
     g_subtitle = MakeLabel(L"", 24, 50, 760, 22, 0, 0, g_fontSub, hwnd);
-    MakeLabel(L"兼容版 · Windows 8+ · x86 / x64", 24, 78, 360, 20, 0, 0, g_fontSub, hwnd);
+    MakeLabel(L"兼容版 · " QWGUARD_EDITION_SHORT L" · x86 / x64", 24, 78, 420, 20, 0, 0, g_fontSub, hwnd);
 
     g_langCombo = MakeControl(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP, 0,
                               824, 24, 168, 180, ID_LANG_COMBO, hwnd);
@@ -485,7 +515,7 @@ void CreateChrome(HWND hwnd) {
 }
 
 void UpdateSubtitle() {
-    SetWindowTextW(g_subtitle, L"多编程语言版 · Rust + C++ Win32 · Windows 8 及以上 · x86 (32 位) / x64");
+    SetWindowTextW(g_subtitle, L"多编程语言版 · Rust + C++ Win32 · " QWGUARD_EDITION_TEXT L" · x86 (32 位) / x64");
 }
 
 LRESULT CALLBACK PageProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
@@ -580,7 +610,7 @@ bool WriteSelfCheck(const std::wstring& path) {
 #else
     report << L"arch=unknown\n";
 #endif
-    report << L"windows_min=8\n";
+    report << QWGUARD_WINDOWS_MIN_TEXT L"\n";
     report << L"core_loaded=" << (loaded ? 1 : 0) << L"\n";
     report << L"core_ping=" << Utf8ToWide(ping.message) << L"\n";
     report << L"core_ok=" << (ping.ok ? 1 : 0) << L"\n";
@@ -604,7 +634,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int showCm
     }
     if (argv) LocalFree(argv);
 
-    SetProcessDPIAware();
+    // SetProcessDPIAware 是 Vista+ API；动态解析，XP 上自动跳过。
+    if (HMODULE user32 = GetModuleHandleW(L"user32.dll")) {
+        using SetDpiAwareFn = BOOL(WINAPI*)();
+        auto setDpiAware = reinterpret_cast<SetDpiAwareFn>(
+            GetProcAddress(user32, "SetProcessDPIAware"));
+        if (setDpiAware) setDpiAware();
+    }
     INITCOMMONCONTROLSEX icc = {sizeof(icc), ICC_STANDARD_CLASSES | ICC_BAR_CLASSES};
     InitCommonControlsEx(&icc);
     g_i18n.Load(ExeDirectory());

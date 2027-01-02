@@ -8,12 +8,20 @@
 #ifndef MyArch
   #define MyArch "x86"
 #endif
+#ifndef MyVariant
+  #define MyVariant "Win8"
+#endif
+#ifndef MyMinVersion
+  #define MyMinVersion "6.2"
+#endif
 
 #define MyAppName "QW 安全电脑管家（多编程语言版）"
 #define MyAppVersion "1.4.0"
 #define MyAppPublisher "QW"
 #define MyAppExeName "QWGuard.Win32.exe"
-#define MyAppId "{{C3A2E6D1-6B0B-4C55-9D6F-8A5D3B7F2C10}"
+#ifndef MyAppId
+  #define MyAppId "{{C3A2E6D1-6B0B-4C55-9D6F-8A5D3B7F2C10}"
+#endif
 
 [Setup]
 AppId={#MyAppId}
@@ -25,12 +33,12 @@ DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 OutputDir=..\dist
-OutputBaseFilename=QWGuard-MultiLang-Win8-{#MyArch}-Setup-{#MyAppVersion}
+OutputBaseFilename=QWGuard-MultiLang-{#MyVariant}-{#MyArch}-Setup-{#MyAppVersion}
 Compression=lzma2/normal
 SolidCompression=no
 WizardStyle=modern
-; Windows 8 = NT 6.2；覆盖 Windows 8 / 8.1 / 10 / 11，不限制 x86/x64 宿主。
-MinVersion=6.2
+; 默认 Windows 8 = NT 6.2；Win7 兼容构建覆盖为 6.1。
+MinVersion={#MyMinVersion}
 UninstallDisplayName={#MyAppName}
 UninstallDisplayIcon={app}\{#MyAppExeName}
 CloseApplications=no

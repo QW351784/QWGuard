@@ -1,0 +1,203 @@
+name: Build Windows legacy shells (Win7 x86/x64)
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "shells/windows-win32/**"
+      - "shells/shared/i18n.json"
+      - "native/patches/windows7-runtime/**"
+      - "installer/setup-win32.iss"
+      - ".github/workflows/build-windows-legacy.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  win7:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86
+            cmake_arch: Win32
+            msvc_arch: x86
+            rust_target: i686-win7-windows-msvc
+            machine: 0x014c
+          - arch: x64
+            cmake_arch: x64
+            msvc_arch: x64
+            rust_target: x86_64-win7-windows-msvc
+            machine: 0x8664
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup MSVC
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.msvc_arch }}
+
+      - name: Setup Rust nightly + rust-src
+        uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: rust-src
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native -> target
+          key: win7-${{ matrix.arch }}
+          cache-on-failure: true
+
+      - name: Apply runtime-sync std patch
+        shell: pwsh
+        run: |
+          $src = Join-Path (rustc +nightly --print sysroot) 'lib\rustlib\src\rust\library\std\src\sys\sync'
+          if (-not (Test-Path (Join-Path $src 'mutex\windows7.rs'))) { throw "rust-src missing: $src" }
+          Copy-Item 'native\patches\windows7-runtime\mutex_windows7.rs' (Join-Path $src 'mutex\windows7.rs') -Force
+          Copy-Item 'native\patches\windows7-runtime\condvar_windows7.rs' (Join-Path $src 'condvar\condvar_windows7.rs') -Force -ErrorAction SilentlyContinue
+          Copy-Item 'native\patches\windows7-runtime\condvar_windows7.rs' (Join-Path $src 'condvar\windows7.rs') -Force
+          Write-Host "std sync patch applied: $src"
+
+      - name: Build Rust core (Win7 baseline, static CRT)
+        shell: pwsh
+        run: |
+          $env:RUSTFLAGS = "-C target-feature=+crt-static -C link-arg=/SUBSYSTEM:WINDOWS,6.01"
+          cargo +nightly build --release --locked --lib --manifest-path native/Cargo.toml --target ${{ matrix.rust_target }} -Z build-std=std,panic_abort
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $dll = "native\target\${{ matrix.rust_target }}\release\toolkit_native.dll"
+          if (-not (Test-Path $dll)) { throw "missing $dll" }
+          Get-Item $dll | Select-Object Name, Length
+
+      - name: Verify Win7 runtime imports
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dll = "native\target\${{ matrix.rust_target }}\release\toolkit_native.dll"
+          $dumpbin = (Get-Command dumpbin.exe).Source
+          $imports = & $dumpbin /imports $dll
+          $badPattern = 'AcquireSRWLock|ReleaseSRWLock|TryAcquireSRWLock|SleepConditionVariable|WakeConditionVariable|WakeAllConditionVariable|InitializeConditionVariable'
+          $bad = $imports | Select-String -Pattern $badPattern
+          if ($bad) { $bad; throw "static SRW/CondVar import found in $dll" }
+          $crt = $imports | Select-String -Pattern 'VCRUNTIME|api-ms-win-crt|MSVCP'
+          if ($crt) { $crt; throw "dynamic CRT import found in $dll" }
+          Write-Host "OK: Win7 baseline DLL imports clean (no SRW/CondVar, static CRT)"
+
+      - name: Configure Win7 Win32 shell
+        run: cmake -S shells/windows-win32 -B build-win7 -A ${{ matrix.cmake_arch }} -DQWGUARD_TARGET_WIN7=ON
+
+      - name: Build Win7 Win32 shell
+        run: cmake --build build-win7 --config Release --parallel
+
+      - name: Stage payload and verify PE Win7 compatibility
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $stage = "dist/QWGuard-MultiLang-Win7-${{ matrix.arch }}"
+          New-Item -ItemType Directory -Force $stage | Out-Null
+          $exe = "build-win7/Release/QWGuard.Win32.exe"
+          $dll = "native/target/${{ matrix.rust_target }}/release/toolkit_native.dll"
+          if (-not (Test-Path $exe)) { throw "missing $exe" }
+          if (-not (Test-Path $dll)) { throw "missing $dll" }
+          Copy-Item $exe $stage -Force
+          Copy-Item $dll $stage -Force
+          Copy-Item "shells/shared/i18n.json" $stage -Force
+          Copy-Item "shells/windows-win32/README.md" "$stage/README-win32.md" -Force
+
+          $dumpbin = (Get-Command dumpbin.exe).Source
+          $exeImports = & $dumpbin /imports "$stage/QWGuard.Win32.exe"
+          $exeCrt = $exeImports | Select-String -Pattern 'VCRUNTIME|api-ms-win-crt|MSVCP'
+          if ($exeCrt) { $exeCrt; throw "dynamic CRT import found in shell exe" }
+
+          function Check-Pe([string]$path, [int]$wantMachine) {
+            $bytes = [IO.File]::ReadAllBytes($path)
+            $pe = [BitConverter]::ToInt32($bytes, 0x3C)
+            $sig = [Text.Encoding]::ASCII.GetString($bytes, $pe, 4)
+            if ($sig -ne "PE`0`0") { throw "bad PE signature: $path" }
+            $machine = [BitConverter]::ToUInt16($bytes, $pe + 4)
+            $opt = $pe + 24
+            $maj = [BitConverter]::ToUInt16($bytes, $opt + 48)
+            $min = [BitConverter]::ToUInt16($bytes, $opt + 50)
+            "PE $path machine=0x{0:X4} subsystem={1}.{2}" -f $machine, $maj, $min
+            if ($machine -ne $wantMachine) { throw "$path wrong machine 0x{0:X4}, want 0x{1:X4}" -f $machine, $wantMachine }
+            if ($maj -gt 6 -or ($maj -eq 6 -and $min -gt 1)) { throw "$path subsystem version $maj.$min > 6.1 (not Windows 7 compatible)" }
+          }
+          Check-Pe "$stage/QWGuard.Win32.exe" ${{ matrix.machine }}
+          Check-Pe "$stage/toolkit_native.dll" ${{ matrix.machine }}
+
+          $report = "$stage/self-check.txt"
+          $p = Start-Process -FilePath "$stage/QWGuard.Win32.exe" -ArgumentList '--self-check', $report -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "self-check exited $($p.ExitCode)" }
+          if (-not (Test-Path $report)) { throw "self-check report missing" }
+          $text = Get-Content $report -Raw
+          Write-Host $text
+          if ($text -notmatch 'core_loaded=1') { throw "core not loaded" }
+          if ($text -notmatch 'core_ok=1') { throw "core ping failed" }
+          if ($text -notmatch "arch=${{ matrix.arch }}") { throw "arch mismatch" }
+          if ($text -notmatch 'windows_min=7') { throw "windows_min missing" }
+
+      - name: Package portable zip
+        shell: pwsh
+        run: |
+          $zip = "dist/QWGuard-MultiLang-Win7-1.4.0-${{ matrix.arch }}.zip"
+          Compress-Archive -Path "dist/QWGuard-MultiLang-Win7-${{ matrix.arch }}/*" -DestinationPath $zip -Force
+          Get-Item $zip | Select-Object Name, Length
+
+      - name: Build Inno Setup installer (Win7 x86/x64)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") |
+            Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress
+            $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") |
+              Where-Object { Test-Path $_ } | Select-Object -First 1
+          }
+          if (-not $iscc) { throw 'ISCC.exe not found' }
+          $stage = (Resolve-Path "dist/QWGuard-MultiLang-Win7-${{ matrix.arch }}").Path
+          & $iscc "/DMyPayloadDir=$stage" "/DMyArch=${{ matrix.arch }}" "/DMyVariant=Win7" "/DMyMinVersion=6.1" "installer\setup-win32.iss"
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed: $LASTEXITCODE" }
+          $setup = "dist/QWGuard-MultiLang-Win7-${{ matrix.arch }}-Setup-1.4.0.exe"
+          if (-not (Test-Path $setup)) { throw "missing $setup" }
+          Get-Item $setup | Select-Object Name, Length
+
+      - name: Smoke install/run/uninstall (Win7 build on Windows runner)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = "dist/QWGuard-MultiLang-Win7-${{ matrix.arch }}-Setup-1.4.0.exe"
+          Start-Process -FilePath $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
+          $instDir = Join-Path $env:LOCALAPPDATA 'Programs\QWGuardMultiLang'
+          $installedExe = Join-Path $instDir 'QWGuard.Win32.exe'
+          if (-not (Test-Path $installedExe)) { throw "not installed: $installedExe" }
+          $reg = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\QWGuardMultiLang'
+          if (-not (Test-Path $reg)) { throw "uninstall registry missing: $reg" }
+          $report = Join-Path $env:TEMP "qwguard-win7-installed-check.txt"
+          $p = Start-Process -FilePath $installedExe -ArgumentList '--self-check', $report -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "installed self-check failed: $($p.ExitCode)" }
+          $text = Get-Content $report -Raw
+          if ($text -notmatch 'core_ok=1') { throw "installed core check failed" }
+          if ($text -notmatch 'windows_min=7') { throw "installed windows_min wrong" }
+          $unins = Join-Path $instDir 'unins000.exe'
+          if (-not (Test-Path $unins)) { throw "uninstaller missing: $unins" }
+          Start-Process -FilePath $unins -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
+          Start-Sleep -Seconds 2
+          if (Test-Path $installedExe) { throw "uninstall left binary behind" }
+          if (Test-Path $reg) { throw "uninstall registry not cleaned" }
+          Write-Host "smoke-ok: arch=${{ matrix.arch }} win7 install-registry-selfcheck-uninstall PASS"
+
+      - name: Upload portable + installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: qwguard-windows-multilang-win7-${{ matrix.arch }}
+          if-no-files-found: error
+          path: dist/

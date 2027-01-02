@@ -3,34 +3,82 @@ project(QWGuard.Win32 LANGUAGES CXX)
 enable_language(RC)
 
 if(NOT WIN32)
-  message(FATAL_ERROR "QWGuard Win32 compatibility shell must be built on Windows")
+  message(FATAL_ERROR "QWGuard Win32 compatibility shell must be built for Windows")
+endif()
+
+option(QWGUARD_TARGET_WIN7 "Build Windows 7 compatible variant (NT 6.1)" OFF)
+option(QWGUARD_TARGET_XP "Build Windows XP compatible variant (NT 5.1 x86 / 5.2 x64)" OFF)
+
+if(QWGUARD_TARGET_XP AND QWGUARD_TARGET_WIN7)
+  message(FATAL_ERROR "QWGUARD_TARGET_XP and QWGUARD_TARGET_WIN7 are mutually exclusive")
 endif()
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+if(QWGUARD_TARGET_XP)
+  if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+    set(QWGUARD_WINVER 0x0502)
+    set(QWGUARD_SUBSYSTEM 5.02)
+  else()
+    set(QWGUARD_WINVER 0x0501)
+    set(QWGUARD_SUBSYSTEM 5.01)
+  endif()
+  set(QWGUARD_RC app-legacy.rc)
+  set(QWGUARD_TAG QWGUARD_TARGET_XP)
+elseif(QWGUARD_TARGET_WIN7)
+  set(QWGUARD_WINVER 0x0601)
+  set(QWGUARD_SUBSYSTEM 6.01)
+  set(QWGUARD_RC app.rc)
+  set(QWGUARD_TAG QWGUARD_TARGET_WIN7)
+else()
+  set(QWGUARD_WINVER 0x0602)
+  set(QWGUARD_SUBSYSTEM 6.02)
+  set(QWGUARD_RC app.rc)
+  set(QWGUARD_TAG "")
+endif()
 
 add_executable(QWGuard.Win32 WIN32
   src/main.cpp
   src/core.cpp
   src/i18n.cpp
   src/json.cpp
-  app.rc
+  ${QWGUARD_RC}
 )
 
 target_compile_definitions(QWGuard.Win32 PRIVATE
   UNICODE
   _UNICODE
   WIN32_LEAN_AND_MEAN
-  _WIN32_WINNT=0x0602
-  WINVER=0x0602
+  _WIN32_WINNT=${QWGUARD_WINVER}
+  WINVER=${QWGUARD_WINVER}
+  ${QWGUARD_TAG}
 )
-target_compile_options(QWGuard.Win32 PRIVATE /utf-8 /W3 /EHsc)
-set_property(TARGET QWGuard.Win32 PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded")
-target_link_libraries(QWGuard.Win32 PRIVATE comctl32 shell32 gdi32 user32)
 
-# 不依赖 VC++ 运行库 DLL（/MT 静态链接），Windows 8 干净系统也可直接运行。
+if(MINGW)
+  target_compile_options(QWGuard.Win32 PRIVATE
+    -municode -O2 -Wall
+    -finput-charset=UTF-8 -fexec-charset=UTF-8 -fwide-exec-charset=UTF-16LE
+  )
+  target_link_options(QWGuard.Win32 PRIVATE
+    -municode -static -static-libgcc -static-libstdc++
+    -Wl,--subsystem,windows:${QWGUARD_SUBSYSTEM}
+  )
+  set(CMAKE_RC_FLAGS "${CMAKE_RC_FLAGS} --codepage=65001")
+elseif(MSVC)
+  target_compile_options(QWGuard.Win32 PRIVATE /utf-8 /W3 /EHsc)
+  set_property(TARGET QWGuard.Win32 PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded")
+endif()
+
+target_link_libraries(QWGuard.Win32 PRIVATE comctl32 shell32 gdi32 user32 advapi32)
+
 set_target_properties(QWGuard.Win32 PROPERTIES
   OUTPUT_NAME "QWGuard.Win32"
-  LINK_FLAGS "/MANIFEST:NO"
   VS_GLOBAL_GenerateManifest "false"
 )
+
+if(MSVC)
+  set_target_properties(QWGuard.Win32 PROPERTIES
+    LINK_FLAGS "/MANIFEST:NO /SUBSYSTEM:WINDOWS,${QWGUARD_SUBSYSTEM}"
+  )
+endif()
