@@ -17,6 +17,7 @@ import 'desktop_monitor.dart';
 import 'state.dart';
 import 'i18n.dart';
 import 'harmony_slider.dart';
+import 'magnetic_card.dart';
 import 'scan_fx.dart';
 import 'theme.dart';
 import 'treemap.dart';
@@ -3590,9 +3591,10 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _hero(Color primary, bool isDark) {
-    return LiquidGlass(
+    return MagneticCard(
       radius: 28,
       padding: const EdgeInsets.fromLTRB(24, 22, 24, 20),
+      glowColor: primary,
       gradient: LinearGradient(
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
@@ -3722,9 +3724,10 @@ class _HomePageState extends State<HomePage> {
   }) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final primary = Theme.of(context).colorScheme.primary;
-    return LiquidGlass(
+    return MagneticCard(
       radius: 20,
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      glowColor: primary,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -3804,9 +3807,10 @@ class _HomePageState extends State<HomePage> {
     Color color,
     VoidCallback onTap,
   ) {
-    return LiquidGlass(
+    return MagneticCard(
       radius: 22,
       padding: const EdgeInsets.fromLTRB(12, 14, 12, 14),
+      glowColor: color,
       onTap: onTap,
       child: Column(
         children: [
@@ -8729,6 +8733,16 @@ class _QuarantinePageState extends State<QuarantinePage> {
   int get _total =>
       _items.fold(0, (a, b) => a + ((b['size'] as num?)?.toInt() ?? 0));
 
+  Future<void> _openSandbox(Map<String, dynamic> it) async {
+    final id = it['id'].toString();
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _SandboxDialog(item: it, itemId: id),
+    );
+    if (mounted) _load();
+  }
+
   String _time(num? t) {
     if (t == null || t == 0) return '';
     final d = DateTime.fromMillisecondsSinceEpoch(t.toInt() * 1000);
@@ -8930,7 +8944,7 @@ class _QuarantinePageState extends State<QuarantinePage> {
                                   ),
                                   const SizedBox(height: 2),
                                   Text(
-                                    '${_size((it['size'] as num?)?.toInt() ?? 0)} · ${_time(it['time'] as num?)} · ${it['engine'] ?? ''}',
+                                    '${_size((it['size'] as num?)?.toInt() ?? 0)} · ${_time(it['time'] as num?)} · ${it['engine'] ?? ''}${it['sandbox_ready'] == true ? ' · ${I18n.t('sandboxListBadge')}' : ''}',
                                     style: TextStyle(
                                       fontSize: 9.5,
                                       color: isDark
@@ -8939,6 +8953,13 @@ class _QuarantinePageState extends State<QuarantinePage> {
                                     ),
                                   ),
                                 ],
+                              ),
+                            ),
+                            TextButton(
+                              onPressed: () => _openSandbox(it),
+                              child: Text(
+                                I18n.t('sandboxAction'),
+                                style: const TextStyle(fontSize: 12),
                               ),
                             ),
                             TextButton(
@@ -8964,6 +8985,511 @@ class _QuarantinePageState extends State<QuarantinePage> {
                     },
                   ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 隔离沙盒面板：按需解密隔离样本到独立沙盒目录，限时运行并记录输出。
+class _SandboxDialog extends StatefulWidget {
+  final Map<String, dynamic> item;
+  final String itemId;
+  const _SandboxDialog({required this.item, required this.itemId});
+
+  @override
+  State<_SandboxDialog> createState() => _SandboxDialogState();
+}
+
+class _SandboxDialogState extends State<_SandboxDialog> {
+  Map<String, dynamic>? _manifest;
+  Map<String, dynamic>? _lastRun;
+  bool _busy = false;
+  String _status = '';
+
+  String get _id => widget.itemId;
+  String get _name => (_manifest?['name'] ?? widget.item['name'] ?? '').toString();
+  String get _origin => (_manifest?['origin'] ?? widget.item['origin'] ?? '').toString();
+
+  @override
+  void initState() {
+    super.initState();
+    _loadStatus();
+  }
+
+  Future<void> _loadStatus() async {
+    setState(() {
+      _busy = true;
+      _status = I18n.t('sandboxPreparing');
+    });
+    Map<String, dynamic> r = const {};
+    try {
+      final id = _id;
+      r = await Isolate.run(() => Api.quarantineSandboxStatus(id));
+    } catch (_) {}
+    if (!mounted) return;
+    final d = (r['success'] == true && r['data'] is Map)
+        ? (r['data'] as Map).cast<String, dynamic>()
+        : null;
+    setState(() {
+      _busy = false;
+      _status = '';
+      if (d != null && d['prepared'] == true && d['manifest'] is Map) {
+        _manifest = (d['manifest'] as Map).cast<String, dynamic>();
+      } else if (d != null && d['item_exists'] == false) {
+        _status = I18n.t('sandboxItemGone');
+      }
+    });
+  }
+
+  Future<bool> _auth(String action) async {
+    if (!mounted) return false;
+    return strictAuth(context, action);
+  }
+
+  Future<void> _prepare() async {
+    if (_busy) return;
+    if (!await _auth(I18n.t('sandboxAuthPrepare'))) return;
+    if (!mounted) return;
+    setState(() {
+      _busy = true;
+      _status = I18n.t('sandboxPreparing');
+      _lastRun = null;
+    });
+    Map<String, dynamic> r = const {};
+    try {
+      final id = _id;
+      r = await Isolate.run(() => Api.quarantineSandboxPrepare(id));
+    } catch (_) {}
+    if (!mounted) return;
+    final ok = r['success'] == true && r['data'] is Map;
+    setState(() {
+      _busy = false;
+      if (ok) {
+        _manifest = (r['data'] as Map).cast<String, dynamic>();
+        _status = '';
+      } else {
+        _status = r['message']?.toString() ?? I18n.t('sandboxPrepareFail');
+      }
+    });
+  }
+
+  Future<void> _run() async {
+    if (_busy || _manifest == null) return;
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (_) => QDialog(
+        icon: Icons.warning_amber_rounded,
+        title: I18n.t('sandboxRunTitle'),
+        body: I18n.t('sandboxRunWarn'),
+        okText: I18n.t('sandboxRun'),
+        cancelText: I18n.t('mCancel'),
+      ),
+    );
+    if (confirm != true) return;
+    if (!await _auth(I18n.t('sandboxRunAuth'))) return;
+    if (!mounted) return;
+    setState(() {
+      _busy = true;
+      _status = I18n.t('sandboxPreparing');
+    });
+    Map<String, dynamic> r = const {};
+    try {
+      final id = _id;
+      r = await Isolate.run(() => Api.quarantineSandboxRun(id));
+    } catch (_) {}
+    if (!mounted) return;
+    final ok = r['success'] == true && r['data'] is Map;
+    final data = ok ? (r['data'] as Map).cast<String, dynamic>() : const <String, dynamic>{};
+    setState(() {
+      _busy = false;
+      if (ok && data['run'] is Map) {
+        _lastRun = (data['run'] as Map).cast<String, dynamic>();
+        _status = r['message']?.toString() ?? I18n.t('sandboxRunOk');
+      } else {
+        _status = r['message']?.toString() ?? I18n.t('sandboxRunFail');
+      }
+    });
+    await _loadStatusAfterRun();
+  }
+
+  Future<void> _loadStatusAfterRun() async {
+    Map<String, dynamic> r = const {};
+    try {
+      final id = _id;
+      r = await Isolate.run(() => Api.quarantineSandboxStatus(id));
+    } catch (_) {}
+    if (!mounted) return;
+    final d = (r['success'] == true && r['data'] is Map)
+        ? (r['data'] as Map).cast<String, dynamic>()
+        : null;
+    if (d != null && d['prepared'] == true && d['manifest'] is Map) {
+      setState(() => _manifest = (d['manifest'] as Map).cast<String, dynamic>());
+    }
+  }
+
+  Future<void> _clean() async {
+    if (_busy) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => QDialog(
+        icon: Icons.delete_forever_rounded,
+        title: I18n.t('sandboxClean'),
+        body: I18n.t('sandboxSub'),
+        okText: I18n.t('sandboxClean'),
+        cancelText: I18n.t('mCancel'),
+      ),
+    );
+    if (ok != true) return;
+    if (!await _auth(I18n.t('sandboxCleanAuth'))) return;
+    if (!mounted) return;
+    setState(() {
+      _busy = true;
+      _status = '';
+    });
+    Map<String, dynamic> r = const {};
+    try {
+      final id = _id;
+      r = await Isolate.run(() => Api.quarantineSandboxClean(id));
+    } catch (_) {}
+    if (!mounted) return;
+    final good = r['success'] == true;
+    setState(() {
+      _busy = false;
+      if (good) {
+        _manifest = null;
+        _lastRun = null;
+        _status = I18n.t('sandboxCleaned');
+      } else {
+        _status = r['message']?.toString() ?? I18n.t('sandboxPrepareFail');
+      }
+    });
+  }
+
+  String _fmtTime(num? t) {
+    if (t == null || t == 0) return '';
+    final d = DateTime.fromMillisecondsSinceEpoch(t.toInt() * 1000);
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${d.year}-${two(d.month)}-${two(d.day)} ${two(d.hour)}:${two(d.minute)}:${two(d.second)}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final primary = Theme.of(context).colorScheme.primary;
+    final m = _manifest;
+    final runs = ((m?['runs'] as List?) ?? const [])
+        .map((e) => (e as Map).cast<String, dynamic>())
+        .toList();
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 660, maxHeight: 640),
+        child: LiquidGlass(
+          radius: 26,
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+          forceGlass: true,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.science_rounded, size: 22, color: primary),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          I18n.t('sandbox'),
+                          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+                        ),
+                        Text(
+                          '$_name · $_origin',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            color: isDark ? Colors.white54 : Colors.black54,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: I18n.t('关闭'),
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.close_rounded, size: 19),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFB300).withValues(alpha: isDark ? 0.12 : 0.14),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: const Color(0xFFFFB300).withValues(alpha: 0.35),
+                  ),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(Icons.info_outline_rounded, size: 16, color: Color(0xFFB26A00)),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        I18n.t('sandboxSub'),
+                        style: TextStyle(
+                          fontSize: 11,
+                          height: 1.5,
+                          color: isDark ? Colors.white70 : Colors.black87,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
+              if (_status.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(
+                    _status,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: isDark ? Colors.white70 : Colors.black54,
+                    ),
+                  ),
+                ),
+              Flexible(
+                child: m == null
+                    ? Center(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 18),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.shield_outlined,
+                                size: 40,
+                                color: primary.withValues(alpha: 0.7),
+                              ),
+                              const SizedBox(height: 10),
+                              Text(
+                                I18n.t('sandbox'),
+                                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                              ),
+                              const SizedBox(height: 12),
+                              LiquidButton(
+                                text: _busy ? I18n.t('sandboxPreparing') : I18n.t('sandboxAuthPrepare'),
+                                icon: Icons.science_rounded,
+                                onTap: _busy ? null : _prepare,
+                              ),
+                            ],
+                          ),
+                        ),
+                      )
+                    : SingleChildScrollView(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _kv(I18n.t('sandboxSample'), m['sample']?.toString() ?? ''),
+                            _kv(I18n.t('sandboxDir'), m['dir']?.toString() ?? ''),
+                            _kv(
+                              I18n.t('sandboxTimeoutLabel'),
+                              I18n.t('sandboxTimeout').replaceAll('{ms}', '${m['timeout_ms'] ?? 12000}'),
+                            ),
+                            _kv(
+                              I18n.t('sandboxPreparedAt'),
+                              _fmtTime((m['prepared_at'] as num?)),
+                            ),
+                            const SizedBox(height: 4),
+                            Row(
+                              children: [
+                                Icon(
+                                  Icons.verified_rounded,
+                                  size: 15,
+                                  color: const Color(0xFF18A058),
+                                ),
+                                const SizedBox(width: 5),
+                                Text(
+                                  I18n.t('sandboxHashOk'),
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    color: Color(0xFF18A058),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 12),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: LiquidButton(
+                                    text: _busy ? I18n.t('sandboxPreparing') : I18n.t('sandboxRun'),
+                                    icon: Icons.play_arrow_rounded,
+                                    onTap: _busy ? null : _run,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                TextButton(
+                                  onPressed: _busy ? null : _prepare,
+                                  child: Text(I18n.t('sandboxRebuild'), style: const TextStyle(fontSize: 11.5)),
+                                ),
+                                TextButton(
+                                  onPressed: _busy ? null : _clean,
+                                  child: Text(
+                                    I18n.t('sandboxClean'),
+                                    style: const TextStyle(fontSize: 11.5, color: Colors.redAccent),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            if (_lastRun != null) ...[
+                              const SizedBox(height: 6),
+                              _runCard(_lastRun!),
+                            ],
+                            const SizedBox(height: 10),
+                            Text(
+                              I18n.t('sandboxRuns'),
+                              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                            ),
+                            const SizedBox(height: 4),
+                            if (runs.isEmpty)
+                              Text(
+                                I18n.t('sandboxNoRuns'),
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: isDark ? Colors.white38 : Colors.black45,
+                                ),
+                              )
+                            else
+                              for (final r in runs.reversed.take(5)) _runCard(r),
+                          ],
+                        ),
+                      ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _kv(String k, String v) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 3),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 74,
+            child: Text(
+              k,
+              style: TextStyle(
+                fontSize: 10.5,
+                color: isDark ? Colors.white38 : Colors.black45,
+              ),
+            ),
+          ),
+          Expanded(
+            child: SelectableText(
+              v,
+              style: const TextStyle(fontSize: 11),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _runCard(Map<String, dynamic> r) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final timedOut = r['timed_out'] == true;
+    final code = r['exit_code'];
+    final ms = (r['elapsed_ms'] as num?)?.toInt() ?? 0;
+    final out = (r['stdout_tail'] ?? '').toString().trim();
+    final err = (r['stderr_tail'] ?? '').toString().trim();
+    final badgeColor = timedOut ? const Color(0xFFFFB300) : const Color(0xFF18A058);
+    return Container(
+      margin: const EdgeInsets.only(top: 6),
+      padding: const EdgeInsets.all(9),
+      decoration: BoxDecoration(
+        color: isDark ? Colors.white.withValues(alpha: 0.05) : Colors.black.withValues(alpha: 0.035),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  _fmtTime(r['time'] as num?),
+                  style: TextStyle(
+                    fontSize: 10,
+                    color: isDark ? Colors.white54 : Colors.black54,
+                  ),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                decoration: BoxDecoration(
+                  color: badgeColor.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  timedOut
+                      ? I18n.t('sandboxTimedOut')
+                      : (code != null
+                          ? I18n.ts('sandboxExit', {'code': '$code'})
+                          : I18n.t('sandboxRunOk')),
+                  style: TextStyle(fontSize: 9.5, color: badgeColor, fontWeight: FontWeight.w600),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                I18n.ts('sandboxElapsed', {'ms': '$ms'}),
+                style: TextStyle(fontSize: 9.5, color: isDark ? Colors.white38 : Colors.black45),
+              ),
+            ],
+          ),
+          if (out.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              I18n.t('sandboxStdout'),
+              style: TextStyle(fontSize: 9.5, color: isDark ? Colors.white38 : Colors.black45),
+            ),
+            SelectableText(
+              out,
+              style: const TextStyle(fontSize: 10, height: 1.35),
+            ),
+          ],
+          if (err.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              I18n.t('sandboxStderr'),
+              style: TextStyle(fontSize: 9.5, color: isDark ? Colors.white38 : Colors.black45),
+            ),
+            SelectableText(
+              err,
+              style: const TextStyle(fontSize: 10, height: 1.35),
+            ),
+          ],
+          if (out.isEmpty && err.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 3),
+              child: Text(
+                I18n.t('sandboxNoOutput'),
+                style: TextStyle(fontSize: 10, color: isDark ? Colors.white38 : Colors.black45),
+              ),
+            ),
         ],
       ),
     );

@@ -297,6 +297,16 @@ class Api {
       _one('quarantine_delete', id);
   static Map<String, dynamic> quarantineClear() => _buf('quarantine_clear');
 
+  // ============ 隔离沙盒 ============
+  static Map<String, dynamic> quarantineSandboxPrepare(String id) =>
+      _one('quarantine_sandbox_prepare', id, cap: 32768);
+  static Map<String, dynamic> quarantineSandboxStatus(String id) =>
+      _one('quarantine_sandbox_status', id, cap: 32768);
+  static Map<String, dynamic> quarantineSandboxRun(String id) =>
+      _one('quarantine_sandbox_run', id, cap: 32768);
+  static Map<String, dynamic> quarantineSandboxClean(String id) =>
+      _one('quarantine_sandbox_clean', id, cap: 8192);
+
   // ============ 密码 / 安全设置 ============
   static Map<String, dynamic> passwordSet(String pwd) =>
       _one('password_set', pwd);

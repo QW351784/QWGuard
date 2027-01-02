@@ -774,6 +774,18 @@ class _ShellState extends State<Shell>
     _pageAnim.forward(from: 0);
   }
 
+  /// Dock 明暗主题快捷按钮：切到与当前相反的模式，并从按钮位置扩散光波动画。
+  void _toggleTheme() {
+    final app = ToolboxApp.of(context);
+    if (app == null) return;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final next = dark ? ThemeOption.light : ThemeOption.dark;
+    final size = MediaQuery.of(context).size;
+    Ui.themeOrigin.value = Offset(size.width / 2 + 120, size.height - 58);
+    Ui.theme.value = next; // ToolboxApp 监听并重建 MaterialApp
+    unawaited(AppSettings.saveTheme(next));
+  }
+
   void _rebuild() {
     // 托盘菜单/设置变化可能发生在冻结状态，先把帧调度叫回来再重建。
     _wakeAnim();
@@ -1309,6 +1321,7 @@ class _ShellState extends State<Shell>
                 icons: _icons,
                 onTap: _switchPage,
                 onSearch: _openSearch,
+                onThemeToggle: _toggleTheme,
               ),
             ),
           ),
@@ -1596,12 +1609,14 @@ class _Dock extends StatelessWidget {
   final List<IconData> icons;
   final ValueChanged<int> onTap;
   final VoidCallback onSearch;
+  final VoidCallback onThemeToggle;
 
   const _Dock({
     required this.index,
     required this.icons,
     required this.onTap,
     required this.onSearch,
+    required this.onThemeToggle,
   });
 
   @override
@@ -1665,6 +1680,12 @@ class _Dock extends StatelessWidget {
             height: 24,
             color: isDark ? Colors.white24 : Colors.black12,
             margin: const EdgeInsets.symmetric(horizontal: 6),
+          ),
+          _DockItem(
+            icon: isDark ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
+            label: I18n.t('themeToggle'),
+            selected: false,
+            onTap: onThemeToggle,
           ),
           _DockItem(
             icon: Icons.search_rounded,

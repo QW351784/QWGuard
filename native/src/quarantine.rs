@@ -10,15 +10,19 @@
 //! - 不整体读进内存，64KB 分块流式处理，几个 G 的文件也不炸内存
 
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::ffi::c_char;
 use std::fs;
 use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 use crate::ext::cfg_dir;
 use crate::{cstr, fail, ok};
+
+const SANDBOX_TIMEOUT_MS: u64 = 12_000;
 
 const MAGIC2: [u8; 4] = *b"QQT2";
 const MAGIC1: [u8; 4] = *b"QQT1";
@@ -320,6 +324,342 @@ fn sha256_of(path: &Path) -> String {
         .collect()
 }
 
+
+// ================= 隔离沙盒（用户态） =================
+//
+// 隔离库里的 `.qqt` 始终是加密封存的；「隔离沙盒」是按需解密一份到
+// `<cfg>/sandbox/<id>/sample/` 做隔离观察，不恢复原路径、不改隔离索引。
+// 隔离边界（明确告知用户，不冒充虚拟机）：
+// - 独立 sample / workspace / profile / temp / logs 目录；
+// - 子进程清空继承环境，只注入最小系统环境与沙盒内的 HOME/TEMP/APPDATA；
+// - 运行限时 12 秒，超时强制结束（Windows 用 taskkill /T /F 杀进程树）；
+// - 不阻断网络、不拦截内核驱动/注册表写入 —— 用户态机制无法做到这些。
+// 删除/恢复/清空隔离项时同步销毁对应沙盒，避免解密样本残留。
+
+#[derive(Serialize, Deserialize, Clone, Default)]
+struct SandboxRun {
+    pub time: u64,
+    pub exit_code: Option<i32>,
+    pub timed_out: bool,
+    pub elapsed_ms: u64,
+    #[serde(default)]
+    pub killed_tree: bool,
+    #[serde(default)]
+    pub stdout_tail: String,
+    #[serde(default)]
+    pub stderr_tail: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Default)]
+struct SandboxManifest {
+    pub id: String,
+    pub name: String,
+    pub origin: String,
+    pub sha256: String,
+    pub size: u64,
+    pub prepared_at: u64,
+    pub mode: String,
+    pub sample: String,
+    pub dir: String,
+    pub timeout_ms: u64,
+    #[serde(default)]
+    pub runs: Vec<SandboxRun>,
+}
+
+fn sandbox_root() -> PathBuf {
+    cfg_dir().join("sandbox")
+}
+
+fn sandbox_manifest_path(root: &Path) -> PathBuf {
+    root.join("manifest.json")
+}
+
+fn sandbox_read_manifest(root: &Path) -> Option<SandboxManifest> {
+    fs::read_to_string(sandbox_manifest_path(root))
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+}
+
+fn sandbox_write_manifest(root: &Path, m: &SandboxManifest) -> std::io::Result<()> {
+    let text = serde_json::to_string_pretty(m).unwrap_or_else(|_| "{}".into());
+    crate::write_atomic(&sandbox_manifest_path(root), &text)
+}
+
+/// 把隔离项原名收敛成安全文件名：禁止路径分隔符、控制字符、Windows 保留字符。
+fn sandbox_safe_name(name: &str) -> String {
+    let base = name
+        .rsplit(|c| c == '/' || c == '\\')
+        .next()
+        .unwrap_or("")
+        .trim();
+    let mut out = String::new();
+    for ch in base.chars() {
+        if ch.is_control() || matches!(ch, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') {
+            out.push('_');
+        } else {
+            out.push(ch);
+        }
+    }
+    let trimmed = out.trim().trim_matches('.').trim();
+    let safe = if trimmed.is_empty() { "sample.bin".to_string() } else { trimmed.to_string() };
+    if safe.chars().count() > 160 {
+        safe.chars().take(160).collect()
+    } else {
+        safe
+    }
+}
+
+fn read_log_tail(path: &Path, limit: usize) -> String {
+    let data = fs::read(path).unwrap_or_default();
+    if data.is_empty() {
+        return String::new();
+    }
+    let slice = if data.len() > limit {
+        &data[data.len() - limit..]
+    } else {
+        &data[..]
+    };
+    String::from_utf8_lossy(slice).to_string()
+}
+
+fn sandbox_prepare_at(
+    root: &Path,
+    id: &str,
+    item: &QItem,
+    qsrc: &Path,
+) -> Result<SandboxManifest, String> {
+    if !qsrc.exists() {
+        return Err("隔离文件已丢失，无法进入沙盒".into());
+    }
+    for d in ["", "sample", "workspace", "profile", "temp", "logs"] {
+        let p = if d.is_empty() { root.to_path_buf() } else { root.join(d) };
+        fs::create_dir_all(&p).map_err(|e| format!("创建沙盒目录失败: {e}"))?;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(root, fs::Permissions::from_mode(0o700));
+    }
+
+    let name = sandbox_safe_name(&item.name);
+    let sample = root.join("sample").join(&name);
+
+    // 已有沙盒且样本哈希与索引一致：直接复用，不重复解密。
+    if let Some(old) = sandbox_read_manifest(root) {
+        if old.id == id && sample.is_file() {
+            let ok_size = fs::metadata(&sample).map(|m| m.len() == item.size).unwrap_or(false);
+            let ok_hash = item.sha.is_empty() || sha256_of(&sample) == item.sha;
+            if ok_size && ok_hash {
+                return Ok(old);
+            }
+        }
+    }
+
+    if sample.exists() {
+        let _ = fs::remove_file(&sample);
+    }
+    unseal(qsrc, &sample, id).map_err(|e| format!("沙盒解密失败: {e}"))?;
+
+    let meta = fs::metadata(&sample).map_err(|e| format!("沙盒样本不可读: {e}"))?;
+    if meta.len() != item.size {
+        let _ = fs::remove_file(&sample);
+        return Err("沙盒样本大小与隔离索引不一致".into());
+    }
+    let sha = if item.sha.is_empty() {
+        sha256_of(&sample)
+    } else {
+        let got = sha256_of(&sample);
+        if got != item.sha {
+            let _ = fs::remove_file(&sample);
+            return Err("沙盒样本 SHA-256 校验失败".into());
+        }
+        got
+    };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&sample, fs::Permissions::from_mode(0o500));
+    }
+
+    let runs = sandbox_read_manifest(root).map(|m| m.runs).unwrap_or_default();
+    let manifest = SandboxManifest {
+        id: id.to_string(),
+        name,
+        origin: item.origin.clone(),
+        sha256: sha,
+        size: item.size,
+        prepared_at: crate::util::now_secs(),
+        mode: "user-mode".into(),
+        sample: sample.to_string_lossy().to_string(),
+        dir: root.to_string_lossy().to_string(),
+        timeout_ms: SANDBOX_TIMEOUT_MS,
+        runs,
+    };
+    sandbox_write_manifest(root, &manifest).map_err(|e| format!("写入沙盒清单失败: {e}"))?;
+    Ok(manifest)
+}
+
+fn sandbox_prepare_item(id: &str) -> Result<(SandboxManifest, PathBuf, QItem), String> {
+    let idx = load_index();
+    let item = idx
+        .iter()
+        .find(|i| i.id == id)
+        .cloned()
+        .ok_or_else(|| "隔离库里没有这一项".to_string())?;
+    let root = sandbox_root().join(id);
+    let manifest = sandbox_prepare_at(&root, id, &item, &qfile(id))?;
+    Ok((manifest, root, item))
+}
+
+fn inherit_env(cmd: &mut Command, key: &str) {
+    if let Ok(v) = std::env::var(key) {
+        cmd.env(key, v);
+    }
+}
+
+#[cfg(windows)]
+fn kill_process_tree(child: &mut std::process::Child) -> bool {
+    use std::os::windows::process::CommandExt;
+    let pid = child.id();
+    let mut tk = Command::new("taskkill");
+    tk.args(["/PID", &pid.to_string(), "/T", "/F"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(0x0800_0000);
+    let tree = tk.status().map(|s| s.success()).unwrap_or(false);
+    let _ = child.kill();
+    tree
+}
+
+#[cfg(not(windows))]
+fn kill_process_tree(child: &mut std::process::Child) -> bool {
+    let _ = child.kill();
+    false
+}
+
+fn sandbox_run_with_timeout(
+    root: &Path,
+    id: &str,
+    item: &QItem,
+    qsrc: &Path,
+    timeout_ms: u64,
+) -> Result<SandboxRun, String> {
+    let manifest = sandbox_prepare_at(root, id, item, qsrc)?;
+    let sample = PathBuf::from(&manifest.sample);
+    if !sample.is_file() {
+        return Err("沙盒样本不存在，请重建沙盒".into());
+    }
+    let workspace = root.join("workspace");
+    let profile = root.join("profile");
+    let temp = root.join("temp");
+    let logs = root.join("logs");
+    for d in [&workspace, &profile, &temp, &logs] {
+        let _ = fs::create_dir_all(d);
+    }
+    let out_path = logs.join("stdout.log");
+    let err_path = logs.join("stderr.log");
+    let out_file = fs::File::create(&out_path).map_err(|e| format!("创建沙盒输出日志失败: {e}"))?;
+    let err_file = fs::File::create(&err_path).map_err(|e| format!("创建沙盒错误日志失败: {e}"))?;
+
+    let mut cmd = Command::new(&sample);
+    cmd.current_dir(&workspace)
+        .env_clear()
+        .stdin(Stdio::null())
+        .stdout(Stdio::from(out_file))
+        .stderr(Stdio::from(err_file));
+
+    // 只保留系统运行必需变量，绝不把父进程的 token / API key 带进沙盒。
+    for key in [
+        "PATH",
+        "PATHEXT",
+        "SystemRoot",
+        "WINDIR",
+        "COMSPEC",
+        "SystemDrive",
+        "NUMBER_OF_PROCESSORS",
+        "PROCESSOR_ARCHITECTURE",
+        "OS",
+        "LANG",
+        "LC_ALL",
+        "LD_LIBRARY_PATH",
+    ] {
+        inherit_env(&mut cmd, key);
+    }
+    cmd.env("HOME", &profile)
+        .env("USERPROFILE", &profile)
+        .env("APPDATA", &profile)
+        .env("LOCALAPPDATA", &profile)
+        .env("TEMP", &temp)
+        .env("TMP", &temp)
+        .env("TMPDIR", &temp)
+        .env("XDG_CONFIG_HOME", profile.join(".config"))
+        .env("XDG_CACHE_HOME", temp.join("cache"))
+        .env("XDG_DATA_HOME", profile.join(".local").join("share"))
+        .env("USERNAME", "sandbox")
+        .env("LOGNAME", "sandbox")
+        .env("QWGUARD_SANDBOX", "1")
+        .env("QWGUARD_SANDBOX_ID", id);
+
+    let started = Instant::now();
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("启动沙盒进程失败（脚本或无执行权限的文件可能无法直接运行）: {e}"))?;
+    let mut exit_code: Option<i32> = None;
+    let mut timed_out = false;
+    let mut killed_tree = false;
+    let limit = Duration::from_millis(timeout_ms.max(100));
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                exit_code = status.code();
+                break;
+            }
+            Ok(None) => {
+                if started.elapsed() >= limit {
+                    timed_out = true;
+                    killed_tree = kill_process_tree(&mut child);
+                    let _ = child.wait();
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!("等待沙盒进程失败: {e}"));
+            }
+        }
+    }
+    let elapsed_ms = started.elapsed().as_millis() as u64;
+    let run = SandboxRun {
+        time: crate::util::now_secs(),
+        exit_code,
+        timed_out,
+        elapsed_ms,
+        killed_tree,
+        stdout_tail: read_log_tail(&out_path, 8192),
+        stderr_tail: read_log_tail(&err_path, 8192),
+    };
+
+    let mut updated = manifest;
+    updated.runs.push(run.clone());
+    if updated.runs.len() > 20 {
+        let drop_n = updated.runs.len() - 20;
+        updated.runs.drain(0..drop_n);
+    }
+    let _ = sandbox_write_manifest(root, &updated);
+    Ok(run)
+}
+
+fn sandbox_clean_root(root: &Path) -> bool {
+    let existed = root.exists();
+    if existed {
+        let _ = fs::remove_dir_all(root);
+    }
+    existed
+}
+
 // ================= 导出接口 =================
 
 /// 内部版本：不走 FFI，后台线程直接调用
@@ -464,12 +804,32 @@ pub extern "C" fn quarantine_list(buf: *mut u8, len: usize) -> i32 {
     crate::ffi_guard!(buf, len, {
         let idx = load_index();
         let total: u64 = idx.iter().map(|i| i.size).sum();
+        let items: Vec<Value> = idx
+            .iter()
+            .map(|i| {
+                let mut v = serde_json::to_value(i).unwrap_or(Value::Null);
+                if let Value::Object(ref mut m) = v {
+                    let mf = sandbox_root().join(&i.id).join("manifest.json");
+                    let ready = mf.is_file();
+                    m.insert("sandbox_ready".into(), json!(ready));
+                    let runs = if ready {
+                        sandbox_read_manifest(&sandbox_root().join(&i.id))
+                            .map(|x| x.runs.len())
+                            .unwrap_or(0)
+                    } else {
+                        0
+                    };
+                    m.insert("sandbox_runs".into(), json!(runs));
+                }
+                v
+            })
+            .collect();
         ok(
             buf,
             len,
             "隔离库",
             json!({
-                "items": idx,
+                "items": items,
                 "count": idx.len(),
                 "total_bytes": total
             }),
@@ -530,6 +890,7 @@ pub extern "C" fn quarantine_restore(id: *const c_char, buf: *mut u8, len: usize
         let _ = fs::remove_file(&src);
         idx.remove(pos);
         save_index(&idx);
+        let _ = fs::remove_dir_all(sandbox_root().join(&id));
 
         ok(
             buf,
@@ -562,6 +923,7 @@ pub extern "C" fn quarantine_delete(id: *const c_char, buf: *mut u8, len: usize)
         let _ = fs::remove_file(qfile(&id));
         idx.retain(|i| i.id != id);
         save_index(&idx);
+        let _ = fs::remove_dir_all(sandbox_root().join(&id));
         if !exists {
             return fail(buf, len, -3, "隔离库里没有这一项");
         }
@@ -598,6 +960,7 @@ pub extern "C" fn quarantine_clear(buf: *mut u8, len: usize) -> i32 {
                 }
             }
         }
+        let _ = fs::remove_dir_all(sandbox_root());
         save_index(&[]);
         ok(
             buf,
@@ -606,4 +969,268 @@ pub extern "C" fn quarantine_clear(buf: *mut u8, len: usize) -> i32 {
             json!({"removed": removed, "count": 0}),
         )
     })
+}
+
+// ================= 隔离沙盒 FFI =================
+
+/// 进入隔离沙盒：把隔离项解密到独立沙盒目录并返回清单。
+/// 不会恢复原路径，也不会修改隔离索引里的原文件。
+#[no_mangle]
+pub extern "C" fn quarantine_sandbox_prepare(
+    id: *const c_char,
+    buf: *mut u8,
+    len: usize,
+) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        if let Err(e) = crate::security::require_admin("准备隔离沙盒") {
+            return fail(buf, len, -5, &e);
+        }
+        let Some(id_s) = cstr(id) else {
+            return fail(buf, len, -1, "参数为空");
+        };
+        if !valid_id(&id_s) {
+            return fail(buf, len, -1, "隔离项编号不合法");
+        }
+        match sandbox_prepare_item(&id_s) {
+            Ok((m, root, _)) => {
+                let mut v = serde_json::to_value(&m).unwrap_or(Value::Null);
+                if let Value::Object(ref mut obj) = v {
+                    obj.insert("prepared".into(), json!(true));
+                    obj.insert("sha_match".into(), json!(true));
+                    obj.insert("manifest_path".into(), json!(sandbox_manifest_path(&root).to_string_lossy()));
+                }
+                ok(buf, len, "隔离沙盒已就绪", v)
+            }
+            Err(e) => fail(buf, len, -3, &e),
+        }
+    })
+}
+
+/// 查询某隔离项的沙盒状态与运行历史（只读）。
+#[no_mangle]
+pub extern "C" fn quarantine_sandbox_status(
+    id: *const c_char,
+    buf: *mut u8,
+    len: usize,
+) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        let Some(id_s) = cstr(id) else {
+            return fail(buf, len, -1, "参数为空");
+        };
+        if !valid_id(&id_s) {
+            return fail(buf, len, -1, "隔离项编号不合法");
+        }
+        let root = sandbox_root().join(&id_s);
+        let manifest = sandbox_read_manifest(&root);
+        let prepared = manifest.is_some();
+        let runs = manifest.as_ref().map(|m| m.runs.len()).unwrap_or(0);
+        let item_exists = load_index().iter().any(|i| i.id == id_s);
+        ok(
+            buf,
+            len,
+            "隔离沙盒状态",
+            json!({
+                "id": id_s,
+                "prepared": prepared,
+                "runs": runs,
+                "item_exists": item_exists,
+                "manifest": manifest,
+            }),
+        )
+    })
+}
+
+/// 在隔离沙盒中以最小环境与独立工作目录运行样本，限时自动终止并记录输出。
+#[no_mangle]
+pub extern "C" fn quarantine_sandbox_run(
+    id: *const c_char,
+    buf: *mut u8,
+    len: usize,
+) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        if let Err(e) = crate::security::require_admin("在隔离沙盒中运行文件") {
+            return fail(buf, len, -5, &e);
+        }
+        let Some(id_s) = cstr(id) else {
+            return fail(buf, len, -1, "参数为空");
+        };
+        if !valid_id(&id_s) {
+            return fail(buf, len, -1, "隔离项编号不合法");
+        }
+        let idx = load_index();
+        let Some(item) = idx.iter().find(|i| i.id == id_s).cloned() else {
+            return fail(buf, len, -3, "隔离库里没有这一项");
+        };
+        let root = sandbox_root().join(&id_s);
+        match sandbox_run_with_timeout(&root, &id_s, &item, &qfile(&id_s), SANDBOX_TIMEOUT_MS) {
+            Ok(run) => {
+                ok(
+                    buf,
+                    len,
+                    if run.timed_out {
+                        "沙盒运行超时，已终止"
+                    } else {
+                        "沙盒运行结束"
+                    },
+                    json!({
+                        "id": id_s,
+                        "run": run,
+                        "timeout_ms": SANDBOX_TIMEOUT_MS,
+                    }),
+                )
+            }
+            Err(e) => fail(buf, len, -3, &e),
+        }
+    })
+}
+
+/// 销毁隔离沙盒（删除解密样本、日志与独立目录；不影响隔离库密文）。
+#[no_mangle]
+pub extern "C" fn quarantine_sandbox_clean(
+    id: *const c_char,
+    buf: *mut u8,
+    len: usize,
+) -> i32 {
+    crate::ffi_guard!(buf, len, {
+        if let Err(e) = crate::security::require_admin("销毁隔离沙盒") {
+            return fail(buf, len, -5, &e);
+        }
+        let Some(id_s) = cstr(id) else {
+            return fail(buf, len, -1, "参数为空");
+        };
+        if !valid_id(&id_s) {
+            return fail(buf, len, -1, "隔离项编号不合法");
+        }
+        let root = sandbox_root().join(&id_s);
+        let existed = sandbox_clean_root(&root);
+        ok(
+            buf,
+            len,
+            "隔离沙盒已销毁",
+            json!({"id": id_s, "cleaned": existed}),
+        )
+    })
+}
+
+#[cfg(test)]
+mod sandbox_tests {
+    use super::*;
+
+    fn qqt1_wrap(data: &[u8], key: u8) -> Vec<u8> {
+        let mut out = Vec::new();
+        out.extend_from_slice(&MAGIC1);
+        out.extend_from_slice(&(data.len() as u64).to_le_bytes());
+        out.push(key);
+        out.extend(data.iter().map(|b| b ^ key));
+        out
+    }
+
+    fn sha_hex(data: &[u8]) -> String {
+        let mut h = Sha256::new();
+        h.update(data);
+        h.finalize().iter().map(|b| format!("{b:02x}")).collect()
+    }
+
+    fn tmp_root(tag: &str) -> PathBuf {
+        let p = std::env::temp_dir().join(format!(
+            "qw_sandbox_test_{tag}_{}_{}",
+            std::process::id(),
+            crate::util::now_millis()
+        ));
+        let _ = fs::remove_dir_all(&p);
+        p
+    }
+
+    #[test]
+    fn sandbox_safe_name_blocks_traversal_and_reserved_chars() {
+        assert_eq!(sandbox_safe_name("../../etc/passwd"), "passwd");
+        assert_eq!(sandbox_safe_name("C:\\tmp\\bad<>name.exe"), "bad__name.exe");
+        assert_eq!(sandbox_safe_name(".."), "sample.bin");
+        assert_eq!(sandbox_safe_name(""), "sample.bin");
+    }
+
+    #[test]
+    fn sandbox_prepare_decrypts_verifies_and_cleans() {
+        let root = tmp_root("prep");
+        let qsrc = root.with_extension("qqt");
+        let data = b"MZ fake sample bytes for sandbox prepare test";
+        fs::write(&qsrc, qqt1_wrap(data, 0x5A)).unwrap();
+        let item = QItem {
+            id: "abc123".into(),
+            name: "bad<name>.exe".into(),
+            origin: "C:\\Users\\x\\bad.exe".into(),
+            size: data.len() as u64,
+            time: 1,
+            engine: "test".into(),
+            reason: "test".into(),
+            sha: sha_hex(data),
+            restored: false,
+        };
+        let m = sandbox_prepare_at(&root, "abc123", &item, &qsrc).expect("prepare");
+        assert_eq!(m.name, "bad_name_.exe");
+        assert_eq!(m.sha256, sha_hex(data));
+        let dec = fs::read(&m.sample).unwrap();
+        assert_eq!(dec, data);
+        assert!(sandbox_read_manifest(&root).is_some());
+        assert!(sandbox_clean_root(&root));
+        assert!(!root.exists());
+        let _ = fs::remove_file(&qsrc);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sandbox_run_captures_output_and_enforces_timeout() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = tmp_root("run");
+        fs::create_dir_all(&root).unwrap();
+        let qsrc = root.with_extension("qqt");
+        let script = b"#!/bin/sh\necho sandbox-ok\necho err-line >&2\n";
+        fs::write(&qsrc, qqt1_wrap(script, 0x33)).unwrap();
+        let item = QItem {
+            id: "def456".into(),
+            name: "probe.sh".into(),
+            origin: "/tmp/probe.sh".into(),
+            size: script.len() as u64,
+            time: 1,
+            engine: "test".into(),
+            reason: "test".into(),
+            sha: sha_hex(script),
+            restored: false,
+        };
+        let run = sandbox_run_with_timeout(&root, "def456", &item, &qsrc, 2000).expect("run");
+        assert!(!run.timed_out);
+        assert_eq!(run.exit_code, Some(0));
+        assert!(run.stdout_tail.contains("sandbox-ok"), "stdout={}", run.stdout_tail);
+        assert!(run.stderr_tail.contains("err-line"));
+
+        // 超时用例：另一个样本，sleep 3 秒，限时 250ms
+        let slow = b"#!/bin/sh\nsleep 3\n";
+        let qsrc2 = root.with_extension("slow.qqt");
+        fs::write(&qsrc2, qqt1_wrap(slow, 0x44)).unwrap();
+        let item2 = QItem {
+            id: "def456".into(),
+            name: "slow.sh".into(),
+            origin: "/tmp/slow.sh".into(),
+            size: slow.len() as u64,
+            time: 1,
+            engine: "test".into(),
+            reason: "test".into(),
+            sha: sha_hex(slow),
+            restored: false,
+        };
+        let root2 = tmp_root("timeout");
+        fs::create_dir_all(&root2).unwrap();
+        let t0 = Instant::now();
+        let run2 = sandbox_run_with_timeout(&root2, "def456", &item2, &qsrc2, 250).expect("timeout run");
+        assert!(run2.timed_out);
+        assert!(t0.elapsed().as_millis() < 3000, "超时终止不应等满 3 秒");
+        // 权限位确保样本可执行
+        let p = PathBuf::from(&sandbox_read_manifest(&root2).unwrap().sample);
+        let mode = fs::metadata(&p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o500);
+        assert!(sandbox_clean_root(&root2));
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_file(&qsrc);
+        let _ = fs::remove_file(&qsrc2);
+    }
 }

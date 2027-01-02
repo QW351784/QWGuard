@@ -34,6 +34,7 @@ pub const READ_ONLY_ACTIONS: &[&str] = &[
     "os_version",
     "rules_status",
     "quarantine_list",
+    "quarantine_sandbox_status",
     "ai_search",
     "scan_file",
     "usb_guard_scan",
@@ -54,6 +55,9 @@ pub const USER_ACTIONS: &[&str] = &[
     "quarantine_restore",
     "quarantine_delete",
     "quarantine_clear",
+    "quarantine_sandbox_prepare",
+    "quarantine_sandbox_run",
+    "quarantine_sandbox_clean",
     "shredder_run",
 ];
 
@@ -434,6 +438,35 @@ pub fn invoke(action: &str, req: Option<&str>) -> String {
                 return envelope_err(-1, "参数包含非法字符");
             };
             call_c3_arg!(crate::quarantine::quarantine_add, p, e, r)
+        }
+        "quarantine_sandbox_status"
+        | "quarantine_sandbox_prepare"
+        | "quarantine_sandbox_run"
+        | "quarantine_sandbox_clean" => {
+            let v = match req_json(req) {
+                Ok(v) => v,
+                Err(e) => return envelope_err(-1, &e),
+            };
+            let id = v.get("id").and_then(Value::as_str).unwrap_or("").trim();
+            if id.is_empty() {
+                return envelope_err(-1, "请求缺少隔离项 id");
+            }
+            let c = match CString::new(id) {
+                Ok(c) => c,
+                Err(_) => return envelope_err(-1, "id 包含非法字符"),
+            };
+            match action {
+                "quarantine_sandbox_status" => {
+                    call_c_arg!(crate::quarantine::quarantine_sandbox_status, c)
+                }
+                "quarantine_sandbox_prepare" => {
+                    call_c_arg!(crate::quarantine::quarantine_sandbox_prepare, c)
+                }
+                "quarantine_sandbox_run" => {
+                    call_c_arg!(crate::quarantine::quarantine_sandbox_run, c)
+                }
+                _ => call_c_arg!(crate::quarantine::quarantine_sandbox_clean, c),
+            }
         }
         "quarantine_restore" | "quarantine_delete" => {
             let v = match req_json(req) {

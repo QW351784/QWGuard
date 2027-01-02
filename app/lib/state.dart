@@ -22,6 +22,10 @@ class Ui {
   /// 智能档会在 06:00 / 18:00 由 ToolboxApp 的定时器重算。
   static final theme = ValueNotifier<ThemeOption>(ThemeOption.system);
 
+  /// 明暗主题切换动画的起点（全局坐标）：由 Dock 的主题按钮写入，
+  /// ThemeTransitionVeil 读取后把日月光波从点击位置扩散出去；为空则从屏幕中心扩散。
+  static final themeOrigin = ValueNotifier<Offset?>(null);
+
   // 默认全部开启，但开启不等于「每帧整屏重绘」：
   // - 只有 aurora / blobs / glow / raytrace / sweep 需要持续出帧，走全局时钟。
   //   主程序的全局时钟是 160ms 一帧（6.25fps）：这几种光效的周期都在 8 秒以上
